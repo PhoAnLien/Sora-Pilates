@@ -1,0 +1,235 @@
+@page "/booking/my-bookings"
+@inject ICurrentUserContext UserContext
+@inject IStudioScheduleService ScheduleService
+@implements IDisposable
+
+<div class="page-header">
+    <div>
+        <h1>Lịch tập, Gói tập &amp; Sổ buổi tập của tôi</h1>
+        <p class="page-subtitle">
+            Theo dõi lịch tập kèm Phòng tập, số buổi còn lại theo từng gói và lịch sử biến động buổi tập
+        </p>
+    </div>
+    <div>
+        <a class="btn btn-primary" href="booking/schedule">Đặt thêm lớp mới</a>
+    </div>
+</div>
+
+@{
+    var targetMemberId = UserContext.CurrentMemberId;
+    var packages = ScheduleService.GetMemberPackages(targetMemberId);
+    var ledger = ScheduleService.GetMemberSessionLedger(targetMemberId);
+    var myBookings = ScheduleService.GetBookingsForMember(targetMemberId);
+    var pagedTrainingHistory = ScheduleService.GetTrainingHistoryPaged(
+        targetMemberId,
+        HistoryPage,
+        HistoryPageSize,
+        FilterFromDate,
+        FilterToDate,
+        FilterFormat,
+        FilterStatus);
+    var upcomingBookings = myBookings
+        .Where(b => b.Booking.Status == BookingStatus.Confirmed && b.Session.Session.EndTime >= UserContext.SimulatedNow)
+        .OrderBy(b => b.Session.Session.StartTime)
+        .ToList();
+}
+
+@if (!string.IsNullOrWhiteSpace(FeedbackMessage))
+{
+    <div class="alert @(FeedbackSuccess ? "alert-success" : "alert-danger")">@FeedbackMessage</div>
+}
+
+@if (upcomingBookings.Count > 0)
+{
+    <div class="card" style="border:2px solid var(--accent); background:var(--accent-soft); margin-bottom:16px;">
+        <h3 style="margin-top:0; color:var(--primary);">🔔 Thông báo Lịch tập &amp; Phòng tập sắp tới của bạn</h3>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap:10px;">
+            @foreach (var item in upcomingBookings)
+            {
+                <div style="background:#fff; padding:12px; border-radius:8px; border:1px solid var(--border);">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <strong style="color:var(--primary);">
+                            @item.Session.Session.StartTime.ToString("dd/MM/yyyy") · @item.Session.Session.StartTime.ToString("HH:mm")–@item.Session.Session.EndTime.ToString("HH:mm")
+                        </strong>
+                        <StatusBadge FormatOfClass="item.Session.Session.Format" />
+                    </div>
+                    <div style="font-weight:700; margin-top:4px;">@item.Session.Session.TitleVi</div>
+                    <div style="font-size:13px; font-weight:700; color:var(--primary); margin-top:3px;">
+                        📍 Phòng tập: @item.Session.Room.Name
+                    </div>
+                    <div style="font-size:12px; color:var(--text-muted);">
+                        🧘‍♀️ Giảng viên: @item.Session.Instructor.FullName
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<div class="two-col">
+    <div>
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                <h3 style="margin:0;">Lịch sử Tập luyện của tôi (@pagedTrainingHistory.TotalCount buổi)</h3>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                    <input type="date" class="form-control" @bind="FilterFromDate" title="Từ ngày" />
+                    <input type="date" class="form-control" @bind="FilterToDate" title="Đến ngày" />
+                    <select class="form-control" value="@(FilterFormat?.ToString() ?? "")" @onchange="OnFormatChanged">
+                        <option value="">Tất cả hình thức</option>
+                        @foreach (var fmt in Enum.GetValues<ClassFormat>())
+                        {
+                            <option value="@fmt">Lớp @ClassScheduleRules.FormatShort(fmt)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Thời gian</th>
+                            <th>Lớp học & Giảng viên</th>
+                            <th>Số buổi</th>
+                            <th>Trạng thái</th>
+                            <th>Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in pagedTrainingHistory.Items)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@item.Session.Session.StartTime.ToString("dd/MM/yyyy")</strong>
+                                    <div>@item.Session.Session.StartTime.ToString("HH:mm")–@item.Session.Session.EndTime.ToString("HH:mm")</div>
+                                </td>
+                                <td>
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <strong>@item.Session.Session.TitleVi</strong>
+                                        <StatusBadge FormatOfClass="item.Session.Session.Format" />
+                                    </div>
+                                    <div style="font-size:12px; color:var(--primary); font-weight:700;">📍 Phòng: @item.Session.Room.Name</div>
+                                    <div style="font-size:12px; color:var(--text-muted);">🧘‍♀️ @item.Session.Instructor.FullName</div>
+                                </td>
+                                <td>@item.Booking.SessionsHeld buổi</td>
+                                <td><StatusBadge BookingState="item.Booking.Status" /></td>
+                                <td>
+                                    @if (item.Booking.Status == BookingStatus.Confirmed && item.Session.LifecycleStatus != SessionStatus.Completed && item.Session.Session.StartTime > UserContext.SimulatedNow)
+                                    {
+                                        <button class="btn btn-danger btn-sm" @onclick="() => CancelMyBooking(item.Booking.Id)">
+                                            Hủy lịch
+                                        </button>
+                                    }
+                                    else if (item.Booking.Status == BookingStatus.Confirmed)
+                                    {
+                                        <span class="badge badge-info">Đã diễn ra</span>
+                                    }
+                                    else if (item.Booking.Status == BookingStatus.Attended)
+                                    {
+                                        <a class="btn btn-accent btn-sm" href="ratings">⭐ Đánh giá lớp</a>
+                                    }
+                                    else
+                                    {
+                                        <span style="font-size:11.5px; color:var(--text-muted);">@item.Booking.CancelReason</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Pager Page="HistoryPage" PageSize="HistoryPageSize" TotalCount="pagedTrainingHistory.TotalCount"
+                   PageChanged="p => HistoryPage = p"
+                   PageSizeChanged="s => { HistoryPageSize = s; HistoryPage = 1; }" />
+        </div>
+    </div>
+
+    <div>
+        <div class="card">
+            <h3 style="margin-top:0;">Các gói tập đang sở hữu</h3>
+            @foreach (var p in packages)
+            {
+                <div style="padding:10px 12px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <strong>@p.PackageName</strong>
+                        <div>
+                            <StatusBadge FormatOfClass="p.Format" />
+                            <span class="badge badge-open">Còn @p.RemainingSessions / @p.TotalSessions buổi</span>
+                        </div>
+                    </div>
+                    <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                        Hạn dùng: <strong>@p.ExpiryDate.ToString("dd/MM/yyyy")</strong> · Dùng chọn lớp hình thức <strong>@ClassScheduleRules.FormatShort(p.Format)</strong>@(p.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? " (Hết hạn không bảo lưu sẽ mất buổi còn dư)" : "")
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top:0;">Lịch sử biến động buổi tập</h3>
+            <div style="max-height:320px; overflow-y:auto;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Thời điểm</th>
+                            <th>Loại GD</th>
+                            <th>Biến động</th>
+                            <th>Lý do</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in ledger)
+                        {
+                            <tr>
+                                <td style="font-size:11.5px;">@entry.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</td>
+                                <td><span class="badge badge-muted">@entry.TransactionType</span></td>
+                                <td style="font-weight:700; color:@(entry.DeltaSessions >= 0 ? "var(--success)" : "var(--danger)");">
+                                    @(entry.DeltaSessions >= 0 ? $"+{entry.DeltaSessions} buổi" : $"{entry.DeltaSessions} buổi")
+                                </td>
+                                <td style="font-size:12px;">@entry.Reason</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Pager Page="HistoryPage" PageSize="HistoryPageSize" TotalCount="pagedTrainingHistory.TotalCount"
+                   PageChanged="p => HistoryPage = p"
+                   PageSizeChanged="s => { HistoryPageSize = s; HistoryPage = 1; }" />
+        </div>
+    </div>
+</div>
+
+@code {
+    private DateOnly? FilterFromDate { get; set; }
+    private DateOnly? FilterToDate { get; set; }
+    private ClassFormat? FilterFormat { get; set; }
+    private BookingStatus? FilterStatus { get; set; }
+    private int HistoryPage { get; set; } = 1;
+    private int HistoryPageSize { get; set; } = 6;
+    private string? FeedbackMessage { get; set; }
+    private bool FeedbackSuccess { get; set; }
+
+    private void OnFormatChanged(ChangeEventArgs e)
+    {
+        FilterFormat = Enum.TryParse<ClassFormat>(e.Value?.ToString(), out var fmt) ? fmt : null;
+        HistoryPage = 1;
+    }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void CancelMyBooking(string bookingId)
+    {
+        var res = ScheduleService.CancelBooking(bookingId, "Hội viên hủy từ trang Lịch tập của tôi");
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

@@ -1,0 +1,233 @@
+@page "/news"
+@inject ICurrentUserContext UserContext
+@inject INewsService NewsService
+@implements IDisposable
+
+<div class="page-header">
+    <div>
+        <h1>Tin tức &amp; Kiến thức Sora Pilates</h1>
+        <p class="page-subtitle">
+            Cập nhật lịch nghỉ lễ, workshop cuối tuần, ưu đãi mới và kiến thức tập luyện Pilates &amp; Yoga chuẩn mực
+        </p>
+    </div>
+    <div>
+        @if (UserContext.IsAuthenticated && PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.NewsManagement))
+        {
+            <button class="btn btn-primary" @onclick="() => { ShowEditor = !ShowEditor; if (ShowEditor && string.IsNullOrWhiteSpace(EditorForm.ExistingNewsId)) ResetEditor(); }">
+                @(ShowEditor ? "Đóng trình soạn thảo" : "Đăng bài viết mới")
+            </button>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(StatusMessage))
+{
+    <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+}
+
+@{
+    var canWrite = UserContext.IsAuthenticated && PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.NewsManagement);
+    var isManager = UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Manager;
+    var pagedNews = NewsService.GetArticlesPaged(
+        UserContext.CurrentBranchId,
+        CurrentPage,
+        PageSize,
+        CategoryFilter,
+        SearchKeyword,
+        includeDrafts: canWrite);
+}
+
+@if (ShowEditor && canWrite)
+{
+    <div class="card" style="margin-bottom:22px;">
+        <h3 style="margin-top:0;">@(string.IsNullOrWhiteSpace(EditorForm.ExistingNewsId) ? "Soạn bài viết mới" : "Chỉnh sửa bài viết")</h3>
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Tiêu đề bài viết *</label>
+                <input class="form-control" @bind="EditorForm.Title" placeholder="VD: Lịch tập đặc biệt dịp lễ..." />
+            </div>
+            <div class="form-group">
+                <label>Chuyên mục *</label>
+                <select class="form-control" @bind="EditorForm.Category">
+                    <option value="Thông báo Studio">Thông báo Studio</option>
+                    <option value="Kiến thức Pilates">Kiến thức Pilates</option>
+                    <option value="Ưu đãi & Sự kiện">Ưu đãi &amp; Sự kiện</option>
+                    <option value="Câu chuyện Học viên">Câu chuyện Học viên</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Nhãn bìa (Badge)</label>
+                <input class="form-control" @bind="EditorForm.CoverBadgeText" placeholder="SORA JOURNAL" />
+            </div>
+        </div>
+
+        <div class="form-group" style="margin-top:10px;">
+            <label>Tóm tắt ngắn *</label>
+            <input class="form-control" @bind="EditorForm.Summary" placeholder="1–2 câu tóm tắt nội dung chính..." />
+        </div>
+
+        <div class="form-group" style="margin-top:10px;">
+            <label>Nội dung chi tiết *</label>
+            <textarea class="form-control" rows="5" @bind="EditorForm.Content" placeholder="Nhập nội dung bài viết..."></textarea>
+        </div>
+
+        <div style="display:flex; gap:18px; flex-wrap:wrap; margin-top:12px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" @bind="EditorForm.IsPublished" /> Xuất bản công khai ngay
+            </label>
+            @if (isManager)
+            {
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" @bind="EditorForm.IsPinned" /> Ghim nổi bật lên đầu trang
+                </label>
+            }
+        </div>
+
+        <div style="margin-top:14px; display:flex; gap:8px;">
+            <button class="btn btn-primary" @onclick="HandleSaveArticle">Lưu bài viết</button>
+            <button class="btn btn-outline" @onclick="ResetEditor">Làm mới</button>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div class="chip-group">
+            @foreach (var cat in new[] { "All", "Thông báo Studio", "Kiến thức Pilates", "Ưu đãi & Sự kiện", "Câu chuyện Học viên" })
+            {
+                <button type="button" class="chip-btn @(CategoryFilter == cat ? "active" : "")"
+                        @onclick="() => { CategoryFilter = cat; CurrentPage = 1; }">
+                    @(cat == "All" ? "Tất cả" : cat)
+                </button>
+            }
+        </div>
+        <input class="form-control" style="min-width:220px;" placeholder="Tìm bài viết..." @bind="SearchKeyword" @bind:event="oninput" />
+    </div>
+</div>
+
+<div class="week-swipe-hint">← Lướt ngang để xem các bài viết →</div>
+<div class="news-catalog-grid">
+    @foreach (var art in pagedNews.Items)
+    {
+        <article class="card" style="display:flex; flex-direction:column; justify-content:space-between; margin-bottom:0;">
+            <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px;">
+                    <span class="badge @(art.IsPinned ? "badge-warn" : "badge-open")">
+                        @(art.IsPinned ? $"Ghim · {art.Category}" : art.Category)
+                    </span>
+                    @if (!art.IsPublished)
+                    {
+                        <span class="badge badge-muted">Bản nháp</span>
+                    }
+                </div>
+                <div style="font-size:10.5px; letter-spacing:1.3px; color:var(--accent-hover); font-weight:700; margin-bottom:4px;">
+                    @art.CoverBadgeText
+                </div>
+                <h3 style="margin:0 0 8px; font-size:17px; line-height:1.35;">
+                    <a href="news/@art.Id" style="color:var(--primary); text-decoration:none;">@art.Title</a>
+                </h3>
+                <p style="font-size:13px; color:var(--text-muted); margin:0 0 12px;">
+                    @art.Summary
+                </p>
+            </div>
+
+            <div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+                    <span>@art.AuthorName</span>
+                    <span>@art.PublishedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy") · @art.ViewCount lượt đọc</span>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <a class="btn btn-outline btn-sm" href="news/@art.Id">Đọc bài viết →</a>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-outline btn-sm" @onclick="() => EditArticle(art)">Sửa</button>
+                    }
+                    @if (isManager)
+                    {
+                        <button class="btn btn-outline btn-sm" @onclick="() => TogglePin(art)">@(art.IsPinned ? "Bỏ ghim" : "Ghim")</button>
+                        <button class="btn btn-outline btn-sm" @onclick="() => DeleteArticle(art)">Ẩn</button>
+                    }
+                </div>
+            </div>
+        </article>
+    }
+</div>
+
+<div class="card" style="margin-top:18px;">
+    <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedNews.TotalCount"
+           PageChanged="p => CurrentPage = p"
+           PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+</div>
+
+@code {
+    private CreateOrUpdateNewsRequest EditorForm { get; set; } = new();
+    private bool ShowEditor { get; set; }
+    private string CategoryFilter { get; set; } = "All";
+    private string SearchKeyword { get; set; } = "";
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 6;
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void HandleSaveArticle()
+    {
+        EditorForm.BranchId = UserContext.CurrentBranchId;
+        var res = NewsService.CreateOrUpdateArticle(EditorForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+        {
+            ShowEditor = false;
+            ResetEditor();
+        }
+    }
+
+    private void EditArticle(NewsArticle art)
+    {
+        EditorForm = new CreateOrUpdateNewsRequest
+        {
+            ExistingNewsId = art.Id,
+            BranchId = art.BranchId,
+            Title = art.Title,
+            Category = art.Category,
+            Summary = art.Summary,
+            Content = art.Content,
+            CoverBadgeText = art.CoverBadgeText,
+            IsPublished = art.IsPublished,
+            IsPinned = art.IsPinned
+        };
+        ShowEditor = true;
+    }
+
+    private void ResetEditor()
+    {
+        EditorForm = new CreateOrUpdateNewsRequest();
+    }
+
+    private void TogglePin(NewsArticle art)
+    {
+        var res = NewsService.TogglePinArticle(art.Id, !art.IsPinned);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void DeleteArticle(NewsArticle art)
+    {
+        var res = NewsService.SoftDeleteArticle(art.Id, "Quản lý ẩn bài viết");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

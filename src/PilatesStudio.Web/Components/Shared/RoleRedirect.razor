@@ -1,0 +1,14 @@
+@inject NavigationManager Nav
+
+@code {
+    [Parameter] public string Target { get; set; } = "";
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            Nav.NavigateTo(Target, replace: true);
+        }
+    }
+}
+

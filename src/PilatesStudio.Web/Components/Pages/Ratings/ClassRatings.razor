@@ -1,0 +1,616 @@
+@page "/ratings"
+@inject ICurrentUserContext UserContext
+@inject IRatingService RatingService
+@inject IStudioScheduleService ScheduleService
+@implements IDisposable
+
+@if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.ClassRating))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>
+                @(UserContext.CurrentRole == UserRole.Member
+                    ? "Đánh giá Lớp đã học"
+                    : UserContext.CurrentRole == UserRole.Instructor
+                        ? "Điểm Đánh giá & Nhận xét của Học viên"
+                        : "Quản lý Đánh giá Lớp học & Chăm sóc Học viên")
+            </h1>
+            <p class="page-subtitle">
+                Học viên đã tham dự lớp gửi đánh giá trong 7 ngày · Nhận xét mặc định ẩn danh với Giảng viên · Cảnh báo khi có đánh giá từ 2 sao trở xuống
+            </p>
+        </div>
+        <div>
+            <a class="btn btn-outline" href="">← Về Trang chủ</a>
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    @* ===================================================================== *@
+    @* 1. GIAO DIỆN DÀNH CHO HỌC VIÊN (MEMBER): CHẤM SAO & SỬA TRONG 24H     *@
+    @* ===================================================================== *@
+    @if (UserContext.CurrentRole == UserRole.Member)
+    {
+        var myItems = RatingService.GetMemberRatingItems(UserContext.CurrentMemberId);
+        var pendingList = myItems.Where(x => x.EligibilityState == "PendingRating").ToList();
+
+        <div class="two-col">
+            <div class="card">
+                <h3 style="margin-top:0;">
+                    @(IsEditExisting
+                        ? "✏️ Chỉnh sửa đánh giá đã gửi (Trong hạn 24 giờ)"
+                        : "🌟 Gửi đánh giá buổi tập đã tham dự (Thao tác nhanh ≤ 3 chạm)")
+                </h3>
+
+                @if (SelectedMemberItem is null)
+                {
+                    if (pendingList.Count > 0)
+                    {
+                        SelectItemForRating(pendingList[0], false);
+                    }
+                }
+
+                @if (SelectedMemberItem is null)
+                {
+                    <div style="padding:18px; background:var(--surface-alt); border-radius:8px; color:var(--text-muted);">
+                        Hiện bạn không có buổi học nào đang chờ đánh giá mới. Bạn có thể bấm nút <strong>"✏️ Sửa đánh giá (24h)"</strong> ở danh sách bên phải để chỉnh sửa đánh giá vừa gửi.
+                    </div>
+                }
+                else
+                {
+                    <div style="padding:12px; background:var(--primary-soft); border:1px solid var(--border); border-radius:8px; margin-bottom:14px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                            <strong style="color:var(--primary); font-size:15px;">@SelectedMemberItem.Session.TitleVi</strong>
+                            <StatusBadge FormatOfClass="SelectedMemberItem.Session.Format" />
+                        </div>
+                        <div style="font-size:12.5px; margin-top:4px;">
+                            🗓️ @SelectedMemberItem.Session.StartTime.ToString("dd/MM/yyyy HH:mm") ·
+                            📍 Phòng: <strong>@SelectedMemberItem.Room.Name</strong> ·
+                            🧘‍♀️ <strong>@SelectedMemberItem.Instructor.FullName</strong>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>1. Chấm sao chất lượng Lớp học &amp; Phòng tập (1–5 sao) *</label>
+                            <div style="display:flex; gap:6px; margin-top:4px;">
+                                @for (var s = 1; s <= 5; s++)
+                                {
+                                    var starVal = s;
+                                    var active = RatingForm.ClassStars >= starVal;
+                                    <button type="button"
+                                            class="btn @(active ? "btn-accent" : "btn-outline") btn-sm"
+                                            style="font-size:14px; min-width:44px;"
+                                            @onclick="() => RatingForm.ClassStars = starVal">
+                                        @starVal ★
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label>2. Chấm sao Giảng viên (@SelectedMemberItem.Instructor.FullName) (1–5 sao) *</label>
+                            <div style="display:flex; gap:6px; margin-top:4px;">
+                                @for (var s = 1; s <= 5; s++)
+                                {
+                                    var starVal = s;
+                                    var active = RatingForm.InstructorStars >= starVal;
+                                    <button type="button"
+                                            class="btn @(active ? "btn-accent" : "btn-outline") btn-sm"
+                                            style="font-size:14px; min-width:44px;"
+                                            @onclick="() => RatingForm.InstructorStars = starVal">
+                                        @starVal ★
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="margin-top:12px;">
+                        <label style="font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">
+                            3. Chọn nhanh cảm nhận của bạn (Tùy chọn):
+                        </label>
+                        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+                            @foreach (var tag in RatingRules.PresetPositiveTags.Concat(RatingRules.PresetImprovementTags))
+                            {
+                                var isPicked = RatingForm.SelectedTags.Contains(tag);
+                                <button type="button"
+                                        class="btn @(isPicked ? "btn-primary" : "btn-outline") btn-sm"
+                                        style="font-size:12px;"
+                                        @onclick="() => ToggleTag(tag)">
+                                    @(isPicked ? "✓ " : "+ ")@tag
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-top:12px;">
+                        <label>Nhận xét chi tiết (Tối đa 500 ký tự – Tùy chọn)</label>
+                        <textarea class="form-control" rows="3" maxlength="500" @bind="RatingForm.Comment"
+                                  placeholder="Chia sẻ trải nghiệm của bạn về bài tập, máy Reformer, nhiệt độ phòng hoặc sự hỗ trợ của HLV..."></textarea>
+                    </div>
+
+                    <div style="margin-top:10px;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px;">
+                            <input type="checkbox" @bind="RatingForm.IsAnonymousToInstructor" />
+                            <span>🔒 <strong>Ẩn danh với Giảng viên (Mặc định bật):</strong> HLV sẽ chỉ thấy nhận xét ẩn danh, không thấy tên của bạn (Quản lý vẫn xem được để hỗ trợ khi cần).</span>
+                        </label>
+                    </div>
+
+                    <div style="margin-top:16px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <button class="btn btn-primary" @onclick="HandleSubmitRating">
+                            @(IsEditExisting ? "💾 Lưu cập nhật đánh giá" : "🌟 Gửi đánh giá ngay")
+                        </button>
+                        @if (RatingForm.ClassStars <= 2 || RatingForm.InstructorStars <= 2)
+                        {
+                            <span style="font-size:12px; color:var(--warning); align-self:center; font-weight:600;">
+                                ⚠️ Đánh giá ≤ 2 sao sẽ tự động gửi thông báo để Quản lý &amp; CSKH liên hệ hỗ trợ bạn ngay.
+                            </span>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="card">
+                <h3 style="margin-top:0;">📋 Danh sách buổi học của tôi &amp; Trạng thái đánh giá (@myItems.Count)</h3>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Buổi học &amp; Phòng tập</th>
+                                <th>Điểm danh</th>
+                                <th>Đánh giá của bạn</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in myItems)
+                            {
+                                <tr>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                            <strong>@item.Session.TitleVi</strong>
+                                            <StatusBadge FormatOfClass="item.Session.Format" />
+                                        </div>
+                                        <div style="font-size:12px; color:var(--primary); font-weight:700;">
+                                            @item.Session.StartTime.ToString("dd/MM/yyyy HH:mm") · 📍 @item.Room.Name
+                                        </div>
+                                        <div style="font-size:11.5px; color:var(--text-muted);">🧘‍♀️ @item.Instructor.FullName</div>
+                                    </td>
+                                    <td><StatusBadge BookingState="item.Booking.Status" /></td>
+                                    <td>
+                                        @if (item.ExistingRating is not null)
+                                        {
+                                            <div style="font-weight:700; color:var(--accent-hover);">
+                                                Lớp: @item.ExistingRating.ClassStars★ · HLV: @item.ExistingRating.InstructorStars★
+                                            </div>
+                                            <div style="font-size:11.5px; color:var(--text-muted);">@item.ExistingRating.Comment</div>
+                                        }
+                                        else if (item.EligibilityState == "NotAttended")
+                                        {
+                                            <span class="badge badge-muted">Không đủ điều kiện (No-show)</span>
+                                        }
+                                        else if (item.EligibilityState == "Expired7Days")
+                                        {
+                                            <span class="badge badge-muted">Đã hết hạn 7 ngày</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-warn">⏳ Chờ bạn đánh giá (Hạn @item.RatingDeadline.ToString("dd/MM"))</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (item.EligibilityState == "PendingRating")
+                                        {
+                                            <button class="btn btn-primary btn-sm" @onclick="() => SelectItemForRating(item, false)">
+                                                ⭐ Đánh giá ngay
+                                            </button>
+                                        }
+                                        else if (item.EligibilityState == "RatedCanEdit24h")
+                                        {
+                                            <button class="btn btn-outline btn-sm" @onclick="() => SelectItemForRating(item, true)">
+                                                ✏️ Sửa (trong 24h)
+                                            </button>
+                                        }
+                                        else if (item.EligibilityState == "NotAttended")
+                                        {
+                                            <span style="font-size:11.5px; color:var(--text-muted);">Chỉ học viên đã tham dự mới đánh giá được</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        @* ===================================================================== *@
+        @* 2. GIAO DIỆN QUẢN LÝ, NHÂN VIÊN & HLV                                 *@
+        @* ===================================================================== *@
+        var overview = RatingService.GetStudioRatingOverview(UserContext.CurrentBranchId);
+        var pagedRatings = RatingService.GetRatingsPaged(
+            UserContext.CurrentBranchId,
+            CurrentPage,
+            PageSize,
+            instructorId: FilterInstructorId,
+            formatFilter: FilterFormat,
+            maxStarsFilter: FilterMaxStars,
+            onlyLowRatingAlerts: OnlyLowRatingAlerts);
+
+        <div class="stat-grid">
+            <div class="stat-card">
+                <div class="stat-label">Điểm TB Lớp học toàn Studio</div>
+                <div class="stat-value" style="color:var(--accent-hover);">@overview.AverageClassStars.ToString("0.0") ★</div>
+                <div class="stat-note">Trên tổng @overview.TotalRatingsCount lượt đánh giá</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Điểm TB Giảng viên (HLV)</div>
+                <div class="stat-value" style="color:var(--primary);">@overview.AverageInstructorStars.ToString("0.0") ★</div>
+                <div class="stat-note">Tỷ lệ học viên phản hồi: @overview.ResponseRatePercent%</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Đánh giá thấp (≤ 2★) cần chăm sóc</div>
+                <div class="stat-value" style="color:@(overview.PendingLowRatingAlertsCount > 0 ? "var(--danger)" : "var(--success)");">
+                    @overview.PendingLowRatingAlertsCount ca
+                </div>
+                <div class="stat-note">Trạng thái: Mới → Đang xử lý → Đã xử lý</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Chính sách Lương &amp; Đánh giá</div>
+                <div class="stat-value" style="font-size:16px;">Chỉ tham khảo</div>
+                <div class="stat-note">Không tự động trừ lương; thưởng do Quản lý duyệt</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top:0;">🧘‍♀️ Tổng hợp Điểm đánh giá theo Giảng viên (Từ 3 đánh giá mới hiển thị điểm TB)</h3>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Giảng viên</th>
+                            <th>Số lượt đánh giá</th>
+                            <th>Điểm TB Giảng viên</th>
+                            <th>Điểm TB Lớp phụ trách</th>
+                            <th>Số lượt ≤ 2 sao</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in overview.InstructorSummaries)
+                        {
+                            <tr>
+                                <td><strong>@s.Instructor.FullName</strong></td>
+                                <td><strong>@s.TotalRatingsCount lượt</strong></td>
+                                <td>
+                                    @if (s.HasEnoughRatingsForBadge)
+                                    {
+                                        <span class="badge badge-open" style="font-size:13px;">⭐ @s.AverageInstructorStars.ToString("0.00") / 5.0</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-muted">Chưa đủ 3 đánh giá (Hiện có @s.TotalRatingsCount)</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (s.HasEnoughRatingsForBadge)
+                                    {
+                                        <strong>@s.AverageClassStars.ToString("0.00") ★</strong>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:var(--text-muted);">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (s.LowRatingsCount > 0)
+                                    {
+                                        <span class="badge badge-warn">@s.LowRatingsCount lượt ≤ 2★</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-open">0</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                <h3 style="margin:0;">
+                    @(UserContext.CurrentRole == UserRole.Instructor
+                        ? "💬 Nhận xét của Học viên dành cho lớp của tôi (Đã bảo vệ ẩn danh)"
+                        : "📋 Danh sách Đánh giá &amp; Xử lý Chăm sóc Học viên")
+                </h3>
+
+                @if (UserContext.CurrentRole != UserRole.Instructor)
+                {
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <select class="form-control" style="width:190px;" @bind="FilterInstructorId">
+                            <option value="">Tất cả Giảng viên</option>
+                            @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+                            {
+                                <option value="@ins.Id">@ins.FullName</option>
+                            }
+                        </select>
+                        <select class="form-control" style="width:165px;" value="@(FilterFormat?.ToString() ?? "")" @onchange="OnFormatFilterChanged">
+                            <option value="">Tất cả hình thức</option>
+                            @foreach (var fmt in Enum.GetValues<ClassFormat>())
+                            {
+                                <option value="@fmt">Lớp @ClassScheduleRules.FormatShort(fmt)</option>
+                            }
+                        </select>
+                        <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                            <input type="checkbox" @bind="OnlyLowRatingAlerts" />
+                            <span>⚠️ Chỉ hiện đánh giá thấp (≤ 2★)</span>
+                        </label>
+                    </div>
+                }
+            </div>
+
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Thời gian &amp; Lớp học</th>
+                            <th>Học viên (Chế độ ẩn danh)</th>
+                            <th>Điểm sao</th>
+                            <th>Thẻ &amp; Nhận xét</th>
+                            <th>Trạng thái Chăm sóc / Kiểm duyệt</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in pagedRatings.Items)
+                        {
+                            var r = item.Rating;
+                            <tr>
+                                <td>
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <strong>@item.Session.TitleVi</strong>
+                                        <StatusBadge FormatOfClass="r.Format" />
+                                    </div>
+                                    <div style="font-size:12px; color:var(--primary); font-weight:700;">
+                                        📍 @item.Room.Name · 🧘‍♀️ @item.Instructor.FullName
+                                    </div>
+                                    <div style="font-size:11px; color:var(--text-muted);">
+                                        Gửi lúc: @r.SubmittedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+                                    </div>
+                                </td>
+                                <td>
+                                    <strong>@item.DisplayMemberName</strong>
+                                </td>
+                                <td>
+                                    <div style="font-weight:700; color:@(r.IsLowRating ? "var(--danger)" : "var(--accent-hover)");">
+                                        Lớp: @r.ClassStars★ · HLV: @r.InstructorStars★
+                                    </div>
+                                    @if (r.IsLowRating)
+                                    {
+                                        <span class="badge badge-full">Cảnh báo ≤ 2★</span>
+                                    }
+                                </td>
+                                <td style="max-width:340px;">
+                                    @if (r.Tags.Count > 0)
+                                    {
+                                        <div class="badge-group" style="margin-bottom:6px;">
+                                            @foreach (var t in r.Tags)
+                                            {
+                                                <span class="badge badge-info">@t</span>
+                                            }
+                                        </div>
+                                    }
+                                    <div style="font-size:12.5px;">@item.DisplayComment</div>
+                                </td>
+                                <td>
+                                    @if (item.FollowUp is not null)
+                                    {
+                                        <div style="margin-bottom:6px;">
+                                            <span class="badge @(item.FollowUp.Status == RatingFollowUpStatus.Resolved ? "badge-open" : "badge-warn")">
+                                                CSKH: @item.FollowUp.Status
+                                            </span>
+                                            <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
+                                                @item.FollowUp.Note
+                                                @if (!string.IsNullOrWhiteSpace(item.FollowUp.HandledBy))
+                                                {
+                                                    <span>(Bởi: @item.FollowUp.HandledBy)</span>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+
+                                    @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+                                    {
+                                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                            @if (r.IsLowRating && item.FollowUp?.Status != RatingFollowUpStatus.Resolved)
+                                            {
+                                                <button class="btn btn-primary btn-sm" @onclick="() => OpenFollowUpModal(r.Id, item.FollowUp?.Note)">
+                                                    📞 Cập nhật xử lý CSKH
+                                                </button>
+                                            }
+                                            @if (UserContext.CurrentRole == UserRole.Manager)
+                                            {
+                                                if (!r.IsCommentHiddenByManager)
+                                                {
+                                                    <button class="btn btn-outline btn-sm" @onclick="() => HideComment(r.Id, true)">
+                                                        🚫 Ẩn nhận xét
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <button class="btn btn-outline btn-sm" @onclick="() => HideComment(r.Id, false)">
+                                                        👁️ Hiện lại nhận xét
+                                                    </button>
+                                                }
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedRatings.TotalCount"
+                   PageChanged="p => CurrentPage = p"
+                   PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(ActiveFollowUpRatingId) && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+        {
+            <div class="card" style="border:2px solid var(--primary);">
+                <h3 style="margin-top:0;">📞 Cập nhật kết quả Chăm sóc Học viên đánh giá thấp (#@ActiveFollowUpRatingId)</h3>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Trạng thái xử lý *</label>
+                        <select class="form-control" @bind="FollowUpStatusInput">
+                            <option value="@RatingFollowUpStatus.InProgress">Đang xử lý (Đã gọi/nhắn học viên)</option>
+                            <option value="@RatingFollowUpStatus.Resolved">Đã xử lý xong (Học viên đã hài lòng)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Ghi chú nội dung xử lý &amp; khắc phục *</label>
+                        <input class="form-control" @bind="FollowUpNoteInput" placeholder="VD: Đã gọi xin lỗi học viên Võ Ngọc Đan và chỉnh nhiệt độ điều hòa Studio A lên 25 độ..." />
+                    </div>
+                </div>
+                <div style="margin-top:10px; display:flex; gap:8px;">
+                    <button class="btn btn-primary btn-sm" @onclick="HandleSaveFollowUp">💾 Lưu kết quả xử lý</button>
+                    <button class="btn btn-outline btn-sm" @onclick="() => ActiveFollowUpRatingId = null">Đóng</button>
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    private MemberAttendableRatingItemDto? SelectedMemberItem { get; set; }
+    private SubmitOrUpdateRatingRequest RatingForm { get; set; } = new();
+    private bool IsEditExisting { get; set; }
+
+    private string FilterInstructorId { get; set; } = "";
+    private ClassFormat? FilterFormat { get; set; }
+    private int? FilterMaxStars { get; set; }
+    private bool OnlyLowRatingAlerts { get; set; }
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 5;
+
+    private string? ActiveFollowUpRatingId { get; set; }
+    private RatingFollowUpStatus FollowUpStatusInput { get; set; } = RatingFollowUpStatus.Resolved;
+    private string FollowUpNoteInput { get; set; } = "";
+
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh()
+    {
+        SelectedMemberItem = null;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void SelectItemForRating(MemberAttendableRatingItemDto item, bool isEdit)
+    {
+        SelectedMemberItem = item;
+        IsEditExisting = isEdit;
+        if (isEdit && item.ExistingRating is not null)
+        {
+            RatingForm = new SubmitOrUpdateRatingRequest
+            {
+                BookingId = item.Booking.Id,
+                ClassStars = item.ExistingRating.ClassStars,
+                InstructorStars = item.ExistingRating.InstructorStars,
+                SelectedTags = new List<string>(item.ExistingRating.Tags),
+                Comment = item.ExistingRating.Comment,
+                IsAnonymousToInstructor = item.ExistingRating.IsAnonymousToInstructor
+            };
+        }
+        else
+        {
+            RatingForm = new SubmitOrUpdateRatingRequest
+            {
+                BookingId = item.Booking.Id,
+                ClassStars = 5,
+                InstructorStars = 5,
+                SelectedTags = new List<string> { "Hướng dẫn dễ hiểu", "Phòng tập sạch & thơm" },
+                Comment = "",
+                IsAnonymousToInstructor = true
+            };
+        }
+    }
+
+    private void ToggleTag(string tag)
+    {
+        if (RatingForm.SelectedTags.Contains(tag))
+            RatingForm.SelectedTags.Remove(tag);
+        else
+            RatingForm.SelectedTags.Add(tag);
+    }
+
+    private void HandleSubmitRating()
+    {
+        var res = RatingService.SubmitOrUpdateRating(RatingForm, IsEditExisting);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+        {
+            SelectedMemberItem = null;
+            IsEditExisting = false;
+        }
+    }
+
+    private void OnFormatFilterChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ClassFormat>(e.Value?.ToString(), out var fmt))
+            FilterFormat = fmt;
+        else
+            FilterFormat = null;
+    }
+
+    private void OpenFollowUpModal(string ratingId, string? currentNote)
+    {
+        ActiveFollowUpRatingId = ratingId;
+        FollowUpStatusInput = RatingFollowUpStatus.Resolved;
+        FollowUpNoteInput = string.IsNullOrWhiteSpace(currentNote)
+            ? "Đã liên hệ học viên tiếp nhận góp ý và điều chỉnh nhiệt độ phòng Studio A."
+            : currentNote;
+    }
+
+    private void HandleSaveFollowUp()
+    {
+        if (string.IsNullOrWhiteSpace(ActiveFollowUpRatingId)) return;
+        var res = RatingService.UpdateLowRatingFollowUp(ActiveFollowUpRatingId, FollowUpStatusInput, FollowUpNoteInput);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success) ActiveFollowUpRatingId = null;
+    }
+
+    private void HideComment(string ratingId, bool hide)
+    {
+        var res = RatingService.HideOrRestoreRatingComment(
+            ratingId,
+            hide,
+            hide ? "Nhận xét chứa thông tin không phù hợp quy chuẩn cộng đồng" : "Khôi phục hiển thị nhận xét");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

@@ -1,0 +1,997 @@
+@page "/"
+@inject ICurrentUserContext UserContext
+@inject IStudioScheduleService ScheduleService
+@inject IStudioOperationsService OpsService
+@inject ICrmAndPackageService CrmService
+@inject IRatingService RatingService
+@inject INewsService NewsService
+@implements IDisposable
+
+@if (!UserContext.IsAuthenticated)
+{
+@* Hero Banner Luxury Boutique: Ánh nắng buổi sớm, con dấu xoay logo SORA & thẻ kính mờ nổi *@
+<section class="sora-hero-banner">
+    <div class="sora-hero-grid">
+        <div class="sora-hero-content">
+            <div class="sora-hero-kicker-pill">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span>SORA Boutique Studio · Mở cửa 07:00 – 20:00</span>
+            </div>
+
+            <span class="sora-hero-script">Thân, tâm, trí</span>
+
+            <h1>Chậm lại một chút, <em>cơ thể sẽ nhẹ hơn.</em></h1>
+
+            <p class="sora-hero-sub">
+                Cùng SORA kiến tạo một không gian tập luyện chất lượng, nơi mỗi người được chăm sóc trọn vẹn cho thân – tâm – trí bằng phương pháp Reformer chuẩn quốc tế.
+            </p>
+
+            <div class="sora-hero-actions">
+                <a class="btn btn-primary" href="register">
+                    <span>Đặt lịch tập thử</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </a>
+                <a class="sora-hero-link" href="packages/catalog">
+                    <span>Xem các gói tập</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                </a>
+            </div>
+
+            <div class="sora-hero-proof" aria-label="Điểm nổi bật của SORA">
+                <div class="hero-proof-item">
+                    <strong>4.9★</strong>
+                    <span>Đánh giá học viên</span>
+                </div>
+                <div class="hero-proof-item">
+                    <strong>≤ 4 HV</strong>
+                    <span>Lớp nhóm nhỏ chuyên sâu</span>
+                </div>
+                <div class="hero-proof-item">
+                    <strong>100%</strong>
+                    <span>Máy Maple Reformer</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="sora-hero-stage">
+            <div class="sora-hero-glow" aria-hidden="true"></div>
+            <div class="sora-hero-sun-clip" aria-hidden="true">
+                <div class="sora-hero-sun"></div>
+            </div>
+            <div class="sora-hero-arch-frame" aria-hidden="true"></div>
+
+            <div class="sora-hero-arch">
+                <img src="images/sora-hero-studio.jpg" alt="Không gian phòng tập SORA Pilates &amp; Yoga ngập nắng sớm" width="460" height="524" class="sora-hero-bg" />
+            </div>
+
+            <div class="sora-stamp-badge" title="SORA Pilates &amp; Yoga – Thân, Tâm, Trí">
+                <svg class="sora-stamp-ring" viewBox="0 0 100 100" aria-hidden="true">
+                    <defs>
+                        <path id="soraStampPath" d="M 50,50 m -38,0 a 38,38 0 1,1 76,0 a 38,38 0 1,1 -76,0" />
+                    </defs>
+                    <text>
+                        <textPath href="#soraStampPath" startOffset="0%">SORA PILATES &amp; YOGA • THÂN • TÂM • TRÍ • </textPath>
+                    </text>
+                </svg>
+                <img src="images/sora-logo.jpg" alt="Logo SORA Pilates &amp; Yoga" width="54" height="54" class="sora-stamp-core" />
+            </div>
+
+            <div class="sora-hero-float-card">
+                <div class="hero-float-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                </div>
+                <div class="hero-float-text">
+                    <strong>Phòng tập ánh sáng tự nhiên</strong>
+                    <span>Reformer 1-1 · 1-2 · 1-4 · 55 phút</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <svg class="sora-horizon-waves" viewBox="0 0 1200 22" preserveAspectRatio="none" aria-hidden="true">
+        <path class="sora-wave-olive" d="M0 12 Q 360 2 720 11 T 1200 9" />
+        <path class="sora-wave-taupe" d="M0 18 Q 420 10 780 17 T 1200 16" />
+    </svg>
+</section>
+
+@* Dải Marquee chuyển động dịu êm tạo nhịp hứng khởi *@
+<section class="sora-marquee-band" aria-label="Triết lý tập luyện SORA">
+    <div class="sora-marquee-track">
+        <div class="sora-marquee-group">
+            <span class="sora-marquee-item">Maple Reformer</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Hơi thở &amp; Cơ lõi sâu</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Lớp nhỏ 1-1 · 1-2 · 1-4</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Chuẩn BASI &amp; Polestar</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Thân · Tâm · Trí</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Phục hồi cột sống</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Không gian nắng sớm</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+        </div>
+        <div class="sora-marquee-group" aria-hidden="true">
+            <span class="sora-marquee-item">Maple Reformer</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Hơi thở &amp; Cơ lõi sâu</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Lớp nhỏ 1-1 · 1-2 · 1-4</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Chuẩn BASI &amp; Polestar</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Thân · Tâm · Trí</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Phục hồi cột sống</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Không gian nắng sớm</span>
+            <span class="sora-marquee-star">✦</span>
+        </div>
+    </div>
+</section>
+
+<div class="week-swipe-hint">← Lướt ngang để xem 3 điểm nổi bật →</div>
+<section class="sora-signature-strip" aria-label="Thân, tâm, trí tại SORA">
+    <div class="signature-item" data-reveal data-delay="1">
+        <div class="signature-top-row">
+            <div class="signature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M3 16h18M5 16v3M19 16v3M7 11h10l1 5H6z"/></svg>
+            </div>
+            <span class="signature-tag">01 · Thiết bị</span>
+        </div>
+        <h3>Maple Reformer</h3>
+        <p>Khung gỗ sồi tự nhiên và hệ lò xo kháng lực êm mượt, nâng đỡ từng đốt sống an toàn và chuẩn xác.</p>
+    </div>
+
+    <div class="signature-item" data-reveal data-delay="2">
+        <div class="signature-top-row">
+            <div class="signature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <span class="signature-tag">02 · Sĩ số</span>
+        </div>
+        <h3>Lớp nhỏ 1-1, 1-2 và 1-4</h3>
+        <p>Sĩ số giới hạn tối đa bốn học viên để giảng viên theo sát và chỉnh tư thế tỉ mỉ theo từng nhịp thở.</p>
+    </div>
+
+    <div class="signature-item" data-reveal data-delay="3">
+        <div class="signature-top-row">
+            <div class="signature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <span class="signature-tag">03 · Lịch tập</span>
+        </div>
+        <h3>Chọn lớp linh hoạt</h3>
+        <p>Xem lịch tập trực quan theo tuần, chủ động đặt hoặc đổi giờ thuận tiện và nhận nhắc phòng tập trước buổi học.</p>
+    </div>
+</section>
+}
+else
+{
+    <section class="workspace-hero-bar">
+        <div class="workspace-hero-left">
+            <div class="workspace-hero-eyebrow">
+                <span class="badge badge-open">@PermissionMatrix.GetRoleNameVi(UserContext.CurrentRole)</span>
+                <span>Hôm nay, @UserContext.SimulatedNow.ToString("dd/MM/yyyy")</span>
+            </div>
+            <h1>Xin chào, @UserContext.CurrentActorName</h1>
+        </div>
+        <div class="workspace-hero-actions">
+            @if (UserContext.CurrentRole == UserRole.Manager)
+            {
+                <a class="btn btn-primary" href="booking/create">Tạo lớp học mới</a>
+                <a class="btn btn-outline" href="booking/schedule">Lịch lớp tuần</a>
+                <a class="btn btn-outline" href="vouchers">Quản lý Voucher</a>
+            }
+            else if (UserContext.CurrentRole == UserRole.Staff)
+            {
+                <a class="btn btn-primary" href="accounts">Tạo tài khoản khách</a>
+                <a class="btn btn-outline" href="payments/register">Đăng ký gói tập</a>
+                <a class="btn btn-outline" href="booking/schedule">Lịch lớp tuần</a>
+            }
+            else if (UserContext.CurrentRole == UserRole.Instructor)
+            {
+                <a class="btn btn-primary" href="booking/schedule">Xem lịch dạy tuần</a>
+                <a class="btn btn-outline" href="instructors">Phiếu lương &amp; dạy thay</a>
+            }
+            else if (UserContext.CurrentRole == UserRole.Member)
+            {
+                <a class="btn btn-primary" href="booking/schedule">Chọn lớp tuần này</a>
+                <a class="btn btn-outline" href="payments/register">Mua / gia hạn gói</a>
+            }
+        </div>
+    </section>
+}
+
+@if (UserContext.IsAuthenticated)
+{
+    var today = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+    var metrics = OpsService.GetDashboardMetrics(UserContext.CurrentBranchId);
+    var ratingOverview = RatingService.GetStudioRatingOverview(UserContext.CurrentBranchId);
+    var sessions = ScheduleService.GetSessions(
+        UserContext.CurrentBranchId,
+        instructorId: UserContext.CurrentRole == UserRole.Instructor ? UserContext.CurrentInstructorId : null);
+    var todaySessions = sessions.Where(s => DateOnly.FromDateTime(s.Session.StartTime.DateTime) == today).ToList();
+    var lowWarningSessions = sessions.Where(s => s.IsUnderMinCapacityWarning).ToList();
+
+@* 1. Thẻ chỉ số chính theo vai trò *@
+@if (UserContext.CurrentRole == UserRole.Manager)
+{
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Doanh thu thực nhận</div>
+            <div class="stat-value">@metrics.CollectedRevenueVnd.ToString("N0") đ</div>
+            <div class="stat-note">Đã trừ hoàn tiền trong kỳ</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Doanh thu theo buổi đã tập</div>
+            <div class="stat-value">@metrics.RecognizedRevenueVnd.ToString("N0") đ</div>
+            <div class="stat-note">Đã dùng @metrics.TotalSessionsUsed / @metrics.TotalSessionsSold buổi</div>
+        </div>
+        @{
+            var longTermCountMgr = CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "LongTerm").Count;
+        }
+        <div class="stat-card">
+            <div class="stat-label">Học viên gắn bó lâu dài</div>
+            <div class="stat-value" style="color:var(--primary);">@longTermCountMgr học viên</div>
+            <div class="stat-note"><a href="members/long-term">Xem theo thời gian và số buổi</a></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Đánh giá Lớp &amp; Giảng viên</div>
+            <div class="stat-value" style="color:var(--accent-hover);">@ratingOverview.AverageClassStars.ToString("0.0")★ / @ratingOverview.AverageInstructorStars.ToString("0.0")★</div>
+            <div class="stat-note">
+                @if (ratingOverview.PendingLowRatingAlertsCount > 0)
+                {
+                    <a href="ratings" style="color:var(--danger);">@ratingOverview.PendingLowRatingAlertsCount phản hồi cần xử lý</a>
+                }
+                else
+                {
+                    <a href="ratings">Xem @ratingOverview.TotalRatingsCount đánh giá</a>
+                }
+            </div>
+        </div>
+    </div>
+}
+else if (UserContext.CurrentRole == UserRole.Staff)
+{
+    var expiringMembers = CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "ExpiringSoon");
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Lớp học hôm nay (@today.ToString("dd/MM"))</div>
+            <div class="stat-value">@todaySessions.Count lớp</div>
+            <div class="stat-note">Tỷ lệ lấp đầy: @metrics.OverallOccupancyPercent%</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Học viên sắp hết buổi / hạn</div>
+            <div class="stat-value" style="color:var(--accent);">@expiringMembers.Count người</div>
+            <div class="stat-note"><a href="members">Liên hệ tư vấn gia hạn</a></div>
+        </div>
+        @{
+            var staffLongTermCount = CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "LongTerm").Count;
+        }
+        <div class="stat-card">
+            <div class="stat-label">Học viên gắn bó lâu dài</div>
+            <div class="stat-value" style="color:var(--primary);">@staffLongTermCount học viên</div>
+            <div class="stat-note"><a href="members/long-term">Xem theo thời gian và số buổi</a></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Phản hồi cần chăm sóc</div>
+            <div class="stat-value" style="color:@(ratingOverview.PendingLowRatingAlertsCount > 0 ? "var(--danger)" : "var(--success)");">
+                @ratingOverview.PendingLowRatingAlertsCount lượt
+            </div>
+            <div class="stat-note"><a href="ratings">Xem đánh giá học viên</a></div>
+        </div>
+    </div>
+}
+else if (UserContext.CurrentRole == UserRole.Instructor)
+{
+    var myPayroll = OpsService.GetPayrollSummaries(UserContext.CurrentBranchId).FirstOrDefault();
+    var myRatingSummary = RatingService.GetInstructorRatingSummary(UserContext.CurrentInstructorId);
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Lịch dạy hôm nay</div>
+            <div class="stat-value">@todaySessions.Count buổi</div>
+            <div class="stat-note">Tổng tuần này: @sessions.Count buổi</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Học viên phụ trách</div>
+            <div class="stat-value">@(myPayroll?.TotalStudentsTaught ?? 0) lượt</div>
+            <div class="stat-note">Tỷ lệ lấp đầy: @(myPayroll?.AverageOccupancyPercent ?? 0)%</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Điểm đánh giá của tôi</div>
+            <div class="stat-value" style="color:var(--accent-hover);">
+                @(myRatingSummary is not null && myRatingSummary.HasEnoughRatingsForBadge
+                    ? $"{myRatingSummary.AverageInstructorStars:0.0} ★"
+                    : $"Đang tích lũy ({myRatingSummary?.TotalRatingsCount ?? 0}/3)")
+            </div>
+            <div class="stat-note"><a href="ratings">Xem nhận xét ẩn danh</a></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Thu nhập tạm tính</div>
+            <div class="stat-value">@((myPayroll?.TotalNetPayVnd ?? 0).ToString("N0")) đ</div>
+            <div class="stat-note"><a href="instructors">Chi tiết phiếu lương</a></div>
+        </div>
+    </div>
+}
+else if (UserContext.CurrentRole == UserRole.Member)
+{
+    var myPackages = ScheduleService.GetMemberPackages(UserContext.CurrentMemberId);
+    var activeMemberPkgs = myPackages.Where(p => !p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= today).ToList();
+    var totalRemaining = activeMemberPkgs.Sum(p => p.RemainingSessions);
+    var myBookings = ScheduleService.GetBookingsForMember(UserContext.CurrentMemberId);
+    var upcomingConfirmed = myBookings
+        .Where(b => b.Booking.Status == BookingStatus.Confirmed && b.Session.Session.EndTime >= UserContext.SimulatedNow)
+        .OrderBy(b => b.Session.Session.StartTime)
+        .ToList();
+    var myPendingRatings = RatingService.GetMemberRatingItems(UserContext.CurrentMemberId)
+        .Where(x => x.EligibilityState == "PendingRating")
+        .ToList();
+
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Số buổi chọn lớp còn lại</div>
+            <div class="stat-value">@totalRemaining buổi</div>
+            <div class="stat-note">
+                @(activeMemberPkgs.Count > 0
+                    ? string.Join(" · ", activeMemberPkgs.Select(p => $"Gói {ClassScheduleRules.FormatShort(p.Format)}: {p.RemainingSessions} buổi (hạn {p.ExpiryDate:dd/MM})"))
+                    : "Chưa có gói đang hoạt động")
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Lịch tập sắp tới</div>
+            <div class="stat-value">@upcomingConfirmed.Count buổi</div>
+            <div class="stat-note"><a href="booking/my-bookings">Xem lịch &amp; phòng tập →</a></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Lớp chờ bạn đánh giá</div>
+            <div class="stat-value" style="color:var(--accent-hover);">@myPendingRatings.Count buổi</div>
+            <div class="stat-note"><a href="ratings">Chấm sao buổi đã học →</a></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Đăng ký gói mới</div>
+            <div class="stat-value" style="font-size:20px; color:var(--accent);">Thời hạn 1 tháng</div>
+            <div class="stat-note"><a href="payments/register">Xem gói 1-1, 1-2 và 1-4</a></div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(MemberFeedbackMessage))
+    {
+        <div class="alert @(MemberFeedbackSuccess ? "alert-success" : "alert-danger")" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+            <span>@MemberFeedbackMessage</span>
+            <button type="button" class="btn btn-outline btn-sm" @onclick="() => MemberFeedbackMessage = null">Đóng</button>
+        </div>
+    }
+
+    <div class="card card-accent" style="margin-bottom:20px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+            <h3 style="margin:0;">Lịch tập đã đăng ký của bạn (@upcomingConfirmed.Count)</h3>
+            <a href="booking/my-bookings" class="btn btn-outline btn-sm">Lịch sử và sổ buổi tập</a>
+        </div>
+        @if (upcomingConfirmed.Count == 0)
+        {
+            <div style="font-size:13px; color:var(--text-muted); padding:6px 0;">
+                Bạn chưa chọn buổi tập nào sắp tới. Hãy chọn lớp phù hợp với gói ở danh sách <strong>Chọn lớp tập</strong> bên dưới.
+            </div>
+        }
+        else
+        {
+            <div class="upcoming-sessions-grid">
+                @foreach (var bk in upcomingConfirmed)
+                {
+                    var isTodayClass = DateOnly.FromDateTime(bk.Session.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime) == today;
+                    var canCancel = bk.Session.Session.StartTime > UserContext.SimulatedNow && !bk.Session.Session.IsCancelled;
+                    var bkFmtCss = bk.Session.Session.Format switch
+                    {
+                        ClassFormat.OneToFour => "fmt-14",
+                        ClassFormat.OneToTwo => "fmt-12",
+                        _ => "fmt-11"
+                    };
+                    <div class="upcoming-session-tile">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                            <div style="display:inline-flex; align-items:center; gap:6px;">
+                                <span class="chip-dot @bkFmtCss" aria-hidden="true"></span>
+                                <strong style="color:var(--primary); font-size:13px;">
+                                    @(isTodayClass ? "Hôm nay" : bk.Session.Session.StartTime.ToString("dd/MM")) · @bk.Session.Session.StartTime.ToString("HH:mm")
+                                </strong>
+                            </div>
+                            <strong style="font-size:12px; color:var(--text-muted);">@bk.Session.ActiveBookingCount/@bk.Session.Session.MaxCapacity</strong>
+                        </div>
+                        <div style="font-weight:700; margin-top:6px; color:var(--text);">@bk.Session.Instructor.FullName</div>
+                        <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">@bk.Session.Room.Name</div>
+                        <div class="action-row" style="margin-top:10px;">
+                            <a class="btn btn-outline btn-sm" href="booking/session/@bk.Session.Session.Id">Chi tiết</a>
+                            @if (canCancel)
+                            {
+                                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleMemberCancelFromHome(bk.Booking.Id)">Hủy lịch</button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+<div class="two-col">
+    @if (UserContext.CurrentRole == UserRole.Member)
+    {
+        var bookedIds = ScheduleService.GetBookingsForMember(UserContext.CurrentMemberId)
+            .Where(b => b.Booking.Status == BookingStatus.Confirmed)
+            .Select(b => b.Session.Session.Id)
+            .ToHashSet();
+        var activePkgFormats = ScheduleService.GetMemberPackages(UserContext.CurrentMemberId)
+            .Where(p => !p.IsFrozen && p.RemainingSessions >= 1 && p.ExpiryDate >= today)
+            .Select(p => p.Format)
+            .ToHashSet();
+        var availableSessions = ScheduleService.GetSessions(
+                UserContext.CurrentBranchId,
+                fromDate: today,
+                toDate: today.AddDays(30))
+            .Where(s => s.LifecycleStatus == SessionStatus.OpenForBooking && !bookedIds.Contains(s.Session.Id))
+            .Where(s => MemberAvailableFormatFilter switch
+            {
+                "1-4" => s.Session.Format == ClassFormat.OneToFour,
+                "1-2" => s.Session.Format == ClassFormat.OneToTwo,
+                "1-1" => s.Session.Format == ClassFormat.OneToOne,
+                "Matching" => activePkgFormats.Contains(s.Session.Format),
+                _ => true
+            })
+            .OrderBy(s => s.Session.StartTime)
+            .Take(12)
+            .ToList();
+
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                <div>
+                    <h3 style="margin:0;">Chọn lớp tập theo gói</h3>
+                    <div style="font-size:12px; color:var(--text-muted);">Số buổi gói 1-2 và 1-4 dùng để chọn lớp trực tiếp trong thời hạn 1 tháng (@today.ToString("dd/MM") – @today.AddDays(30).ToString("dd/MM"))</div>
+                </div>
+                <a class="btn btn-outline btn-sm" href="booking/schedule">Xem lịch tuần →</a>
+            </div>
+            <div class="chip-group" style="margin-bottom:12px;">
+                <button type="button" class="chip-btn @(MemberAvailableFormatFilter == "Matching" ? "active" : "")" @onclick='() => MemberAvailableFormatFilter = "Matching"'>Phù hợp gói của tôi</button>
+                <button type="button" class="chip-btn @(MemberAvailableFormatFilter == "1-4" ? "active" : "")" @onclick='() => MemberAvailableFormatFilter = "1-4"'>Lớp 1-4</button>
+                <button type="button" class="chip-btn @(MemberAvailableFormatFilter == "1-2" ? "active" : "")" @onclick='() => MemberAvailableFormatFilter = "1-2"'>Lớp 1-2</button>
+                <button type="button" class="chip-btn @(MemberAvailableFormatFilter == "1-1" ? "active" : "")" @onclick='() => MemberAvailableFormatFilter = "1-1"'>Lớp 1-1</button>
+                <button type="button" class="chip-btn @(MemberAvailableFormatFilter == "All" ? "active" : "")" @onclick='() => MemberAvailableFormatFilter = "All"'>Tất cả</button>
+            </div>
+            @if (activePkgFormats.Count == 0 && MemberAvailableFormatFilter == "Matching")
+            {
+                <div class="alert alert-info" style="font-size:13px;">
+                    Bạn hiện chưa có gói tập còn buổi và còn hạn. Hãy <a href="payments/register" class="inline-link">đăng ký gói tập</a> hoặc xem lịch các lớp mở.
+                </div>
+            }
+            @if (availableSessions.Count == 0)
+            {
+                <div style="font-size:13px; color:var(--text-muted); padding:10px 0;">
+                    Hiện chưa có lớp mở khớp bộ lọc này. Hãy mở <a href="booking/schedule" class="inline-link">Lịch lớp cả tuần</a>.
+                </div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Giờ</th>
+                                <th>Huấn luyện viên</th>
+                                <th>Phòng</th>
+                                <th>Số người</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in availableSessions)
+                            {
+                                var hasMatchingPkg = activePkgFormats.Contains(item.Session.Format);
+                                var formatShort = ClassScheduleRules.FormatShort(item.Session.Format);
+                                var fmtPillCss = item.Session.Format switch
+                                {
+                                    ClassFormat.OneToFour => "fmt-14",
+                                    ClassFormat.OneToTwo => "fmt-12",
+                                    _ => "fmt-11"
+                                };
+                                <tr>
+                                    <td style="white-space:nowrap;">
+                                        <div style="display:inline-flex; align-items:center; gap:7px;">
+                                            <span class="chip-dot @fmtPillCss" aria-hidden="true"></span>
+                                            <strong>@item.Session.StartTime.ToString("dd/MM · HH:mm")</strong>
+                                        </div>
+                                    </td>
+                                    <td><strong>@item.Instructor.FullName</strong></td>
+                                    <td>@item.Room.Name</td>
+                                    <td style="white-space:nowrap;"><strong>@item.ActiveBookingCount/@item.Session.MaxCapacity</strong></td>
+                                    <td>
+                                        @if (hasMatchingPkg)
+                                        {
+                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleMemberBookFromHome(item.Session.Id)">Chọn lớp</button>
+                                        }
+                                        else
+                                        {
+                                            <a class="btn btn-outline btn-sm" href="payments/register">Mua gói @formatShort</a>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h3 style="margin:0;">Lịch lớp hôm nay (@today.ToString("dd/MM/yyyy"))</h3>
+            <a class="btn btn-outline btn-sm" href="booking/schedule">Xem lịch cả tuần →</a>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Giờ</th>
+                        <th>Huấn luyện viên</th>
+                        <th>Phòng</th>
+                        <th>Số người</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (todaySessions.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" style="text-align:center; padding:18px; color:var(--text-muted);">Hôm nay chưa có lớp học.</td>
+                        </tr>
+                    }
+                    @foreach (var item in todaySessions)
+                    {
+                        var fmtPillCss = item.Session.Format switch
+                        {
+                            ClassFormat.OneToFour => "fmt-14",
+                            ClassFormat.OneToTwo => "fmt-12",
+                            _ => "fmt-11"
+                        };
+                        <tr>
+                            <td style="white-space:nowrap;">
+                                <div style="display:inline-flex; align-items:center; gap:7px;">
+                                    <span class="chip-dot @fmtPillCss" aria-hidden="true"></span>
+                                    <strong>@item.Session.StartTime.ToString("HH:mm")</strong>
+                                </div>
+                            </td>
+                            <td><strong>@item.Instructor.FullName</strong></td>
+                            <td>@item.Room.Name</td>
+                            <td style="white-space:nowrap;"><strong>@item.ActiveBookingCount/@item.Session.MaxCapacity</strong></td>
+                            <td><a class="btn btn-outline btn-sm" href="booking/session/@item.Session.Id">Chi tiết</a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    }
+
+    <div class="card">
+        <h3 style="margin-top:0;">Việc cần làm hôm nay</h3>
+        <div class="task-list">
+            @if (UserContext.CurrentRole == UserRole.Manager)
+            {
+                var pendingSubs = OpsService.GetSubstituteRequests(UserContext.CurrentBranchId).Count(r => r.Request.Status == SubstituteRequestStatus.PendingManagerApproval);
+
+                @if (ratingOverview.PendingLowRatingAlertsCount > 0)
+                {
+                    <div class="task-item urgent">
+                        <div>
+                            <strong>@ratingOverview.PendingLowRatingAlertsCount đánh giá thấp (≤ 2 sao) cần xử lý</strong>
+                            <div style="font-size:12px; color:var(--text-muted);">Xem phản hồi của học viên và ghi chú kết quả chăm sóc</div>
+                        </div>
+                        <a class="btn btn-primary btn-sm" href="ratings">Xử lý ngay</a>
+                    </div>
+                }
+                @if (pendingSubs > 0)
+                {
+                    <div class="task-item">
+                        <div>
+                            <strong>@pendingSubs yêu cầu dạy thay chờ xác nhận</strong>
+                            <div style="font-size:12px; color:var(--text-muted);">Đồng nghiệp đã nhận lớp, chờ Quản lý duyệt chuyển công</div>
+                        </div>
+                        <a class="btn btn-outline btn-sm" href="instructors">Duyệt dạy thay</a>
+                    </div>
+                }
+                @if (lowWarningSessions.Count > 0)
+                {
+                    <div class="task-item">
+                        <div>
+                            <strong>@lowWarningSessions.Count lớp chưa đủ học viên tối thiểu</strong>
+                            <div style="font-size:12px; color:var(--text-muted);">Kiểm tra sĩ số để quyết định giữ lớp hoặc gộp lịch</div>
+                        </div>
+                        <a class="btn btn-outline btn-sm" href="booking/classes">Xem lớp</a>
+                    </div>
+                }
+            }
+            else if (UserContext.CurrentRole == UserRole.Staff)
+            {
+                var expiringMembers = CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "ExpiringSoon");
+
+                @if (ratingOverview.PendingLowRatingAlertsCount > 0)
+                {
+                    <div class="task-item urgent">
+                        <div>
+                            <strong>Gọi chăm sóc @ratingOverview.PendingLowRatingAlertsCount học viên đánh giá ≤ 2 sao</strong>
+                            <div style="font-size:12px; color:var(--text-muted);">Liên hệ ghi nhận góp ý và cập nhật trạng thái xử lý</div>
+                        </div>
+                        <a class="btn btn-primary btn-sm" href="ratings">Mở danh sách</a>
+                    </div>
+                }
+                <div class="task-item">
+                    <div>
+                        <strong>Sắp xếp học viên vào lớp 1-1 / 1-2 / 1-4</strong>
+                        <div style="font-size:12px; color:var(--text-muted);">Kiểm tra lịch mở lớp và gán học viên đã mua gói vào phòng tập</div>
+                    </div>
+                    <a class="btn btn-outline btn-sm" href="booking/schedule">Mở lịch lớp</a>
+                </div>
+                <div class="task-item">
+                    <div>
+                        <strong>Nhắc gia hạn @expiringMembers.Count học viên sắp hết buổi</strong>
+                        <div style="font-size:12px; color:var(--text-muted);">Học viên còn ≤ 2 buổi hoặc sắp hết hạn trong 7 ngày</div>
+                    </div>
+                    <a class="btn btn-outline btn-sm" href="members">Xem danh sách</a>
+                </div>
+            }
+            else if (UserContext.CurrentRole == UserRole.Instructor)
+            {
+                <div class="task-item">
+                    <div>
+                        <strong>Điểm danh @todaySessions.Count lớp phụ trách hôm nay</strong>
+                        <div style="font-size:12px; color:var(--text-muted);">Xem ghi chú sức khỏe học viên trước giờ vào lớp và điểm danh</div>
+                    </div>
+                    <a class="btn btn-primary btn-sm" href="booking/schedule">Mở lịch dạy</a>
+                </div>
+                <div class="task-item">
+                    <div>
+                        <strong>Xem phản hồi &amp; điểm đánh giá từ học viên</strong>
+                        <div style="font-size:12px; color:var(--text-muted);">Nhận xét ẩn danh giúp cải thiện chất lượng bài tập</div>
+                    </div>
+                    <a class="btn btn-outline btn-sm" href="ratings">Xem đánh giá</a>
+                </div>
+            }
+            else if (UserContext.CurrentRole == UserRole.Member)
+            {
+                var oneToOnePkgs = ScheduleService.GetMemberPackages(UserContext.CurrentMemberId)
+                    .Where(p => !p.IsFrozen && p.RemainingSessions >= 1 && p.ExpiryDate >= today && p.Format == ClassFormat.OneToOne)
+                    .OrderBy(p => p.ExpiryDate)
+                    .ToList();
+                var myPendingRatings = RatingService.GetMemberRatingItems(UserContext.CurrentMemberId)
+                    .Where(x => x.EligibilityState == "PendingRating")
+                    .ToList();
+
+                <div class="task-item">
+                    <div>
+                        <strong>Chọn lớp 1-2 &amp; 1-4 trực tiếp trên lịch tuần</strong>
+                        <div style="font-size:12px; color:var(--text-muted);">Mỗi gói 1-2 / 1-4 có hạn dùng 1 tháng — chọn lớp phù hợp và nhớ bảo lưu nếu tạm nghỉ</div>
+                    </div>
+                    <a class="btn btn-primary btn-sm" href="booking/schedule">Chọn lớp ngay</a>
+                </div>
+
+                @if (oneToOnePkgs.Count > 0)
+                {
+                    if (string.IsNullOrWhiteSpace(SelectedFlexPackageId) || !oneToOnePkgs.Any(p => p.Id == SelectedFlexPackageId))
+                    {
+                        SelectedFlexPackageId = oneToOnePkgs[0].Id;
+                    }
+                    var conflictCheck = ScheduleService.CheckTimeAndInstructorConflict(
+                        UserContext.CurrentMemberId,
+                        FlexDate,
+                        FlexTime,
+                        55,
+                        FlexInstructorId,
+                        FlexRoomId);
+
+                    <div style="padding:12px; background:var(--surface-alt); border-radius:10px; border:1px solid var(--border);">
+                        <div style="font-weight:700; color:var(--primary); margin-bottom:4px;">
+                            Đặt lịch riêng Gói 1-1 với Giảng viên
+                        </div>
+                        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+                            Hệ thống tự kiểm tra giờ trống của Giảng viên và Phòng tập.
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label>Gói 1-1 áp dụng *</label>
+                                <select class="form-control" @bind="SelectedFlexPackageId">
+                                    @foreach (var fp in oneToOnePkgs)
+                                    {
+                                        <option value="@fp.Id">@fp.PackageName (Còn @fp.RemainingSessions buổi)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Ngày tập *</label>
+                                <input type="date" class="form-control" @bind="FlexDate" />
+                            </div>
+                            <div class="form-group">
+                                <label>Giờ bắt đầu *</label>
+                                <input type="time" class="form-control" @bind="FlexTime" />
+                            </div>
+                            <div class="form-group">
+                                <label>Giảng viên *</label>
+                                <select class="form-control" @bind="FlexInstructorId">
+                                    @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+                                    {
+                                        <option value="@ins.Id">@ins.FullName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Phòng tập *</label>
+                                <select class="form-control" @bind="FlexRoomId">
+                                    @foreach (var rm in ScheduleService.GetRooms(UserContext.CurrentBranchId))
+                                    {
+                                        <option value="@rm.Id">@rm.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="alert @(conflictCheck.Success ? "alert-success" : "alert-danger")" style="margin-top:10px; font-size:12.5px; padding:8px 10px;">
+                            @conflictCheck.Message
+                        </div>
+
+                        <button type="button" class="btn btn-primary btn-sm" disabled="@(!conflictCheck.Success)" @onclick="HandleBookFlexibleSession">
+                            Xác nhận đặt lịch 1-1
+                        </button>
+                    </div>
+                }
+
+                @if (myPendingRatings.Count > 0)
+                {
+                    <div class="task-item urgent">
+                        <div>
+                            <strong>Bạn có @myPendingRatings.Count buổi đã tập chờ đánh giá</strong>
+                            <div style="font-size:12px; color:var(--text-muted);">Chấm sao để giúp Sora nâng cao chất lượng phòng tập</div>
+                        </div>
+                        <a class="btn btn-primary btn-sm" href="ratings">Đánh giá ngay</a>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</div>
+}
+
+@if (!UserContext.IsAuthenticated)
+{
+@* Editorial Section A: Sáu giá trị cốt lõi trên nền sand nhẹ *@
+<section class="sora-showcase-section">
+    <div class="sora-section-heading centered" data-reveal>
+        <span class="sora-section-kicker">Tinh hoa chuyển động</span>
+        <h2>Sáu giá trị cốt lõi <em>tại SORA</em></h2>
+        <p>Chú trọng độ chính xác trong từng chuyển động, hơi thở điềm tĩnh và sự chăm sóc dành riêng cho mỗi cơ thể.</p>
+    </div>
+
+    <div class="pillar-hub-grid">
+        <div class="pillar-col pillar-col-left">
+            <div class="pillar-item" data-reveal="left" data-delay="1">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+                    </div>
+                    <span class="pillar-index">01</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Đánh giá thể trạng 1-1</h3>
+                    <p>Đo cân bằng cột sống, khớp hông và nhịp thở trước khi xếp giáo trình tập luyện riêng.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="left" data-delay="2">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 12h10M12 8v8"/></svg>
+                    </div>
+                    <span class="pillar-index">02</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Nhóm nhỏ 1-1, 1-2 và 1-4</h3>
+                    <p>Giới hạn sĩ số tối đa bốn học viên để giảng viên theo sát và điều chỉnh từng tư thế.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="left" data-delay="3">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M3 15h18M5 15v3M19 15v3M7 11h10l1 4H6z"/></svg>
+                    </div>
+                    <span class="pillar-index">03</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Máy Maple Reformer chuẩn quốc tế</h3>
+                    <p>Khung gỗ sồi tự nhiên và hệ lò xo kháng lực êm ái, an toàn cho cột sống.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="pillar-centerpiece-stage" data-reveal="scale" data-delay="2">
+            <div class="pillar-orbit-ring" aria-hidden="true"></div>
+            <div class="pillar-centerpiece">
+                <img src="images/sora-reformer-pillar.jpg" alt="Dụng cụ gỗ sồi, nút bần và khăn linen tại SORA Pilates" width="290" height="402" loading="lazy" />
+                <div class="pillar-centerpiece-caption">SORA Craft · 60 phút tĩnh tại</div>
+            </div>
+        </div>
+
+        <div class="pillar-col pillar-col-right">
+            <div class="pillar-item" data-reveal="right" data-delay="1">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 3c4 4 6 8 0 13-6-5-4-9 0-13z"/><path d="M5 19h14"/></svg>
+                    </div>
+                    <span class="pillar-index">04</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Hơi thở và cơ lõi sâu</h3>
+                    <p>Kích hoạt cơ bụng ngang và cơ sàn chậu giúp dáng đứng thanh thoát, giảm đau thắt lưng.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="right" data-delay="2">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                    </div>
+                    <span class="pillar-index">05</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Phục hồi sau sinh và văn phòng</h3>
+                    <p>Bài tập cá nhân hóa hỗ trợ khép cơ bụng, mở vai gáy và phục hồi năng lượng bền bỉ.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="right" data-delay="3">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+                    </div>
+                    <span class="pillar-index">06</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Không gian nắng ấm xanh mát</h3>
+                    <p>Ánh sáng tự nhiên dịu nhẹ cùng cây xanh giúp tách biệt khỏi nhịp sống vội vã.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+@* Editorial Section B: Chuẩn mực giảng dạy với ảnh studio editorial mới *@
+<section class="feature-split-section">
+    <div class="feature-visual-stage" data-reveal="left">
+        <div class="feature-backdrop-card" aria-hidden="true"></div>
+        <div class="feature-photo-frame">
+            <img src="images/sora-editorial-studio.jpg" alt="Góc phòng tập SORA Pilates với ô cửa vòm ngập nắng, thảm linen và máy gỗ sồi" width="400" height="533" loading="lazy" />
+        </div>
+        <div class="feature-glass-pill">
+            <div class="feature-glass-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </div>
+            <div>
+                <strong>BASI &amp; Polestar</strong>
+                <span>Chuẩn giải phẫu học quốc tế</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="feature-editorial-copy" data-reveal="right">
+        <span class="sora-section-kicker">Chuẩn mực giảng dạy</span>
+        <h2>Nơi từng chuyển động <em>đều có chủ đích</em></h2>
+        <p class="feature-lead">
+            Mỗi buổi tập 55 phút tại SORA là sự kết hợp giữa giải phẫu học chuẩn xác và nhịp điệu tĩnh tại của hơi thở, giúp cơ thể khỏe dẻo từ bên trong mà không gây áp lực lên khớp.
+        </p>
+
+        <div class="feature-highlights">
+            <a href="@(UserContext.IsAuthenticated ? "instructors/directory" : "login")" class="feature-highlight-row">
+                <strong>Đội ngũ giảng viên chứng chỉ quốc tế</strong>
+                <span>Chuyên môn BASI và Polestar, tận tâm theo sát và điều chỉnh biên độ cho từng buổi tập của bạn.</span>
+                <span class="row-action-link">@(UserContext.IsAuthenticated ? "Xem hồ sơ giảng viên" : "Đăng nhập để xem lịch giảng dạy") <span aria-hidden="true">→</span></span>
+            </a>
+            <a href="packages/catalog" class="feature-highlight-row">
+                <strong>Hệ thống gói tập linh hoạt 1-1, 1-2 và 1-4</strong>
+                <span>Minh bạch theo từng buổi tập thực tế. Gói 1-2 và 1-4 có thời hạn 1 tháng, chủ động chọn lớp đến trước 2 giờ.</span>
+                <span class="row-action-link">Xem danh mục gói tập <span aria-hidden="true">→</span></span>
+            </a>
+        </div>
+    </div>
+</section>
+}
+
+@{
+    var latestNews = NewsService.GetLatestPublished(UserContext.CurrentBranchId, 3);
+}
+@if (latestNews.Count > 0)
+{
+    <section class="dashboard-news-section">
+        <div class="news-section-top" data-reveal>
+            <div class="sora-section-heading" style="margin-bottom:0;">
+                <span class="sora-section-kicker">Tạp chí SORA</span>
+                <h2>Bảng tin mới nhất <em>từ phòng tập</em></h2>
+                <p>Tin tức phòng tập, kiến thức Pilates và lịch ưu đãi mới cập nhật.</p>
+            </div>
+            <a class="sora-hero-link" href="news">
+                <span>Xem tất cả bài viết</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+        </div>
+        <div class="week-swipe-hint">← Lướt ngang để xem bảng tin mới →</div>
+        <div class="news-strip-grid">
+            @{
+                var newsIdx = 0;
+            }
+            @foreach (var article in latestNews)
+            {
+                newsIdx++;
+                <a href="news/@article.Id" class="news-strip-card" data-reveal data-delay="@newsIdx">
+                    <div>
+                        <div class="news-card-meta">
+                            <span class="badge badge-open">@article.Category</span>
+                            <span>@article.PublishedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy")</span>
+                        </div>
+                        <h3>@article.Title</h3>
+                        <p>@article.Summary</p>
+                    </div>
+                    <span class="news-card-readmore">Đọc chi tiết <span aria-hidden="true">→</span></span>
+                </a>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private string MemberAvailableFormatFilter { get; set; } = "Matching";
+    private string? MemberFeedbackMessage { get; set; }
+    private bool MemberFeedbackSuccess { get; set; }
+
+    private string SelectedFlexPackageId { get; set; } = "";
+    private DateOnly FlexDate { get; set; }
+    private TimeOnly FlexTime { get; set; } = new(16, 0);
+    private string FlexInstructorId { get; set; } = "ins-01";
+    private string FlexRoomId { get; set; } = "rm-03";
+
+    protected override void OnInitialized()
+    {
+        FlexDate = DateOnly.FromDateTime(UserContext.SimulatedNow.AddDays(4).DateTime);
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void HandleMemberBookFromHome(string sessionId)
+    {
+        var res = ScheduleService.BookOrJoinWaitlist(sessionId, UserContext.CurrentMemberId);
+        MemberFeedbackSuccess = res.Success;
+        MemberFeedbackMessage = res.Message;
+    }
+
+    private void HandleBookFlexibleSession()
+    {
+        var res = ScheduleService.BookFlexiblePackageSession(
+            UserContext.CurrentMemberId,
+            SelectedFlexPackageId,
+            FlexDate,
+            FlexTime,
+            55,
+            FlexInstructorId,
+            FlexRoomId);
+        MemberFeedbackSuccess = res.Success;
+        MemberFeedbackMessage = res.Message;
+    }
+
+    private void HandleMemberCancelFromHome(string bookingId)
+    {
+        var res = ScheduleService.CancelBooking(bookingId, "Học viên hủy từ màn hình chính");
+        MemberFeedbackSuccess = res.Success;
+        MemberFeedbackMessage = res.Message;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}

@@ -1,0 +1,302 @@
+@page "/admin/notifications"
+@inject ICurrentUserContext UserContext
+@inject IStudioOperationsService OpsService
+@implements IDisposable
+
+@if (UserContext.CurrentRole != UserRole.Manager)
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Quản Lý Thông Báo &amp; Nội Dung Gửi Khách</h1>
+            <p class="page-subtitle">
+                Cài đặt lời nhắn gửi học viên · Giờ nghỉ ngơi 22:00–07:00 · Quản lý &amp; dọn dẹp lịch sử thông báo
+            </p>
+        </div>
+        <div>
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    var templates = OpsService.GetNotificationTemplates();
+    var allLogs = OpsService.GetNotificationLogs(UserContext.CurrentBranchId);
+    var nowUtc = UserContext.SimulatedNow.ToUniversalTime();
+    var occurredCount = allLogs.Count(l => IsOccurred(l, nowUtc));
+    var totalCost = allLogs.Sum(l => l.CostVnd);
+
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Tổng thông báo đã ghi nhận</div>
+            <div class="stat-value">@allLogs.Count thông báo</div>
+            <div class="stat-note">@occurredCount thông báo đã diễn ra có thể dọn dẹp</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Chi phí gửi thông báo</div>
+            <div class="stat-value">@totalCost.ToString("N0") VNĐ</div>
+            <div class="stat-note">Miễn phí 100% qua Ứng dụng &amp; Email</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Khung giờ nghỉ ngơi</div>
+            <div class="stat-value" style="font-size:18px;">22:00 – 07:00</div>
+            <div class="stat-note">Tự dời lịch gửi tin CSKH sang 07:00 sáng, chỉ báo ngay tin thay đổi lớp</div>
+        </div>
+    </div>
+
+    <div class="two-col">
+        <div class="card">
+            <h3 style="margin-top:0;">Nội dung mẫu gửi khách hàng</h3>
+            @foreach (var tpl in templates)
+            {
+                <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; background:var(--surface);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <strong>@tpl.Name</strong>
+                        <div class="badge-group">
+                            <span class="badge badge-info">@StudioDisplayText.GetNotificationEventNameVi(tpl.EventType)</span>
+                            <span class="badge @(tpl.IsEnabled ? "badge-open" : "badge-muted")">@(tpl.IsEnabled ? "Đang bật" : "Đang tắt")</span>
+                        </div>
+                    </div>
+                    <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                        @tpl.TimingRule · Kênh mặc định: <strong>@StudioDisplayText.GetNotificationChannelVi(tpl.DefaultChannel)</strong>
+                    </div>
+
+                    @if (EditingTemplateId == tpl.Id)
+                    {
+                        <div style="margin-top:8px;">
+                            <textarea class="form-control" rows="2" @bind="EditingTemplateText"></textarea>
+                            <div style="display:flex; gap:6px; margin-top:6px;">
+                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => SaveTemplate(tpl)">💾 Lưu nội dung</button>
+                                <button type="button" class="btn btn-outline btn-sm" @onclick='() => EditingTemplateId = ""'>Hủy</button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="font-size:13px; margin-top:6px; line-height:1.5; color:var(--text);">@tpl.TemplateVi</div>
+                        <div style="margin-top:6px;">
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => StartEditTemplate(tpl)">✏️ Chỉnh sửa lời nhắn</button>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top:0;">Gửi thông báo thủ công</h3>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Loại sự kiện</label>
+                <select class="form-control" @bind="SendEvent">
+                    @foreach (var ev in Enum.GetValues<NotificationEventType>())
+                    {
+                        <option value="@ev">@StudioDisplayText.GetNotificationEventNameVi(ev)</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Kênh gửi</label>
+                <select class="form-control" @bind="SendChannel">
+                    @foreach (var ch in Enum.GetValues<NotificationChannel>())
+                    {
+                        <option value="@ch">@StudioDisplayText.GetNotificationChannelVi(ch)</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Người nhận</label>
+                <input class="form-control" @bind="SendRecipient" />
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Email / Tài khoản nhận</label>
+                <input class="form-control" @bind="SendContact" />
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label>Nội dung thông báo gửi khách</label>
+                <textarea class="form-control" rows="3" @bind="SendContent"></textarea>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="HandleSend">Gửi thông báo ngay</button>
+        </div>
+    </div>
+
+    var filteredLogs = allLogs.AsEnumerable();
+    if (!string.IsNullOrWhiteSpace(FilterEventString) && Enum.TryParse<NotificationEventType>(FilterEventString, out var parsedEv))
+    {
+        filteredLogs = filteredLogs.Where(l => l.EventType == parsedEv);
+    }
+    if (!string.IsNullOrWhiteSpace(SearchLogKeyword))
+    {
+        var kw = SearchLogKeyword.Trim();
+        filteredLogs = filteredLogs.Where(l =>
+            l.RecipientName.Contains(kw, StringComparison.OrdinalIgnoreCase)
+            || l.Content.Contains(kw, StringComparison.OrdinalIgnoreCase));
+    }
+    var filteredList = filteredLogs.ToList();
+    var pagedLogs = filteredList.ToPaged(CurrentPage, PageSize);
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <div>
+                <h3 style="margin:0;">Lịch sử Thông báo đã gửi (@filteredList.Count)</h3>
+                <div style="font-size:12px; color:var(--text-muted);">
+                    Admin có thể xóa từng thông báo hoặc xóa nhanh toàn bộ thông báo đã diễn ra để hộp thư gọn gàng.
+                </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <input class="form-control" style="width:200px;" placeholder="Tìm người nhận hoặc nội dung..." @bind="SearchLogKeyword" @bind:event="oninput" />
+                <select class="form-control" style="width:220px;" @bind="FilterEventString">
+                    <option value="">Tất cả loại sự kiện</option>
+                    @foreach (var ev in Enum.GetValues<NotificationEventType>())
+                    {
+                        <option value="@ev">@StudioDisplayText.GetNotificationEventNameVi(ev)</option>
+                    }
+                </select>
+                @if (occurredCount > 0)
+                {
+                    <button type="button" class="btn btn-danger btn-sm" @onclick="HandleDeleteAllPast">
+                        🗑️ Xóa các thông báo đã diễn ra (@occurredCount)
+                    </button>
+                }
+            </div>
+        </div>
+
+        @if (filteredList.Count == 0)
+        {
+            <p class="text-muted">Chưa có thông báo nào phù hợp với bộ lọc.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Thời điểm</th>
+                            <th>Loại sự kiện</th>
+                            <th>Người nhận &amp; Kênh</th>
+                            <th>Nội dung thông báo</th>
+                            <th>Trạng thái</th>
+                            <th>Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var log in pagedLogs.Items)
+                        {
+                            var canDelete = IsOccurred(log, nowUtc);
+                            <tr>
+                                <td style="font-size:12px; white-space:nowrap;">
+                                    @log.SentAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+                                </td>
+                                <td>
+                                    <span class="badge badge-info">@StudioDisplayText.GetNotificationEventNameVi(log.EventType)</span>
+                                </td>
+                                <td>
+                                    <strong>@log.RecipientName</strong>
+                                    <div style="font-size:11.5px; color:var(--text-muted);">
+                                        @StudioDisplayText.GetNotificationChannelVi(log.Channel)
+                                    </div>
+                                </td>
+                                <td style="font-size:13px; line-height:1.45; max-width:440px;">
+                                    @log.Content
+                                </td>
+                                <td>
+                                    <span class="badge @(log.DeliveryStatus == "Delivered" ? "badge-open" : "badge-warn")">
+                                        @StudioDisplayText.GetDeliveryStatusVi(log.DeliveryStatus)
+                                    </span>
+                                </td>
+                                <td>
+                                    @if (canDelete)
+                                    {
+                                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleDeleteSingle(log.Id)">
+                                            Xóa
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span style="font-size:11.5px; color:var(--text-muted);">Chưa diễn ra</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedLogs.TotalCount"
+                   PageChanged="p => CurrentPage = p"
+                   PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+        }
+    </div>
+}
+
+@code {
+    private NotificationEventType SendEvent { get; set; } = NotificationEventType.PackageExpiringSoon;
+    private NotificationChannel SendChannel { get; set; } = NotificationChannel.InAppPush;
+    private string SendRecipient { get; set; } = "Nguyễn Lan Anh";
+    private string SendContact { get; set; } = "lananh.nguyen@gmail.com";
+    private string SendContent { get; set; } = "Sora Pilates gửi tặng bạn ưu đãi gia hạn gói tập tháng này: giảm ngay 15% khi đăng ký trước hạn!";
+    private string FilterEventString { get; set; } = "";
+    private string SearchLogKeyword { get; set; } = "";
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 8;
+    private string EditingTemplateId { get; set; } = "";
+    private string EditingTemplateText { get; set; } = "";
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized() => UserContext.OnContextChanged += Refresh;
+    private void Refresh() => InvokeAsync(StateHasChanged);
+    public void Dispose() => UserContext.OnContextChanged -= Refresh;
+
+    private static bool IsOccurred(NotificationLog log, DateTimeOffset nowUtc)
+        => log.SentAtUtc <= nowUtc || string.Equals(log.DeliveryStatus, "Delivered", StringComparison.OrdinalIgnoreCase);
+
+    private void StartEditTemplate(NotificationTemplate tpl)
+    {
+        EditingTemplateId = tpl.Id;
+        EditingTemplateText = tpl.TemplateVi;
+    }
+
+    private void SaveTemplate(NotificationTemplate tpl)
+    {
+        var updated = new NotificationTemplate
+        {
+            Id = tpl.Id,
+            EventType = tpl.EventType,
+            Name = tpl.Name,
+            TimingRule = tpl.TimingRule,
+            DefaultChannel = tpl.DefaultChannel,
+            IsEnabled = tpl.IsEnabled,
+            TemplateVi = EditingTemplateText,
+            TemplateEn = tpl.TemplateEn,
+            CostPerMessageVnd = tpl.CostPerMessageVnd
+        };
+        var res = OpsService.UpdateNotificationTemplate(updated);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success) EditingTemplateId = "";
+    }
+
+    private void HandleSend()
+    {
+        var res = OpsService.SendManualOrCampaignNotification(SendEvent, SendChannel, SendRecipient, SendContact, SendContent);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void HandleDeleteSingle(string notificationId)
+    {
+        var res = OpsService.DeleteNotificationLog(notificationId);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void HandleDeleteAllPast()
+    {
+        var res = OpsService.DeletePastNotificationLogs(UserContext.CurrentBranchId);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        CurrentPage = 1;
+    }
+}

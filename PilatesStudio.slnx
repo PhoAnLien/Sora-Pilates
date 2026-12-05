@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PilatesStudio.Domain/PilatesStudio.Domain.csproj" />
+    <Project Path="src/PilatesStudio.Application/PilatesStudio.Application.csproj" />
+    <Project Path="src/PilatesStudio.Infrastructure/PilatesStudio.Infrastructure.csproj" />
+    <Project Path="src/PilatesStudio.Web/PilatesStudio.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PilatesStudio.Tests/PilatesStudio.Tests.csproj" />
+  </Folder>
+</Solution>

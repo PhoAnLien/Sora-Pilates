@@ -1,0 +1,565 @@
+@page "/members/{MemberId}"
+@inject ICurrentUserContext UserContext
+@inject ICrmAndPackageService CrmService
+@inject IStudioScheduleService ScheduleService
+@implements IDisposable
+
+@{
+    MemberSummaryDto? summary = null;
+    string? accessError = null;
+    try
+    {
+        summary = CrmService.GetMemberSummary(MemberId);
+    }
+    catch (Exception ex)
+    {
+        accessError = ex.Message;
+    }
+}
+
+@if (!string.IsNullOrWhiteSpace(accessError))
+{
+    <RoleRedirect Target="" />
+}
+else if (summary is null)
+{
+    <div class="alert alert-danger">Không tìm thấy hồ sơ hội viên (@MemberId).</div>
+}
+else
+{
+    var m = summary.Member;
+    var packages = ScheduleService.GetMemberPackages(m.Id);
+    var ledger = ScheduleService.GetMemberSessionLedger(m.Id);
+    var bookings = ScheduleService.GetBookingsForMember(m.Id);
+    var canViewHealthDetail = PermissionMatrix.CanViewFullHealthDetail(UserContext.CurrentRole, UserContext.CurrentMemberId, m.Id);
+    var canEditHealth = PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.HealthNotes);
+
+    <div class="page-header">
+        <div>
+            <div class="badge-group">
+                <h1 style="margin:0;">@m.FullName</h1>
+                <span class="badge badge-open">@StudioDisplayText.GetMemberStatusVi(m.Status)</span>
+                @foreach (var tag in m.Tags)
+                {
+                    <span class="badge badge-info">@tag</span>
+                }
+            </div>
+            <p class="page-subtitle">
+                📞 <strong>@m.Phone</strong> · ✉️ @m.Email · Nguồn: <strong>@m.Source</strong> · Liên hệ khẩn cấp: @m.EmergencyContact
+            </p>
+        </div>
+        <div>
+            <a class="btn btn-outline" href="members">← Danh sách hội viên</a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(FeedbackMessage))
+    {
+        <div class="alert @(FeedbackSuccess ? "alert-success" : "alert-danger")">@FeedbackMessage</div>
+    }
+
+    @* Thanh chuyển Tab Hồ sơ 360 độ *@
+    <div class="action-row" style="margin-bottom:16px;">
+        <button class="btn @(ActiveTab == "Overview" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "Overview"'>
+            Thông tin &amp; Ghi chú
+        </button>
+        @if (canViewHealthDetail)
+        {
+            <button class="btn @(ActiveTab == "Health" ? "btn-primary" : "btn-outline")" @onclick="OpenHealthTab">
+                Sức khỏe &amp; Cam kết điện tử
+            </button>
+        }
+        <button class="btn @(ActiveTab == "Packages" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "Packages"'>
+            Gói tập &amp; Sổ buổi tập (@packages.Count)
+        </button>
+        <button class="btn @(ActiveTab == "History" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "History"'>
+            Lịch sử tập luyện (@bookings.Count buổi)
+        </button>
+    </div>
+
+    @if (ActiveTab == "Overview")
+    {
+        <div class="two-col">
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+                    <h3 style="margin:0;">Thông tin cá nhân &amp; Quyền riêng tư</h3>
+                    @if (UserContext.CurrentRole == UserRole.Manager && !IsEditingMemberInfo)
+                    {
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => StartEditMemberInfo(m)">
+                            ✏️ Chỉnh sửa thông tin (Admin)
+                        </button>
+                    }
+                </div>
+
+                @if (IsEditingMemberInfo && UserContext.CurrentRole == UserRole.Manager)
+                {
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Họ và tên *</label>
+                            <input class="form-control" @bind="EditMemberForm.FullName" />
+                        </div>
+                        <div class="form-group">
+                            <label>Số điện thoại *</label>
+                            <input class="form-control" @bind="EditMemberForm.Phone" />
+                        </div>
+                        <div class="form-group">
+                            <label>Email</label>
+                            <input type="email" class="form-control" @bind="EditMemberForm.Email" />
+                        </div>
+                        <div class="form-group">
+                            <label>Ngày sinh</label>
+                            <input type="date" class="form-control" @bind="EditMemberForm.BirthDate" />
+                        </div>
+                        <div class="form-group">
+                            <label>Giới tính</label>
+                            <select class="form-control" @bind="EditMemberForm.Gender">
+                                <option value="Nữ">Nữ</option>
+                                <option value="Nam">Nam</option>
+                                <option value="Khác">Khác</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Liên hệ khẩn cấp</label>
+                            <input class="form-control" @bind="EditMemberForm.EmergencyContact" />
+                        </div>
+                        <div class="form-group">
+                            <label>Nguồn khách hàng</label>
+                            <select class="form-control" @bind="EditMemberForm.Source">
+                                @foreach (var src in new[] { "Vãng lai", "Facebook", "Instagram", "TikTok", "Zalo", "Giới thiệu", "Website", "Tập thử Online" })
+                                {
+                                    <option value="@src">@src</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Trạng thái học viên</label>
+                            <select class="form-control" @bind="EditMemberForm.Status">
+                                @foreach (var st in Enum.GetValues<MemberStatus>())
+                                {
+                                    <option value="@st">@StudioDisplayText.GetMemberStatusVi(st)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Nhãn phân loại (cách nhau dấu phẩy)</label>
+                            <input class="form-control" @bind="EditMemberForm.TagsCsv" placeholder="VD: VIP, Sau sinh" />
+                        </div>
+                    </div>
+                    <label style="display:flex; align-items:center; gap:6px; margin-top:10px; cursor:pointer;">
+                        <input type="checkbox" @bind="EditMemberForm.MarketingConsent" />
+                        Đồng ý nhận thông báo ưu đãi từ Studio
+                    </label>
+                    <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="SaveMemberInfo">
+                            💾 Lưu thông tin học viên
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => IsEditingMemberInfo = false">
+                            Hủy
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <div class="form-grid">
+                        <div><small style="color:var(--text-muted);">Họ và tên</small><div><strong>@m.FullName</strong></div></div>
+                        <div><small style="color:var(--text-muted);">Số điện thoại (Định danh)</small><div><strong>@m.Phone</strong></div></div>
+                        <div><small style="color:var(--text-muted);">Email</small><div>@(string.IsNullOrWhiteSpace(m.Email) ? "Chưa cập nhật" : m.Email)</div></div>
+                        <div><small style="color:var(--text-muted);">Ngày sinh</small><div>@(m.BirthDate?.ToString("dd/MM/yyyy") ?? "Chưa cập nhật")</div></div>
+                        <div><small style="color:var(--text-muted);">Giới tính</small><div>@m.Gender</div></div>
+                        <div><small style="color:var(--text-muted);">Nguồn khách hàng</small><div>@m.Source</div></div>
+                        <div><small style="color:var(--text-muted);">Trạng thái</small><div>@StudioDisplayText.GetMemberStatusVi(m.Status)</div></div>
+                        <div><small style="color:var(--text-muted);">Liên hệ khẩn cấp</small><div>@(string.IsNullOrWhiteSpace(m.EmergencyContact) ? "Chưa cập nhật" : m.EmergencyContact)</div></div>
+                        <div><small style="color:var(--text-muted);">Đồng ý nhận thông báo ưu đãi</small><div>@(m.MarketingConsent ? "✓ Đã đồng ý" : "✕ Từ chối")</div></div>
+                    </div>
+                }
+            </div>
+
+            <div class="card">
+                <h3 style="margin-top:0;">📝 Ghi chú tách biệt: Nội bộ CSKH vs Chuyên môn HLV</h3>
+                <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+                    <input class="form-control" style="flex:1;" placeholder="Nhập ghi chú mới..." @bind="NewNoteText" />
+                    <select class="form-control" @bind="NewNoteForInstructor">
+                        <option value="false">Ghi chú Nội bộ (Lễ tân/CSKH)</option>
+                        <option value="true">Ghi chú Chuyên môn (Dành cho HLV)</option>
+                    </select>
+                    <button class="btn btn-primary btn-sm" @onclick="HandleAddNote">Thêm ghi chú</button>
+                </div>
+
+                <div style="max-height:260px; overflow-y:auto;">
+                    @foreach (var note in m.NoteTimeline)
+                    {
+                        <div style="padding:9px 12px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; background:@(note.IsForInstructor ? "var(--primary-soft)" : "#fff");">
+                            <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted);">
+                                <span class="badge @(note.IsForInstructor ? "badge-open" : "badge-muted")">
+                                    @(note.IsForInstructor ? "🧘‍♀️ Ghi chú HLV" : "🏢 Nội bộ CSKH")
+                                </span>
+                                <span>@note.CreatedBy · @note.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</span>
+                            </div>
+                            <div style="margin-top:4px;">@note.Content</div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    else if (ActiveTab == "Health" && canViewHealthDetail)
+    {
+        <div class="card">
+            <h3 style="margin-top:0;">Hồ sơ Sức khỏe &amp; Giấy miễn trừ trách nhiệm điện tử</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="HealthForm.HasHealthWarning" disabled="@(!canEditHealth)" />
+                        <strong>Bật cờ cảnh báo sức khỏe (Chấn thương / Thai kỳ / Bệnh nền)</strong>
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label>Trạng thái Cam kết / Miễn trừ trách nhiệm (Waiver)</label>
+                    <div>
+                        @if (m.WaiverSigned)
+                        {
+                            <span class="badge badge-open">✓ Đã ký điện tử (@m.WaiverVersion) lúc @m.WaiverSignedAt?.ToString("dd/MM/yyyy HH:mm")</span>
+                        }
+                        else if (canEditHealth)
+                        {
+                            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                                <input type="checkbox" @bind="HealthForm.SignWaiverNow" />
+                                Ký xác nhận Giấy cam kết &amp; Miễn trừ trách nhiệm điện tử ngay (v2.1-2026)
+                            </label>
+                        }
+                        else
+                        {
+                            <span class="badge badge-muted">Chưa ký cam kết</span>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-grid" style="margin-top:12px;">
+                <div class="form-group">
+                    <label>Chi tiết chấn thương, thai kỳ, bệnh nền</label>
+                    <textarea class="form-control" rows="3" @bind="HealthForm.SensitiveHealthDetail" disabled="@(!canEditHealth)"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Mục tiêu tập luyện &amp; Lưu ý chỉ định cho HLV</label>
+                    <textarea class="form-control" rows="3" @bind="HealthForm.InstructorNotes" disabled="@(!canEditHealth)"></textarea>
+                </div>
+            </div>
+
+            @if (canEditHealth)
+            {
+                <div style="margin-top:12px;">
+                    <button class="btn btn-primary" @onclick="HandleSaveHealth">Lưu Hồ sơ sức khỏe</button>
+                </div>
+            }
+        </div>
+    }
+    else if (ActiveTab == "Packages")
+    {
+        <div class="two-col">
+            <div>
+                <div class="card">
+                    <h3 style="margin-top:0;">🎟️ Danh sách Gói tập của @m.FullName (Ưu tiên trừ gói sắp hết hạn)</h3>
+                    @foreach (var p in packages)
+                    {
+                        <div style="border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:10px; background:@(p.IsFrozen ? "var(--surface-alt)" : "#fff");">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <strong>@p.PackageName</strong>
+                                <span class="badge @(p.IsFrozen ? "badge-warn" : "badge-open")">
+                                    @(p.IsFrozen ? $"❄️ Đang bảo lưu (đến {p.FrozenUntilDate:dd/MM})" : $"Còn {p.RemainingSessions}/{p.TotalSessions} buổi")
+                                </span>
+                            </div>
+                            <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                                Ngày mua: @p.PurchasedDate.ToString("dd/MM/yyyy") · Hạn dùng: <strong>@p.ExpiryDate.ToString("dd/MM/yyyy")</strong> · Đã bảo lưu: @p.FreezeUsedCount/@p.MaxFreezeCount lần
+                            </div>
+
+                            @if (UserContext.CurrentRole == UserRole.Manager)
+                            {
+                                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                                    @if (!p.IsFrozen)
+                                    {
+                                        <button class="btn btn-outline btn-sm" @onclick="() => QuickFreeze(p.Id)">
+                                            ❄️ Bảo lưu 14 ngày
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-primary btn-sm" @onclick="() => QuickUnfreeze(p.Id)">
+                                            ▶️ Mở lại gói bảo lưu
+                                        </button>
+                                    }
+                                    <button class="btn btn-outline btn-sm" @onclick="() => QuickAdjustSession(p.Id, 1)">
+                                        +1 Buổi (Bù có lý do)
+                                    </button>
+                                    <button class="btn btn-outline btn-sm" @onclick="() => QuickAdjustSession(p.Id, -1)">
+                                        −1 Buổi (Trừ thủ công)
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @if (PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.SalesAndPayment))
+                {
+                    <div class="card">
+                        <h3 style="margin-top:0;">➕ Đăng ký / Gia hạn nối tiếp gói tập mới</h3>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label>Chọn gói tập đăng ký</label>
+                                <select class="form-control" @bind="AssignForm.PackageDefinitionId">
+                                    @foreach (var def in CrmService.GetPackageCatalog())
+                                    {
+                                        <option value="@def.Id">@def.Name (@def.PriceVnd.ToString("N0") đ · @def.TotalSessions buổi · @def.ValidityDays ngày)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Chế độ kích hoạt</label>
+                                <select class="form-control" @bind="AssignForm.ActivationMode">
+                                    <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay khi đăng ký</option>
+                                    <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên</option>
+                                </select>
+                            </div>
+                        </div>
+                        <label style="display:flex; align-items:center; gap:6px; margin-top:8px; cursor:pointer;">
+                            <input type="checkbox" @bind="AssignForm.ChainAfterCurrentPackage" />
+                            Tự động nối tiếp hạn dùng sau gói đang còn hạn hiện tại
+                        </label>
+                        <div class="form-group" style="margin-top:8px;">
+                            <label>Ghi chú / Lý do đăng ký gói *</label>
+                            <input class="form-control" @bind="AssignForm.Reason" />
+                        </div>
+                        <div style="margin-top:10px;">
+                            <button class="btn btn-primary" @onclick="HandleAssignPackage">➕ Xác nhận đăng ký gói tập</button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="card">
+                <h3 style="margin-top:0;">📒 Sổ buổi tập đối soát</h3>
+                <p style="font-size:12px; color:var(--text-muted);">
+                    Mọi biến động (+đăng ký, −đặt lớp, +hoàn hủy, ±điều chỉnh thủ công) đều được ghi nhận đầy đủ. Số buổi còn lại = Tổng các dòng.
+                </p>
+                <div style="max-height:420px; overflow-y:auto;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Thời gian</th>
+                                <th>Loại</th>
+                                <th>Số buổi</th>
+                                <th>Chi tiết & Người thực hiện</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var entry in ledger)
+                            {
+                                <tr>
+                                    <td style="font-size:11.5px;">@entry.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</td>
+                                    <td><span class="badge badge-muted">@entry.TransactionType</span></td>
+                                    <td style="font-weight:700; color:@(entry.DeltaSessions >= 0 ? "var(--success)" : "var(--danger)");">
+                                        @(entry.DeltaSessions >= 0 ? $"+{entry.DeltaSessions} buổi" : $"{entry.DeltaSessions} buổi")
+                                    </td>
+                                    <td style="font-size:12px;">
+                                        <div>@entry.Reason</div>
+                                        <div style="font-size:11px; color:var(--text-muted);">Bởi: @entry.PerformedBy</div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+    else if (ActiveTab == "History")
+    {
+        <div class="card">
+            <h3 style="margin-top:0;">🗓️ Lịch sử đặt lịch &amp; Tham dự của @m.FullName</h3>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Ngày & Giờ</th>
+                            <th>Lớp học</th>
+                            <th>Giảng viên & Phòng</th>
+                            <th>Số buổi</th>
+                            <th>Trạng thái điểm danh</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var b in bookings)
+                        {
+                            <tr>
+                                <td><strong>@b.Session.Session.StartTime.ToString("dd/MM/yyyy HH:mm")</strong></td>
+                                <td>@b.Session.Session.TitleVi</td>
+                                <td>@b.Session.Instructor.FullName · @b.Session.Room.Name</td>
+                                <td>@b.Booking.SessionsHeld buổi</td>
+                                <td><StatusBadge BookingState="b.Booking.Status" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public string MemberId { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "edit")] public string? EditQuery { get; set; }
+    private string ActiveTab { get; set; } = "Overview";
+    private bool IsEditingMemberInfo { get; set; }
+    private CreateOrUpdateMemberRequest EditMemberForm { get; set; } = new();
+    private string NewNoteText { get; set; } = "";
+    private string NewNoteForInstructor { get; set; } = "false";
+    private UpdateHealthAndWaiverRequest HealthForm { get; set; } = new();
+    private AssignPackageRequest AssignForm { get; set; } = new();
+    private string? FeedbackMessage { get; set; }
+    private bool FeedbackSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    protected override void OnParametersSet()
+    {
+        AssignForm.MemberId = MemberId;
+        LoadHealthForm();
+        if (EditQuery == "1" && UserContext.CurrentRole == UserRole.Manager)
+        {
+            var s = CrmService.GetMemberSummary(MemberId);
+            if (s is not null)
+            {
+                StartEditMemberInfo(s.Member);
+                ActiveTab = "Overview";
+            }
+        }
+        else
+        {
+            IsEditingMemberInfo = false;
+        }
+    }
+
+    private void StartEditMemberInfo(Member m)
+    {
+        EditMemberForm = new CreateOrUpdateMemberRequest
+        {
+            ExistingMemberId = m.Id,
+            BranchId = m.BranchId,
+            FullName = m.FullName,
+            Phone = m.Phone,
+            Email = m.Email,
+            BirthDate = m.BirthDate,
+            Gender = string.IsNullOrWhiteSpace(m.Gender) ? "Nữ" : m.Gender,
+            EmergencyContact = m.EmergencyContact,
+            Status = m.Status,
+            Source = string.IsNullOrWhiteSpace(m.Source) ? "Facebook" : m.Source,
+            TagsCsv = string.Join(", ", m.Tags),
+            MarketingConsent = m.MarketingConsent
+        };
+        IsEditingMemberInfo = true;
+    }
+
+    private void SaveMemberInfo()
+    {
+        var res = CrmService.CreateOrUpdateMember(EditMemberForm);
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+        if (res.Success)
+        {
+            IsEditingMemberInfo = false;
+        }
+    }
+
+    private void LoadHealthForm()
+    {
+        try
+        {
+            var s = CrmService.GetMemberSummary(MemberId);
+            if (s is not null)
+            {
+                HealthForm = new UpdateHealthAndWaiverRequest
+                {
+                    MemberId = s.Member.Id,
+                    HasHealthWarning = s.Member.HasHealthWarning,
+                    SensitiveHealthDetail = s.Member.SensitiveHealthInfoEncrypted,
+                    TrainingGoals = s.Member.TrainingGoals,
+                    InstructorNotes = s.Member.InstructorNotes
+                };
+            }
+        }
+        catch { }
+    }
+
+    private void OpenHealthTab()
+    {
+        LoadHealthForm();
+        ActiveTab = "Health";
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void HandleAddNote()
+    {
+        var isIns = NewNoteForInstructor == "true";
+        var res = CrmService.AddMemberNote(MemberId, NewNoteText, isIns);
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+        if (res.Success) NewNoteText = "";
+    }
+
+    private void HandleSaveHealth()
+    {
+        var res = CrmService.UpdateHealthAndWaiver(HealthForm);
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+    }
+
+    private void HandleAssignPackage()
+    {
+        AssignForm.MemberId = MemberId;
+        var res = CrmService.AssignPackageToMember(AssignForm);
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+    }
+
+    private void QuickFreeze(string memberPackageId)
+    {
+        var res = CrmService.FreezeMemberPackage(new FreezePackageRequest
+        {
+            MemberPackageId = memberPackageId,
+            FreezeDays = 14,
+            Reason = "Hội viên xin bảo lưu 14 ngày có giấy xác nhận công tác/y tế"
+        });
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+    }
+
+    private void QuickUnfreeze(string memberPackageId)
+    {
+        var res = CrmService.UnfreezeMemberPackage(memberPackageId, "Hội viên đi tập trở lại sớm hơn dự kiến");
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+    }
+
+    private void QuickAdjustSession(string memberPackageId, int delta)
+    {
+        var res = CrmService.AdjustSessionsManually(new ManualSessionAdjustRequest
+        {
+            MemberPackageId = memberPackageId,
+            DeltaSessions = delta,
+            Reason = delta > 0 ? "Quản lý cộng bù 1 buổi do sự cố kỹ thuật" : "Quản lý trừ 1 buổi điều chỉnh theo biên bản"
+        });
+        FeedbackSuccess = res.Success;
+        FeedbackMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

@@ -1,0 +1,72 @@
+@using PilatesStudio.Domain.Enums
+@code {
+    [Parameter] public SessionStatus? SessionLifecycle { get; set; }
+    [Parameter] public BookingStatus? BookingState { get; set; }
+    [Parameter] public ClassType? TypeOfClass { get; set; }
+    [Parameter] public ClassFormat? FormatOfClass { get; set; }
+
+    private (string Css, string Text) GetBadge()
+    {
+        if (FormatOfClass.HasValue)
+        {
+            return FormatOfClass.Value switch
+            {
+                ClassFormat.OneToOne => ("badge badge-fmt-11", "Lớp 1-1"),
+                ClassFormat.OneToTwo => ("badge badge-fmt-12", "Lớp 1-2"),
+                ClassFormat.OneToFour => ("badge badge-fmt-14", "Lớp 1-4"),
+                ClassFormat.OneToSix => ("badge badge-muted", "Lớp 1-6"),
+                _ => ("badge badge-fmt-14", "Lớp 1-4")
+            };
+        }
+
+        if (SessionLifecycle.HasValue)
+        {
+            return SessionLifecycle.Value switch
+            {
+                SessionStatus.Draft => ("badge badge-info", "Bản nháp"),
+                SessionStatus.PublishedNotOpen => ("badge badge-muted", "Chưa mở ĐK"),
+                SessionStatus.OpenForBooking => ("badge badge-open", "Còn chỗ"),
+                SessionStatus.Full => ("badge badge-full", "Đã đầy"),
+                SessionStatus.BookingClosed => ("badge badge-warn", "Đã khóa ĐK"),
+                SessionStatus.InProgress => ("badge badge-info", "Đang tập"),
+                SessionStatus.Completed => ("badge badge-muted", "Hoàn thành"),
+                SessionStatus.Cancelled => ("badge badge-full", "Đã hủy"),
+                _ => ("badge badge-muted", SessionLifecycle.Value.ToString())
+            };
+        }
+
+        if (BookingState.HasValue)
+        {
+            return BookingState.Value switch
+            {
+                BookingStatus.Confirmed => ("badge badge-info", "Đã đặt chỗ"),
+                BookingStatus.Attended => ("badge badge-open", "Có mặt"),
+                BookingStatus.NoShow => ("badge badge-full", "Vắng mặt"),
+                BookingStatus.LateCancelled => ("badge badge-warn", "Hủy muộn"),
+                BookingStatus.CancelledFree => ("badge badge-muted", "Đã hủy (Hoàn buổi)"),
+                BookingStatus.CancelledByStudio => ("badge badge-open", "Lớp hủy (Hoàn buổi)"),
+                _ => ("badge badge-muted", BookingState.Value.ToString())
+            };
+        }
+
+        if (TypeOfClass.HasValue)
+        {
+            return TypeOfClass.Value switch
+            {
+                ClassType.ReformerGroup => ("badge badge-open", "Reformer Nhóm"),
+                ClassType.Mat => ("badge badge-info", "Pilates Mat"),
+                ClassType.Private => ("badge badge-warn", "Private 1:1 VIP"),
+                ClassType.SemiPrivate => ("badge badge-info", "Semi-Private (2–3)"),
+                ClassType.Trial => ("badge badge-muted", "Tập thử (Trial)"),
+                _ => ("badge badge-muted", TypeOfClass.Value.ToString())
+            };
+        }
+
+        return ("badge badge-muted", "");
+    }
+}
+@{
+    var b = GetBadge();
+}
+<span class="@b.Css">@b.Text</span>
+

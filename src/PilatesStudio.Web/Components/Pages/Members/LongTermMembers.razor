@@ -1,0 +1,249 @@
+@page "/members/long-term"
+@inject ICurrentUserContext UserContext
+@inject ICrmAndPackageService CrmService
+@implements IDisposable
+
+@if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.MemberProfile))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Học viên Gắn bó Lâu dài</h1>
+            <p class="page-subtitle">
+                Theo dõi thời gian gắn bó từ ngày đăng ký và tổng số buổi tập đã tham gia của từng học viên
+            </p>
+        </div>
+        <div class="action-row">
+            <a class="btn btn-outline" href="members">← Danh sách học viên</a>
+            @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+            {
+                <a class="btn btn-outline" href="packages/member-packages">Gói tập học viên</a>
+            }
+        </div>
+    </div>
+    var allMembers = CrmService.GetMemberSummaries(UserContext.CurrentBranchId);
+    var longTermBase = allMembers.Where(x => x.IsLongTermMember).ToList();
+    var avgTenure = allMembers.Count > 0 ? (int)Math.Round(allMembers.Average(x => x.TenureDays)) : 0;
+    var totalAttendedAll = allMembers.Sum(x => x.TotalAttendedCount);
+    var topStudent = allMembers.OrderByDescending(x => x.TotalAttendedCount).ThenByDescending(x => x.TenureDays).FirstOrDefault();
+
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Học viên gắn bó lâu dài</div>
+            <div class="stat-value">@longTermBase.Count người</div>
+            <div class="stat-note">Chiếm @(allMembers.Count > 0 ? (int)Math.Round(100.0 * longTermBase.Count / allMembers.Count) : 0)% tổng hội viên</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Thâm niên trung bình</div>
+            <div class="stat-value">@FormatTenureShort(avgTenure)</div>
+            <div class="stat-note">Tính từ ngày đăng ký đầu tiên</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Tổng số buổi đã tập</div>
+            <div class="stat-value" style="color:var(--primary);">@totalAttendedAll buổi</div>
+            <div class="stat-note">Số lượt đã tham dự thực tế</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Tập luyện tích cực nhất</div>
+            <div class="stat-value" style="font-size:19px; color:var(--accent-hover);">@(topStudent?.Member.FullName ?? "--")</div>
+            <div class="stat-note">@(topStudent is not null ? $"{topStudent.TotalAttendedCount} buổi · {FormatTenureShort(topStudent.TenureDays)}" : "Chưa có dữ liệu")</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="form-grid" style="align-items:end;">
+            <div class="form-group">
+                <label>Tìm kiếm học viên</label>
+                <input class="form-control" placeholder="Tên, số điện thoại hoặc email..." @bind="SearchKeyword" @bind:event="oninput" />
+            </div>
+            <div class="form-group">
+                <label>Thời gian đăng ký</label>
+                <select class="form-control" @bind="MinTenureDaysFilter">
+                    <option value="0">Tất cả thời gian</option>
+                    <option value="30">Từ 1 tháng trở lên (≥ 30 ngày)</option>
+                    <option value="90">Từ 3 tháng trở lên (≥ 90 ngày)</option>
+                    <option value="180">Từ 6 tháng trở lên (≥ 180 ngày)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Số buổi đã tập</label>
+                <select class="form-control" @bind="MinAttendedFilter">
+                    <option value="0">Tất cả số buổi</option>
+                    <option value="5">Từ 5 buổi trở lên</option>
+                    <option value="10">Từ 10 buổi trở lên</option>
+                    <option value="15">Từ 15 buổi trở lên</option>
+                    <option value="20">Từ 20 buổi trở lên</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Sắp xếp theo</label>
+                <select class="form-control" @bind="SortBy">
+                    <option value="TenureDesc">Đăng ký lâu nhất trước</option>
+                    <option value="AttendedDesc">Số buổi đã tập nhiều nhất</option>
+                    <option value="PackagesDesc">Số gói đã mua nhiều nhất</option>
+                    <option value="NewestFirst">Mới đăng ký gần đây</option>
+                </select>
+            </div>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(SearchKeyword) || MinTenureDaysFilter > 0 || MinAttendedFilter > 0)
+        {
+            <div style="margin-top:12px;">
+                <button type="button" class="btn btn-outline btn-sm" @onclick="ClearFilters">Xóa bộ lọc</button>
+            </div>
+        }
+    </div>
+
+    var filtered = GetFilteredLongTermMembers(allMembers);
+    var paged = filtered.ToPaged(CurrentPage, PageSize);
+    var maxAttended = Math.Max(1, allMembers.Max(x => x.TotalAttendedCount));
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h3 style="margin:0;">Danh sách Học viên theo Thời gian đăng ký &amp; Số buổi đã tập (@filtered.Count)</h3>
+            <span style="font-size:12.5px; color:var(--text-muted);">Hiển thị @paged.FromItem–@paged.ToItem / @paged.TotalCount học viên</span>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Học viên</th>
+                        <th>Thời gian đăng ký</th>
+                        <th>Số buổi đã tập</th>
+                        <th>Số gói đã mua</th>
+                        <th>Gói hiện tại</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (paged.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">
+                                Không có học viên nào khớp điều kiện lọc hiện tại.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var item in paged.Items)
+                    {
+                        var pct = (int)Math.Round(100.0 * item.TotalAttendedCount / maxAttended);
+                        <tr>
+                            <td>
+                                <strong>@item.Member.FullName</strong>
+                                <div style="font-size:12px; color:var(--text-muted);">@item.Member.Phone · @item.Member.Email</div>
+                            </td>
+                            <td>
+                                <div><strong>@item.RegisteredDate.ToString("dd/MM/yyyy")</strong></div>
+                                <span class="badge @(item.TenureDays >= 180 ? "badge-open" : item.TenureDays >= 90 ? "badge-info" : "badge-muted")" style="margin-top:3px;">
+                                    Gắn bó @FormatTenureShort(item.TenureDays)
+                                </span>
+                            </td>
+                            <td style="min-width:150px;">
+                                <div style="display:flex; justify-content:space-between; font-size:13px;">
+                                    <strong>@item.TotalAttendedCount buổi</strong>
+                                    <span style="font-size:11.5px; color:var(--text-muted);">@(item.TotalNoShowCount > 0 ? $"Vắng: {item.TotalNoShowCount}" : "Đều đặn")</span>
+                                </div>
+                                <div class="cap-bar"><div class="cap-bar-fill" style="width:@(pct)%;"></div></div>
+                            </td>
+                            <td>
+                                <strong>@item.PackageCount gói</strong>
+                                <div style="font-size:11.5px; color:var(--text-muted);">Đang dùng: @item.ActivePackageCount gói</div>
+                            </td>
+                            <td>
+                                <div>Còn <strong>@item.TotalRemainingSessions buổi</strong></div>
+                                @if (item.NearestExpiryDate.HasValue)
+                                {
+                                    <div style="font-size:11.5px; color:var(--text-muted);">Hạn: @item.NearestExpiryDate.Value.ToString("dd/MM/yyyy")</div>
+                                }
+                                else
+                                {
+                                    <div style="font-size:11.5px; color:var(--text-muted);">Chưa có gói hiệu lực</div>
+                                }
+                            </td>
+                            <td>
+                                <a class="btn btn-outline btn-sm" href="members/@item.Member.Id">Xem hồ sơ →</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="paged.TotalCount"
+               PageChanged="p => CurrentPage = p"
+               PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+    </div>
+}
+
+@code {
+    private string SearchKeyword { get; set; } = "";
+    private int MinTenureDaysFilter { get; set; } = 0;
+    private int MinAttendedFilter { get; set; } = 0;
+    private string SortBy { get; set; } = "TenureDesc";
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 10;
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void ClearFilters()
+    {
+        SearchKeyword = "";
+        MinTenureDaysFilter = 0;
+        MinAttendedFilter = 0;
+        CurrentPage = 1;
+    }
+
+    private List<MemberSummaryDto> GetFilteredLongTermMembers(IReadOnlyList<MemberSummaryDto> source)
+    {
+        IEnumerable<MemberSummaryDto> query = source;
+
+        if (!string.IsNullOrWhiteSpace(SearchKeyword))
+        {
+            var kw = SearchKeyword.Trim();
+            query = query.Where(x =>
+                x.Member.FullName.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                x.Member.Phone.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                x.Member.Email.Contains(kw, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (MinTenureDaysFilter > 0)
+            query = query.Where(x => x.TenureDays >= MinTenureDaysFilter);
+
+        if (MinAttendedFilter > 0)
+            query = query.Where(x => x.TotalAttendedCount >= MinAttendedFilter);
+
+        query = SortBy switch
+        {
+            "AttendedDesc" => query.OrderByDescending(x => x.TotalAttendedCount).ThenByDescending(x => x.TenureDays),
+            "PackagesDesc" => query.OrderByDescending(x => x.PackageCount).ThenByDescending(x => x.TotalAttendedCount),
+            "NewestFirst" => query.OrderBy(x => x.TenureDays),
+            _ => query.OrderByDescending(x => x.TenureDays).ThenByDescending(x => x.TotalAttendedCount)
+        };
+
+        return query.ToList();
+    }
+
+    private static string FormatTenureShort(int days)
+    {
+        if (days >= 30)
+        {
+            var months = days / 30;
+            var remDays = days % 30;
+            return remDays > 0 ? $"{months} tháng {remDays} ngày" : $"{months} tháng";
+        }
+        return $"{days} ngày";
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

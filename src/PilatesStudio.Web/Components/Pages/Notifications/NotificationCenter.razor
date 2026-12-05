@@ -1,0 +1,146 @@
+@page "/notifications"
+@inject ICurrentUserContext UserContext
+@inject IStudioOperationsService OpsService
+@inject INewsService NewsService
+@implements IDisposable
+
+<div class="page-header">
+    <div>
+        <h1>Thông Báo &amp; Ưu Đãi Của Bạn</h1>
+        <p class="page-subtitle">
+            Cập nhật khuyến mãi gói tập, tin tức mới từ Sora và lời nhắc lịch dành riêng cho bạn
+        </p>
+    </div>
+    @if (UserContext.CurrentRole == UserRole.Manager)
+    {
+        <div>
+            <a class="btn btn-outline btn-sm" href="admin/notifications">Quản lý Thông báo &amp; Mẫu →</a>
+        </div>
+    }
+</div>
+
+@if (!string.IsNullOrWhiteSpace(StatusMessage))
+{
+    <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+}
+
+@{
+    var promos = NewsService.GetLatestPublished(UserContext.CurrentBranchId, 4);
+    var allLogs = OpsService.GetNotificationLogs(UserContext.CurrentBranchId);
+    var myLogs = allLogs
+        .Where(l => l.RecipientName.Equals(UserContext.CurrentActorName, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    var nowUtc = UserContext.SimulatedNow.ToUniversalTime();
+    var occurredLogsCount = myLogs.Count(l => IsOccurred(l, nowUtc));
+    var canDeleteLogs = UserContext.IsAuthenticated && UserContext.CurrentRole != UserRole.Instructor;
+}
+
+<div class="two-col">
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h3 style="margin:0;">Tin tức Gói tập &amp; Khuyến mãi</h3>
+            <a href="news" class="inline-link" style="font-size:12.5px;">Xem tất cả →</a>
+        </div>
+
+        @if (promos.Count == 0)
+        {
+            <p class="text-muted">Hiện chưa có thông báo khuyến mãi mới.</p>
+        }
+        else
+        {
+            <div class="task-list">
+                @foreach (var art in promos)
+                {
+                    <a href="news/@art.Id" class="task-item" style="text-decoration:none; color:inherit;">
+                        <div>
+                            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                                <span class="badge badge-open">@art.Category</span>
+                                <span style="font-size:11.5px; color:var(--text-muted);">@art.PublishedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy")</span>
+                            </div>
+                            <strong style="color:var(--primary);">@art.Title</strong>
+                            <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">@art.Summary</div>
+                        </div>
+                        <span class="btn btn-outline btn-sm">Xem</span>
+                    </a>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <h3 style="margin:0;">Thông báo của bạn (@myLogs.Count)</h3>
+            @if (canDeleteLogs && occurredLogsCount > 0)
+            {
+                <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:#E5B8B8;" @onclick="HandleDeletePast">
+                    🗑️ Xóa các thông báo đã diễn ra (@occurredLogsCount)
+                </button>
+            }
+        </div>
+
+        @if (myLogs.Count == 0)
+        {
+            <p class="text-muted">Bạn chưa có thông báo nhắc lịch hoặc gia hạn nào.</p>
+        }
+        else
+        {
+            <div class="task-list">
+                @foreach (var log in myLogs)
+                {
+                    var canDeleteItem = canDeleteLogs && IsOccurred(log, nowUtc);
+                    <div class="task-item">
+                        <div style="flex:1;">
+                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                                <span class="badge badge-info">@StudioDisplayText.GetNotificationEventNameVi(log.EventType)</span>
+                                <span style="font-size:11.5px; color:var(--text-muted);">
+                                    @log.SentAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+                                    · @StudioDisplayText.GetNotificationChannelVi(log.Channel)
+                                    · @StudioDisplayText.GetDeliveryStatusVi(log.DeliveryStatus)
+                                </span>
+                            </div>
+                            @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+                            {
+                                <div style="font-size:12px; font-weight:600; color:var(--primary); margin-bottom:2px;">
+                                    Gửi tới: @log.RecipientName
+                                </div>
+                            }
+                            <div style="font-size:13px; color:var(--text); line-height:1.5;">@log.Content</div>
+                        </div>
+                        @if (canDeleteItem)
+                        {
+                            <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:#E5B8B8;" @onclick="() => HandleDeleteSingle(log.Id)">
+                                Xóa
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized() => UserContext.OnContextChanged += Refresh;
+    private void Refresh() => InvokeAsync(StateHasChanged);
+    public void Dispose() => UserContext.OnContextChanged -= Refresh;
+
+    private static bool IsOccurred(NotificationLog log, DateTimeOffset nowUtc)
+        => log.SentAtUtc <= nowUtc || string.Equals(log.DeliveryStatus, "Delivered", StringComparison.OrdinalIgnoreCase);
+
+    private void HandleDeleteSingle(string id)
+    {
+        var res = OpsService.DeleteNotificationLog(id);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void HandleDeletePast()
+    {
+        var res = OpsService.DeletePastNotificationLogs(UserContext.CurrentBranchId);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+}

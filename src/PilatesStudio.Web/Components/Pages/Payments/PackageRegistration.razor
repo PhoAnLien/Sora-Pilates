@@ -1,0 +1,373 @@
+@page "/payments/register"
+@inject ICurrentUserContext UserContext
+@inject IStudioOperationsService OpsService
+@inject ICrmAndPackageService CrmService
+@inject IStudioScheduleService ScheduleService
+@implements IDisposable
+
+@if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.SalesAndPayment))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>
+                @(UserContext.CurrentRole == UserRole.Member
+                    ? "Đăng ký Gói tập trực tuyến"
+                    : "Đăng ký Gói tập & Thu học phí")
+            </h1>
+            <p class="page-subtitle">
+                Chọn gói tập theo hình thức (1-1, 1-2, 1-4) · Nhập mã Voucher ưu đãi · Thanh toán VietQR hoặc theo đợt
+            </p>
+        </div>
+        <div>
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    var catalog = CrmService.GetPackageCatalog();
+    var availableVouchers = OpsService.GetAvailableVouchersForRegistration();
+    var members = ScheduleService.GetMembers(UserContext.CurrentBranchId);
+    if (UserContext.CurrentRole == UserRole.Member)
+    {
+        Form.MemberId = UserContext.CurrentMemberId;
+    }
+
+    var priceCalc = OpsService.CalculateRegistrationPrice(Form.PackageDefinitionId, Form.VoucherCode, Form.IncludeVat8Percent, Form.MemberId);
+    var voucherCheck = OpsService.ValidateVoucher(Form.VoucherCode, Form.PackageDefinitionId, Form.MemberId);
+    var selectedPkg = catalog.FirstOrDefault(p => p.Id == Form.PackageDefinitionId);
+    var selectedMember = members.FirstOrDefault(m => m.Id == Form.MemberId);
+    var canWrite = PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.SalesAndPayment);
+
+    <div class="two-col">
+        <div class="card">
+            <h3 style="margin-top:0;">1. Chọn Hội viên & Gói tập đăng ký (Không dùng giỏ hàng)</h3>
+
+            <div class="form-grid">
+                @if (UserContext.CurrentRole == UserRole.Member)
+                {
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Hội viên đăng ký tập</label>
+                        <div style="padding:10px 14px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-alt); font-weight:600; color:var(--primary);">
+                            @UserContext.CurrentActorName
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Hội viên đăng ký tập *</label>
+                        <MemberSearchPicker Members="@members"
+                                            @bind-SelectedMemberId="Form.MemberId"
+                                            @bind-SelectedMemberId:after="RecalcPaidNow"
+                                            ShowOnlyEligibleToggle="false" />
+                    </div>
+                }
+                <div class="form-group">
+                    <label>Chế độ kích hoạt gói</label>
+                    <select class="form-control" @bind="Form.ActivationMode">
+                        <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay sau khi đóng học phí</option>
+                        <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên (Hiệu lực 1 tháng / 30 ngày)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="margin-top:12px;">
+                <label style="font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">
+                    Chọn 1 Gói tập muốn đăng ký:
+                </label>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap:10px; margin-top:6px;">
+                    @foreach (var pkg in catalog)
+                    {
+                        var isSelected = Form.PackageDefinitionId == pkg.Id;
+                        <div class="session-card"
+                             style="cursor:pointer; border-width:2px; border-color:@(isSelected ? "var(--primary)" : "var(--border)"); background:@(isSelected ? "var(--primary-soft)" : "#fff");"
+                             @onclick="() => SelectPackage(pkg)">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                <strong>@pkg.Name</strong>
+                                <StatusBadge FormatOfClass="pkg.Format" />
+                            </div>
+                            <div style="font-size:18px; font-weight:700; color:var(--primary); margin:4px 0;">
+                                @pkg.PriceVnd.ToString("N0") đ
+                            </div>
+                            <div style="font-size:12px; color:var(--text-muted);">
+                                Cấp <strong>@pkg.TotalSessions buổi tập</strong> · Hạn <strong>@pkg.ValidityDays ngày</strong>
+                                <div>Chỉ tập lớp hình thức <strong>@ClassScheduleRules.FormatShort(pkg.Format)</strong></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
+            <h4>2. Áp mã Voucher ưu đãi, Phương thức thanh toán &amp; Hóa đơn</h4>
+
+            <div class="form-grid">
+                    <div class="form-group">
+                        <label>Mã Voucher ưu đãi</label>
+                        <div style="display:flex; gap:6px;">
+                            <input class="form-control" placeholder="Nhập mã voucher được cấp (VD: WELCOME10...)" value="@Form.VoucherCode" @onchange="OnVoucherInputChanged" />
+                            @if (!string.IsNullOrWhiteSpace(Form.VoucherCode))
+                            {
+                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ApplyVoucherCode(null)">Xóa</button>
+                            }
+                        </div>
+                        @if (availableVouchers.Count > 0)
+                        {
+                            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">
+                                @foreach (var v in availableVouchers)
+                                {
+                                    <button type="button" class="btn btn-outline btn-sm" style="font-size:11px; padding:2px 8px;" @onclick="() => ApplyVoucherCode(v.Code)">
+                                        🎟️ @v.Code (Còn @v.RemainingUses lượt)
+                                    </button>
+                                }
+                            </div>
+                        }
+                    @if (!string.IsNullOrWhiteSpace(Form.VoucherCode))
+                    {
+                        <div style="margin-top:5px; font-size:12px; font-weight:600; color:@(voucherCheck.IsValid ? "var(--success)" : "var(--danger)");">
+                            @(voucherCheck.IsValid ? "✅ " : "⚠️ ")@voucherCheck.Message
+                        </div>
+                    }
+                </div>
+                <div class="form-group">
+                    <label>Phương thức thu học phí</label>
+                    <select class="form-control" @bind="Form.PaymentMethod">
+                        <option value="@PaymentMethod.VietQrTransfer">Chuyển khoản tự động VietQR</option>
+                        <option value="@PaymentMethod.CardPos">Thẻ ngân hàng / Máy POS</option>
+                        <option value="@PaymentMethod.Cash">Tiền mặt tại quầy</option>
+                        <option value="@PaymentMethod.VNPay">Ví VNPay</option>
+                        <option value="@PaymentMethod.MoMo">Ví MoMo</option>
+                        <option value="@PaymentMethod.ZaloPay">Ví ZaloPay</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Thu ngay (Tối thiểu @((priceCalc.FinalVnd / 2).ToString("N0")) đ) *</label>
+                    <input type="number" class="form-control" step="100000" @bind="Form.PaidNowVnd" />
+                </div>
+                @if (Form.PaidNowVnd < priceCalc.FinalVnd)
+                {
+                    <div class="form-group">
+                        <label>Hạn thanh toán phần còn lại (@((priceCalc.FinalVnd - Form.PaidNowVnd).ToString("N0")) đ)</label>
+                        <input type="date" class="form-control" @bind="Form.DebtDueDate" />
+                    </div>
+                }
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:12px;">
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" @bind="Form.ChainAfterCurrentPackage" />
+                    Tự động nối tiếp hạn dùng nếu hội viên đang còn gói cũ
+                </label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" checked="@Form.IncludeVat8Percent" @onchange="OnVatChanged" />
+                    Tính thuế VAT 8%
+                </label>
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" @bind="Form.RequestElectronicInvoice" />
+                    Yêu cầu xuất Hóa đơn điện tử (NĐ 123/2020/NĐ-CP)
+                </label>
+            </div>
+
+            @if (Form.RequestElectronicInvoice)
+            {
+                <div class="form-group" style="margin-top:10px;">
+                    <label>Thông tin xuất hóa đơn điện tử (Tên đơn vị, Mã số thuế, Địa chỉ, Email nhận HĐ)</label>
+                    <input class="form-control" @bind="Form.TaxBuyerInfo" placeholder="VD: Công ty TNHH ABC - MST: 0312345678..." />
+                </div>
+            }
+
+            @if (canWrite)
+            {
+                <div style="margin-top:18px; display:flex; gap:10px; flex-wrap:wrap;">
+                    <button class="btn btn-primary" @onclick="HandleRegisterPackage">
+                        ✅ Xác nhận Đăng ký học & Cấp @(selectedPkg?.TotalSessions ?? 0) buổi tập ngay
+                    </button>
+                    <button class="btn btn-outline" @onclick="() => Form.PaidNowVnd = priceCalc.FinalVnd">
+                        Đặt thu đủ 100% (@priceCalc.FinalVnd.ToString("N0") đ)
+                    </button>
+                    <button class="btn btn-outline" @onclick="() => Form.PaidNowVnd = priceCalc.FinalVnd / 2">
+                        Đặt trả góp 50% (@((priceCalc.FinalVnd / 2).ToString("N0")) đ)
+                    </button>
+                </div>
+            }
+        </div>
+
+        <div>
+            @* Phiếu tóm tắt đăng ký học & Mã VietQR tự động đối soát *@
+            <div class="card" style="border:2px solid var(--primary);">
+                <h3 style="margin-top:0;">🧾 Phiếu Đăng ký Gói tập & VietQR</h3>
+                <div style="font-size:13px; display:flex; flex-direction:column; gap:8px;">
+                    <div style="display:flex; justify-content:space-between;">
+                        <span style="color:var(--text-muted);">Hội viên:</span>
+                        <strong>@(selectedMember?.FullName ?? "-") (@(selectedMember?.Phone ?? ""))</strong>
+                    </div>
+                    <div style="display:flex; justify-content:space-between;">
+                        <span style="color:var(--text-muted);">Gói tập đăng ký:</span>
+                        <strong>@(selectedPkg?.Name ?? "-") (Hình thức @ClassScheduleRules.FormatShort(selectedPkg?.Format ?? ClassFormat.OneToFour) · +@(selectedPkg?.TotalSessions ?? 0) buổi)</strong>
+                    </div>
+                    <div style="display:flex; justify-content:space-between;">
+                        <span style="color:var(--text-muted);">Học phí niêm yết:</span>
+                        <span>@priceCalc.TuitionVnd.ToString("N0") VNĐ</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; color:var(--success);">
+                        <span>Ưu đãi (@priceCalc.PromoNote):</span>
+                        <strong>−@priceCalc.DiscountVnd.ToString("N0") VNĐ</strong>
+                    </div>
+                    @if (Form.IncludeVat8Percent)
+                    {
+                        <div style="display:flex; justify-content:space-between;">
+                            <span style="color:var(--text-muted);">Thuế VAT (8%):</span>
+                            <span>+@priceCalc.VatVnd.ToString("N0") VNĐ</span>
+                        </div>
+                    }
+                    <hr style="border:0; border-top:1px dashed var(--border); margin:4px 0;" />
+                    <div style="display:flex; justify-content:space-between; font-size:18px; color:var(--primary);">
+                        <strong>Tổng học phí:</strong>
+                        <strong>@priceCalc.FinalVnd.ToString("N0") VNĐ</strong>
+                    </div>
+                    <div style="display:flex; justify-content:space-between;">
+                        <span>Thanh toán lần này:</span>
+                        <strong style="color:var(--success);">@Form.PaidNowVnd.ToString("N0") VNĐ</strong>
+                    </div>
+                    @if (priceCalc.FinalVnd > Form.PaidNowVnd)
+                    {
+                        <div style="display:flex; justify-content:space-between; color:var(--warning);">
+                            <span>Phần còn lại chưa thu:</span>
+                            <strong>@((priceCalc.FinalVnd - Form.PaidNowVnd).ToString("N0")) VNĐ</strong>
+                        </div>
+                    }
+                </div>
+
+                @if (Form.PaymentMethod == PaymentMethod.VietQrTransfer)
+                {
+                    <div style="margin-top:14px; padding:14px; background:var(--surface-alt); border-radius:8px; text-align:center;">
+                        <div style="font-weight:700; color:var(--primary); margin-bottom:6px;">
+                            📱 Mã VietQR Tự động đối soát nhanh
+                        </div>
+                        <div style="display:inline-block; padding:12px; background:#fff; border:2px solid var(--primary); border-radius:8px; font-family:monospace; font-size:12px;">
+                            [VIETQR · VIETCOMBANK · SORA PILATES]<br />
+                            Số tiền: <strong>@Form.PaidNowVnd.ToString("N0") VND</strong><br />
+                            Nội dung: <code>SORA @(selectedMember?.Id.ToUpper()) @(selectedPkg?.Id.ToUpper())</code>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @* Lịch sử phiếu đăng ký gần đây *@
+            <div class="card">
+                <h3 style="margin-top:0;">📋 Các phiếu đăng ký gói tập gần đây</h3>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Mã phiếu</th>
+                                <th>Hội viên & Gói</th>
+                                <th>Đã thu / Tổng</th>
+                                <th>Trạng thái</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in OpsService.GetRegistrationOrders(UserContext.CurrentBranchId).Take(6))
+                            {
+                                <tr>
+                                    <td><code>@item.Order.Id</code></td>
+                                    <td>
+                                        <strong>@item.Member.FullName</strong>
+                                        <div style="font-size:11.5px; color:var(--text-muted);">@item.Order.PackageName (+@item.Order.SessionsGranted buổi)</div>
+                                    </td>
+                                    <td>
+                                        <strong>@item.Order.PaidAmountVnd.ToString("N0") đ</strong>
+                                        <div style="font-size:11px; color:var(--text-muted);">Tổng: @item.Order.FinalAmountVnd.ToString("N0") đ</div>
+                                    </td>
+                                    <td>
+                                        @if (item.Order.DebtAmountVnd > 0)
+                                        {
+                                            <span class="badge badge-warn">Chờ thu @item.Order.DebtAmountVnd.ToString("N0") đ</span>
+                                        }
+                                        else if (item.Order.Status == RegistrationPaymentStatus.Refunded)
+                                        {
+                                            <span class="badge badge-full">Đã hoàn tiền</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-open">Đã thu đủ</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private DirectPackageRegistrationRequest Form { get; set; } = new()
+    {
+        MemberId = "mem-01",
+        PackageDefinitionId = "pkg-14-10",
+        PaidNowVnd = 4_500_000,
+        DebtDueDate = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).AddDays(14).DateTime)
+    };
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void SelectPackage(PackageDefinition pkg)
+    {
+        Form.PackageDefinitionId = pkg.Id;
+        RecalcPaidNow();
+    }
+
+    private void OnVoucherInputChanged(ChangeEventArgs e)
+    {
+        Form.VoucherCode = e.Value?.ToString();
+        RecalcPaidNow();
+    }
+
+    private void ApplyVoucherCode(string? code)
+    {
+        Form.VoucherCode = code;
+        RecalcPaidNow();
+    }
+
+    private void OnVatChanged(ChangeEventArgs e)
+    {
+        Form.IncludeVat8Percent = (bool)(e.Value ?? false);
+        RecalcPaidNow();
+    }
+
+    private void RecalcPaidNow()
+    {
+        var calc = OpsService.CalculateRegistrationPrice(Form.PackageDefinitionId, Form.VoucherCode, Form.IncludeVat8Percent, Form.MemberId);
+        Form.PaidNowVnd = calc.FinalVnd;
+    }
+
+    private void HandleRegisterPackage()
+    {
+        Form.BranchId = UserContext.CurrentBranchId;
+        var res = OpsService.RegisterPackageAndPay(Form);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

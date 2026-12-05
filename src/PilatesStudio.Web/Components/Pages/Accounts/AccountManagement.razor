@@ -1,0 +1,338 @@
+@page "/accounts"
+@inject ICurrentUserContext UserContext
+@inject IAccountService AccountService
+@inject ICrmAndPackageService CrmService
+@implements IDisposable
+
+@if (UserContext.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    var isManagerAcc = UserContext.CurrentRole == UserRole.Manager;
+    <div class="page-header">
+        <div>
+            <h1>@(isManagerAcc ? "Cấp Tài khoản Khách hàng & Quản lý Nhân sự" : "Cấp Tài khoản Học viên tại quầy")</h1>
+            <p class="page-subtitle">
+                @(isManagerAcc
+                    ? "Tạo nhanh tài khoản học viên, nhân viên và giảng viên · Mật khẩu tạm hiển thị 1 lần"
+                    : "Tạo nhanh tài khoản đăng nhập cho học viên mới tại quầy · Mật khẩu tạm hiển thị 1 lần")
+            </p>
+        </div>
+        <div>
+            <a class="btn btn-outline" href="members">Mở Hồ sơ Học viên →</a>
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    @* Hộp hiển thị mật khẩu tạm đúng 1 lần duy nhất sau khi tạo hoặc reset *@
+    @if (LastIssuedCredentials is not null)
+    {
+        <div class="card" style="border:2px solid var(--accent); background:var(--accent-soft);">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <h3 style="margin:0 0 6px; color:var(--primary);">🎫 Thông tin Tài khoản vừa cấp (Mật khẩu tạm chỉ hiển thị 1 lần duy nhất)</h3>
+                    <div style="font-size:13.5px;">
+                        • Họ và tên: <strong>@LastIssuedCredentials.Account.FullName</strong>
+                        (<span class="badge badge-open">@PermissionMatrix.GetRoleNameVi(LastIssuedCredentials.Account.Role)</span>)<br />
+                        @if (!string.IsNullOrWhiteSpace(LastIssuedCredentials.Account.Email))
+                        {
+                            <span>• Email tài khoản: <strong>@LastIssuedCredentials.Account.Email</strong><br /></span>
+                        }
+                        • Mật khẩu tạm (1 lần): <code style="font-size:16px; font-weight:700; color:var(--danger); background:#fff; padding:2px 8px; border-radius:6px;">@LastIssuedCredentials.OneTimePlainPassword</code><br />
+                        • Trạng thái gửi: <strong>@LastIssuedCredentials.DeliverySummary</strong> (Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên)
+                    </div>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <button class="btn btn-outline btn-sm" @onclick="() => LastIssuedCredentials = null">Đóng thẻ</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="two-col">
+        @* 1. Form tạo tài khoản học viên tối giản *@
+        <div class="card">
+            <h3 style="margin-top:0;">1. Tạo nhanh Tài khoản Học viên mới</h3>
+            <p style="font-size:12.5px; color:var(--text-muted);">
+                Điền Họ tên, Số điện thoại và Email để cấp tài khoản và gửi mật khẩu tạm một lần qua Email / Ứng dụng.
+            </p>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Họ và tên *</label>
+                    <input class="form-control" @bind="MemberForm.FullName" placeholder="VD: Lê Hoàng Bảo Trân" />
+                </div>
+                <div class="form-group">
+                    <label>Số điện thoại *</label>
+                    <input class="form-control" @bind="MemberForm.Phone" placeholder="VD: 0915 888 999" />
+                </div>
+                <div class="form-group">
+                    <label>Email</label>
+                    <input class="form-control" @bind="MemberForm.Email" placeholder="tran.le@gmail.com" />
+                </div>
+            </div>
+
+            <details class="advanced-panel">
+                <summary>Tùy chọn thêm: Nguồn khách, Đăng ký kèm gói tập &amp; Kênh gửi mật khẩu</summary>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Nguồn khách hàng</label>
+                        <select class="form-control" @bind="MemberForm.Source">
+                            @foreach (var src in new[] { "Vãng lai", "Facebook", "Instagram", "TikTok", "Zalo", "Giới thiệu", "Website" })
+                            {
+                                <option value="@src">@src</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Kèm Gói tập (Tùy chọn)</label>
+                        <select class="form-control" @bind="MemberForm.InitialPackageDefinitionId">
+                            <option value="">-- Chỉ tạo tài khoản, đăng ký gói sau --</option>
+                            @foreach (var pkg in CrmService.GetPackageCatalog())
+                            {
+                                <option value="@pkg.Id">@pkg.Name (@pkg.PriceVnd.ToString("N0") đ)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Kênh gửi mật khẩu tạm</label>
+                        <select class="form-control" @bind="MemberForm.SendCredentialsChannel">
+                            <option value="@NotificationChannel.Email">Email</option>
+                            <option value="@NotificationChannel.InAppPush">Thông báo trên ứng dụng</option>
+                        </select>
+                    </div>
+                </div>
+            </details>
+
+            <div style="margin-top:14px;">
+                <button class="btn btn-primary" @onclick="HandleCreateMemberAccount">
+                    Tạo Tài khoản Học viên &amp; Cấp mật khẩu tạm
+                </button>
+            </div>
+        </div>
+
+        @* 2. Form tạo tài khoản Nhân sự (Nhân viên / HLV) - CHỈ QUẢN LÝ *@
+        <div class="card">
+            <h3 style="margin-top:0;">2. Quản lý cấp Tài khoản Nhân viên &amp; Giảng viên HLV</h3>
+            @if (UserContext.CurrentRole != UserRole.Manager)
+            {
+                <div class="alert alert-info">
+                    🔒 <strong>Giới hạn quyền Nhân viên:</strong> Bạn chỉ được phép tạo và cấp lại mật khẩu cho tài khoản <strong>Học viên</strong>. Việc tạo hoặc khóa tài khoản Nhân viên và HLV thuộc quyền của <strong>Quản lý</strong>.
+                </div>
+            }
+            else
+            {
+                <p style="font-size:12.5px; color:var(--text-muted);">
+                    Dành riêng cho Quản lý: Cấp tài khoản mới cho Nhân viên quầy hoặc HLV (tự động tạo hồ sơ giảng viên nếu chọn vai trò HLV).
+                </p>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Vai trò nhân sự *</label>
+                        <select class="form-control" @bind="StaffForm.Role">
+                            <option value="@UserRole.Staff">Nhân viên (Quầy &amp; Tư vấn)</option>
+                            <option value="@UserRole.Instructor">HLV (Giảng viên Pilates)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Họ và tên *</label>
+                        <input class="form-control" @bind="StaffForm.FullName" placeholder="VD: HLV Nguyễn Minh Thư" />
+                    </div>
+                    <div class="form-group">
+                        <label>Số điện thoại *</label>
+                        <input class="form-control" @bind="StaffForm.Phone" placeholder="0904 555 666" />
+                    </div>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input class="form-control" @bind="StaffForm.Email" placeholder="thu.nguyen@sorapilates.vn" />
+                    </div>
+                    @if (StaffForm.Role == UserRole.Instructor)
+                    {
+                        <div class="form-group">
+                            <label>Chứng chỉ HLV</label>
+                            <input class="form-control" @bind="StaffForm.Certifications" />
+                        </div>
+                        <div class="form-group">
+                            <label>Thù lao / buổi (VNĐ)</label>
+                            <input type="number" class="form-control" step="20000" @bind="StaffForm.BaseRatePerSessionVnd" />
+                        </div>
+                    }
+                </div>
+                <div style="margin-top:14px;">
+                    <button class="btn btn-accent" @onclick="HandleCreateStaffAccount">
+                        ➕ Cấp Tài khoản Nhân sự
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+
+    @* Bảng danh sách tài khoản (Có phân trang theo PageSize) *@
+    var pagedAccounts = AccountService.GetAccountsPaged(
+        UserContext.CurrentBranchId,
+        CurrentPage,
+        PageSize,
+        Enum.TryParse<UserRole>(RoleFilterString, out var rf) ? rf : null,
+        SearchKeyword);
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h3 style="margin:0;">Danh sách Tài khoản trong hệ thống (@pagedAccounts.TotalCount)</h3>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <input class="form-control" placeholder="Tìm theo tên hoặc Email..." @bind="SearchKeyword" @bind:event="oninput" style="min-width:210px;" />
+                @if (UserContext.CurrentRole == UserRole.Manager)
+                {
+                    <select class="form-control" @bind="RoleFilterString">
+                        <option value="">Tất cả 4 vai trò</option>
+                        @foreach (var r in Enum.GetValues<UserRole>())
+                        {
+                            <option value="@r">@PermissionMatrix.GetRoleNameVi(r)</option>
+                        }
+                    </select>
+                }
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Họ tên &amp; Vai trò</th>
+                        <th>Email liên hệ</th>
+                        <th>Trạng thái mật khẩu</th>
+                        <th>Trạng thái</th>
+                        <th>Người tạo</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var acc in pagedAccounts.Items)
+                    {
+                        <tr>
+                            <td>
+                                <div class="badge-group">
+                                    <strong>@acc.FullName</strong>
+                                    <span class="badge badge-info">@PermissionMatrix.GetRoleNameVi(acc.Role)</span>
+                                </div>
+                            </td>
+                            <td style="font-size:12.5px; color:var(--text-muted);">
+                                @(string.IsNullOrWhiteSpace(acc.Email) ? "Chưa cập nhật" : acc.Email)
+                            </td>
+                            <td>
+                                @if (acc.MustChangePasswordOnFirstLogin)
+                                {
+                                    <span class="badge badge-warn">Chờ đổi mật khẩu lần đầu</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-open">Đã đổi mật khẩu riêng</span>
+                                }
+                            </td>
+                            <td>
+                                @if (acc.IsLocked)
+                                {
+                                    <span class="badge badge-full">🔒 Đã khóa &amp; Thu hồi phiên</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-open">Đang hoạt động</span>
+                                }
+                            </td>
+                            <td style="font-size:12px;">@acc.CreatedBy</td>
+                            <td>
+                                <div class="action-row">
+                                    @if (UserContext.CurrentRole == UserRole.Manager || acc.Role == UserRole.Member)
+                                    {
+                                        <button class="btn btn-outline btn-sm" @onclick="() => HandleResetPassword(acc.Id)">
+                                            Cấp lại mật khẩu tạm
+                                        </button>
+                                    }
+                                    @if (UserContext.CurrentRole == UserRole.Manager && acc.Role != UserRole.Manager)
+                                    {
+                                        <button class="btn @(acc.IsLocked ? "btn-primary" : "btn-outline-danger") btn-sm"
+                                                @onclick="() => HandleToggleLock(acc.Id, !acc.IsLocked)">
+                                            @(acc.IsLocked ? "Mở khóa" : "Khóa TK")
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedAccounts.TotalCount"
+               PageChanged="p => CurrentPage = p"
+               PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+    </div>
+}
+
+@code {
+    private CreateMemberAccountRequest MemberForm { get; set; } = new();
+    private CreateStaffOrInstructorAccountRequest StaffForm { get; set; } = new();
+    private IssuedAccountCredentialsDto? LastIssuedCredentials { get; set; }
+    private string SearchKeyword { get; set; } = "";
+    private string RoleFilterString { get; set; } = "";
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 8;
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void HandleCreateMemberAccount()
+    {
+        MemberForm.BranchId = UserContext.CurrentBranchId;
+        var res = AccountService.CreateMemberAccount(MemberForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+        {
+            LastIssuedCredentials = res.Data;
+            MemberForm = new CreateMemberAccountRequest();
+        }
+    }
+
+    private void HandleCreateStaffAccount()
+    {
+        StaffForm.BranchId = UserContext.CurrentBranchId;
+        var res = AccountService.CreateStaffOrInstructorAccount(StaffForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+        {
+            LastIssuedCredentials = res.Data;
+            StaffForm = new CreateStaffOrInstructorAccountRequest();
+        }
+    }
+
+    private void HandleResetPassword(string accountId)
+    {
+        var res = AccountService.ResetTemporaryPassword(accountId, "Khách/Nhân sự yêu cầu cấp lại mật khẩu tạm tại quầy");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+            LastIssuedCredentials = res.Data;
+    }
+
+    private void HandleToggleLock(string accountId, bool lockAcc)
+    {
+        var res = AccountService.ToggleAccountLock(accountId, lockAcc, lockAcc ? "Khóa tài khoản & thu hồi phiên đăng nhập" : "Mở khóa lại tài khoản");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

@@ -1,0 +1,255 @@
+@page "/members"
+@inject ICurrentUserContext UserContext
+@inject ICrmAndPackageService CrmService
+@implements IDisposable
+
+@if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.MemberProfile))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Hồ sơ Học viên</h1>
+            <p class="page-subtitle">
+                Tra cứu nhanh học viên, lọc theo trạng thái gói tập và ghi chú chăm sóc
+            </p>
+        </div>
+        <div class="action-row">
+            <a class="btn btn-outline" href="members/long-term">Học viên gắn bó lâu dài</a>
+            @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+            {
+                <a class="btn btn-primary" href="accounts">Tạo tài khoản học viên mới</a>
+            }
+            @if (UserContext.CurrentRole == UserRole.Manager)
+            {
+                <button type="button" class="btn btn-outline" @onclick="() => ShowMergeTool = !ShowMergeTool">
+                    Gộp hồ sơ trùng
+                </button>
+            }
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    @if (ShowMergeTool && UserContext.CurrentRole == UserRole.Manager)
+    {
+        var allMembers = CrmService.GetMemberSummaries(UserContext.CurrentBranchId);
+        <div class="card" style="background:var(--surface-alt);">
+            <h3 style="margin-top:0;">Gộp hồ sơ học viên trùng</h3>
+            <p style="font-size:12.5px; color:var(--text-muted);">
+                Chuyển toàn bộ gói tập và lịch sử buổi tập từ hồ sơ bị trùng sang hồ sơ chính.
+            </p>
+            <div class="filter-bar">
+                <div class="form-group">
+                    <label>Hồ sơ chính (Giữ lại)</label>
+                    <select class="form-control" @bind="PrimaryMemberId">
+                        @foreach (var m in allMembers)
+                        {
+                            <option value="@m.Member.Id">@m.Member.FullName (@m.Member.Phone)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Hồ sơ trùng (Vô hiệu hóa)</label>
+                    <select class="form-control" @bind="DuplicateMemberId">
+                        @foreach (var m in allMembers)
+                        {
+                            <option value="@m.Member.Id">@m.Member.FullName (@m.Member.Phone)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group" style="min-width:240px;">
+                    <label>Lý do gộp hồ sơ *</label>
+                    <input class="form-control" @bind="MergeReason" />
+                </div>
+                <button type="button" class="btn btn-accent" @onclick="HandleMerge">Thực hiện gộp hồ sơ</button>
+            </div>
+        </div>
+    }
+
+    var allSummaries = CrmService.GetMemberSummaries(UserContext.CurrentBranchId);
+
+    <div class="stat-grid">
+        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "All"'>
+            <div class="stat-label">Tổng số học viên</div>
+            <div class="stat-value">@allSummaries.Count</div>
+            <div class="stat-note">Bấm để xem tất cả</div>
+        </div>
+        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "ExpiringSoon"'>
+            <div class="stat-label">Sắp hết hạn / Còn ≤ 2 buổi</div>
+            <div class="stat-value" style="color:var(--warning);">@allSummaries.Count(x => x.IsExpiringWithin7Days)</div>
+            <div class="stat-note">Cần nhắc gia hạn gói tập</div>
+        </div>
+        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "Dormant30Days"'>
+            <div class="stat-label">Vắng mặt trên 30 ngày</div>
+            <div class="stat-value" style="color:var(--danger);">@allSummaries.Count(x => x.IsDormantOver30Days)</div>
+            <div class="stat-note">Cần liên hệ hỏi thăm học viên</div>
+        </div>
+        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "HealthWarning"'>
+            <div class="stat-label">Có lưu ý sức khỏe / Thai kỳ</div>
+            <div class="stat-value" style="color:var(--info);">@allSummaries.Count(x => x.Member.HasHealthWarning)</div>
+            <div class="stat-note">Chỉ hiện chi tiết cho Quản lý &amp; HLV</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <input class="form-control" style="min-width:240px;" placeholder="Tìm theo tên, SĐT hoặc Email..." @bind="SearchKeyword" @bind:event="oninput" />
+
+            <div class="chip-group">
+                <button type="button" class="chip-btn @(SegmentFilter == "All" ? "active" : "")" @onclick='() => SegmentFilter = "All"'>Tất cả (@allSummaries.Count)</button>
+                <button type="button" class="chip-btn @(SegmentFilter == "ExpiringSoon" ? "active" : "")" @onclick='() => SegmentFilter = "ExpiringSoon"'>Sắp hết buổi/hạn (@allSummaries.Count(x => x.IsExpiringWithin7Days))</button>
+                <button type="button" class="chip-btn @(SegmentFilter == "Dormant30Days" ? "active" : "")" @onclick='() => SegmentFilter = "Dormant30Days"'>Vắng trên 30 ngày (@allSummaries.Count(x => x.IsDormantOver30Days))</button>
+                <button type="button" class="chip-btn @(SegmentFilter == "HealthWarning" ? "active" : "")" @onclick='() => SegmentFilter = "HealthWarning"'>Có lưu ý sức khỏe (@allSummaries.Count(x => x.Member.HasHealthWarning))</button>
+                <button type="button" class="chip-btn @(SegmentFilter == "Vip" ? "active" : "")" @onclick='() => SegmentFilter = "Vip"'>VIP</button>
+                @if (!string.IsNullOrEmpty(SearchKeyword) || SegmentFilter != "All")
+                {
+                    <button type="button" class="btn btn-outline btn-sm" @onclick='() => { SearchKeyword = ""; SegmentFilter = "All"; }'>Xóa lọc</button>
+                }
+            </div>
+        </div>
+    </div>
+
+    var paged = LoadPagedMembers();
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Học viên &amp; Liên hệ</th>
+                        <th>Trạng thái &amp; Phân loại</th>
+                        <th>Lưu ý sức khỏe &amp; Cam kết</th>
+                        <th>Số buổi còn lại</th>
+                        <th>Chuyên cần</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in paged.Items)
+                    {
+                        var m = item.Member;
+                        <tr>
+                            <td>
+                                <strong>@m.FullName</strong>
+                                <div style="font-size:12px; color:var(--text-muted);">@m.Phone · @m.Email</div>
+                            </td>
+                            <td>
+                                <div class="badge-group">
+                                    <span class="badge @(m.Status == MemberStatus.Active ? "badge-open" : m.Status == MemberStatus.Expiring ? "badge-warn" : "badge-muted")">
+                                        @StudioDisplayText.GetMemberStatusVi(m.Status)
+                                    </span>
+                                    @foreach (var tag in m.Tags)
+                                    {
+                                        <span class="badge badge-info">@tag</span>
+                                    }
+                                    @if (item.IsDormantOver30Days)
+                                    {
+                                        <span class="badge badge-full">Vắng &gt;30 ngày</span>
+                                    }
+                                </div>
+                                <div style="font-size:12px; color:var(--text-muted); margin-top:6px;">Nguồn: @m.Source</div>
+                            </td>
+                            <td>
+                                <div style="font-size:12px; color:@(m.HasHealthWarning ? "var(--danger)" : "var(--text-muted)"); font-weight:@(m.HasHealthWarning ? "600" : "400");">
+                                    @item.MaskedHealthInfo
+                                </div>
+                                <div style="font-size:11px; color:var(--text-muted);">
+                                    @(m.WaiverSigned ? "Đã ký cam kết điện tử" : "Chưa ký cam kết")
+                                </div>
+                            </td>
+                            <td>
+                                <strong>@item.TotalRemainingSessions buổi</strong> (@item.ActivePackageCount gói)
+                                @if (item.NearestExpiryDate.HasValue)
+                                {
+                                    <div style="font-size:11.5px; color:@(item.IsExpiringWithin7Days ? "var(--warning)" : "var(--text-muted)");">
+                                        Hạn gần nhất: @item.NearestExpiryDate.Value.ToString("dd/MM/yyyy")
+                                    </div>
+                                }
+                            </td>
+                            <td>
+                                <span>Đi tập: <strong>@item.TotalAttendedCount</strong></span> ·
+                                <span style="color:var(--danger);">Vắng: @item.TotalNoShowCount</span>
+                            </td>
+                            <td>
+                                <div class="action-row">
+                                    <a class="btn btn-outline btn-sm" href="members/@m.Id">Chi tiết →</a>
+                                    @if (UserContext.CurrentRole == UserRole.Manager)
+                                    {
+                                        <a class="btn btn-primary btn-sm" href="members/@m.Id?edit=1">Chỉnh sửa</a>
+                                    }
+                                    @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+                                    {
+                                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleSoftDelete(m.Id, m.FullName)">Xóa mềm</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="paged.TotalCount"
+               PageChanged="p => CurrentPage = p"
+               PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+    </div>
+}
+
+@code {
+    private string SearchKeyword { get; set; } = "";
+    private string SegmentFilter { get; set; } = "All";
+    private string SelectedStatusString { get; set; } = "";
+    private string SelectedSource { get; set; } = "";
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 8;
+    private bool ShowMergeTool { get; set; }
+    private string PrimaryMemberId { get; set; } = "mem-01";
+    private string DuplicateMemberId { get; set; } = "mem-12";
+    private string MergeReason { get; set; } = "Khách tạo 2 hồ sơ bằng 2 số điện thoại cũ và mới.";
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private PagedResult<MemberSummaryDto> LoadPagedMembers()
+    {
+        MemberStatus? st = Enum.TryParse<MemberStatus>(SelectedStatusString, out var parsed) ? parsed : null;
+        return CrmService.GetMemberSummariesPaged(
+            UserContext.CurrentBranchId,
+            CurrentPage,
+            PageSize,
+            searchKeyword: SearchKeyword,
+            statusFilter: st,
+            sourceFilter: SelectedSource,
+            segmentFilter: SegmentFilter);
+    }
+
+    private void HandleMerge()
+    {
+        var res = CrmService.MergeDuplicateMembers(PrimaryMemberId, DuplicateMemberId, MergeReason);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void HandleSoftDelete(string memberId, string fullName)
+    {
+        var res = CrmService.SoftDeleteMember(memberId, $"Xóa mềm hồ sơ '{fullName}' tại danh sách hội viên");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

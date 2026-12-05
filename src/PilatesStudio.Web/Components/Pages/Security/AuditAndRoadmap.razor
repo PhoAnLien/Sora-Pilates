@@ -1,0 +1,124 @@
+@page "/audit"
+@page "/security/audit-logs"
+@inject ICurrentUserContext UserContext
+@inject IStudioScheduleService ScheduleService
+@inject ICrmAndPackageService CrmService
+@implements IDisposable
+
+@if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.AuditLog))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Nhật ký Hệ thống &amp; Duyệt xóa hồ sơ</h1>
+            <p class="page-subtitle">
+                Theo dõi lịch sử thao tác quản trị và phê duyệt xóa cứng các hồ sơ học viên đã xóa mềm
+            </p>
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(ActionFeedback))
+    {
+        <div class="alert @(ActionSuccess ? "alert-success" : "alert-danger")">@ActionFeedback</div>
+    }
+
+    var pendingDeletes = CrmService.GetPendingHardDeleteMembers();
+    @if (pendingDeletes.Count > 0)
+    {
+        <div class="card card-accent">
+            <h3 style="margin-top:0;">Hồ sơ đã xóa mềm chờ Quản lý duyệt (@pendingDeletes.Count)</h3>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Họ tên &amp; SĐT</th>
+                            <th>Người xóa mềm</th>
+                            <th>Thao tác duyệt</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in pendingDeletes)
+                        {
+                            <tr>
+                                <td><strong>@item.FullName</strong> · @item.Phone</td>
+                                <td>@(item.UpdatedBy ?? "Nhân viên")</td>
+                                <td style="display:flex; gap:6px;">
+                                    <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleHardDelete(item.Id, true)">Xóa vĩnh viễn</button>
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleHardDelete(item.Id, false)">Khôi phục</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    var pagedLogs = ScheduleService.GetAuditLogsPaged(CurrentPage, PageSize);
+    <div class="card">
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Thời điểm</th>
+                        <th>Người thực hiện</th>
+                        <th>Hành động</th>
+                        <th>Đối tượng</th>
+                        <th>Lý do</th>
+                        <th>Thay đổi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in pagedLogs.Items)
+                    {
+                        <tr>
+                            <td>@log.TimestampUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm:ss")</td>
+                            <td>
+                                <strong>@log.ActorName</strong>
+                                <div style="font-size:11.5px; color:var(--text-muted);">@PermissionMatrix.GetRoleNameVi(log.ActorRole)</div>
+                            </td>
+                            <td><span class="badge badge-info">@log.Action</span></td>
+                            <td><code>@log.EntityType (@log.EntityId)</code></td>
+                            <td><strong>@log.Reason</strong></td>
+                            <td style="font-size:12px;">
+                                <span style="color:var(--text-muted);">@log.BeforeValue</span> →
+                                <strong>@log.AfterValue</strong>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedLogs.TotalCount"
+               PageChanged="p => CurrentPage = p"
+               PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+    </div>
+}
+
+@code {
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 10;
+    private string? ActionFeedback { get; set; }
+    private bool ActionSuccess { get; set; }
+
+    private void HandleHardDelete(string memberId, bool approve)
+    {
+        var res = CrmService.ApproveHardDeleteMember(memberId, approve);
+        ActionSuccess = res.Success;
+        ActionFeedback = res.Message;
+    }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}

@@ -1,0 +1,520 @@
+@inherits LayoutComponentBase
+@using PilatesStudio.Infrastructure.Services
+@inject ICurrentUserContext UserContext
+@inject IStudioScheduleService ScheduleService
+@inject IStudioOperationsService OpsService
+@inject IAccountService AccountService
+@inject ICrmAndPackageService CrmService
+@inject INewsService NewsService
+@inject InMemoryStudioStore StudioStore
+@inject PilatesStudio.Web.Extensions.JwtTokenService JwtService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@implements IDisposable
+
+<div class="app-shell-top @(!UserContext.IsAuthenticated ? "has-mobile-cta" : "")">
+    <div class="top-utility-bar">
+        <div class="top-utility-inner">
+            <div class="top-utility-info">
+                <span>Hotline: 0888738519</span>
+                <span class="utility-sep" aria-hidden="true">|</span>
+                <span>07:00 – 20:00 hằng ngày</span>
+                <span class="utility-sep utility-hide-sm" aria-hidden="true">|</span>
+                <span class="utility-hide-sm">P20 Đường D4, Trấn Biên, Biên Hòa</span>
+            </div>
+
+            <div class="top-utility-center">
+                <span class="top-utility-brand-center">Sora Pilates</span>
+            </div>
+
+            <div class="top-utility-controls">
+                @if (UserContext.IsAuthenticated)
+                {
+                    var allInboxLogs = OpsService.GetNotificationLogs(UserContext.CurrentBranchId);
+                    var scopedInboxLogs = allInboxLogs
+                        .Where(l => l.RecipientName.Equals(UserContext.CurrentActorName, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    var visibleLogs = scopedInboxLogs
+                        .Where(l => InboxTab == "all" || !_readNotifIds.Contains(l.Id))
+                        .Take(_inboxShowAll ? 20 : 6)
+                        .ToList();
+                    var unreadCount = scopedInboxLogs.Count(l => !_readNotifIds.Contains(l.Id));
+                    var inboxNowUtc = UserContext.SimulatedNow.ToUniversalTime();
+                    var canDeleteInboxLogs = UserContext.CurrentRole != UserRole.Instructor;
+                    var pastInboxCount = scopedInboxLogs.Count(l => l.SentAtUtc <= inboxNowUtc || string.Equals(l.DeliveryStatus, "Delivered", StringComparison.OrdinalIgnoreCase));
+
+                    <div class="utility-inbox-wrap">
+                        <button type="button"
+                                class="utility-bell-link @(IsNotifOpen ? "is-open" : "")"
+                                @onclick="ToggleNotifInbox"
+                                title="Mở hộp thư thông báo">
+                            <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                            <span>Thông báo</span>
+                            @if (unreadCount > 0)
+                            {
+                                <span class="utility-bell-count">@unreadCount</span>
+                            }
+                        </button>
+
+                        @if (IsNotifOpen)
+                        {
+                            <div class="utility-inbox-backdrop" @onclick="CloseNotifInbox"></div>
+                            <div class="utility-inbox-popover" role="dialog" aria-label="Hộp thư thông báo SORA">
+                                <div class="sora-inbox-head">
+                                    <div class="sora-inbox-title-wrap">
+                                        <img src="images/sora-logo.jpg" alt="SORA" class="sora-inbox-logo" />
+                                        <h4>Hộp thư SORA</h4>
+                                    </div>
+                                    <div class="sora-inbox-head-actions">
+                                        @if (canDeleteInboxLogs && pastInboxCount > 0)
+                                        {
+                                            <button type="button" class="sora-inbox-pill-btn" @onclick="HandleDeletePastFromInbox" title="Xóa các thông báo đã diễn ra">
+                                                Xóa tin cũ
+                                            </button>
+                                        }
+                                        <button type="button" class="sora-inbox-pill-btn" @onclick="CloseNotifInbox" aria-label="Đóng hộp thư">✕</button>
+                                    </div>
+                                </div>
+
+                                <div class="sora-inbox-bar">
+                                    <div class="sora-inbox-tabs">
+                                        <button type="button" class="sora-inbox-tab @(InboxTab == "all" ? "active" : "")" @onclick='() => InboxTab = "all"'>
+                                            Tất cả
+                                        </button>
+                                        <button type="button" class="sora-inbox-tab @(InboxTab == "unread" ? "active" : "")" @onclick='() => InboxTab = "unread"'>
+                                            Chưa xem @(unreadCount > 0 ? $"({unreadCount})" : "")
+                                        </button>
+                                    </div>
+                                    @if (unreadCount > 0)
+                                    {
+                                        <button type="button" class="sora-inbox-markall" @onclick="() => MarkAllInboxRead(scopedInboxLogs)">
+                                            Đánh dấu đã xem
+                                        </button>
+                                    }
+                                </div>
+
+                                <div class="utility-inbox-list">
+                                    @if (visibleLogs.Count == 0)
+                                    {
+                                        <div class="utility-inbox-empty">
+                                            @(InboxTab == "unread" ? "Bạn đã xem hết tất cả thông báo." : "Hiện chưa có thông báo nào trong hộp thư.")
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var log in visibleLogs)
+                                        {
+                                            var isUnread = !_readNotifIds.Contains(log.Id);
+                                            var isOccurred = log.SentAtUtc <= inboxNowUtc || string.Equals(log.DeliveryStatus, "Delivered", StringComparison.OrdinalIgnoreCase);
+                                            var eventLabel = StudioDisplayText.GetNotificationEventNameVi(log.EventType);
+
+                                            <div class="sora-inbox-row @(isUnread ? "unread" : "")" @onclick="() => MarkInboxItemRead(log.Id)">
+                                                <div class="sora-inbox-icon" aria-hidden="true">
+                                                    <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                                                </div>
+
+                                                <div class="sora-inbox-content">
+                                                    <div class="sora-inbox-meta-row">
+                                                        <span class="sora-inbox-event">
+                                                            @eventLabel@(UserContext.CurrentRole is UserRole.Manager or UserRole.Staff ? $" · {log.RecipientName}" : "")
+                                                        </span>
+                                                        <span class="sora-inbox-time">
+                                                            @log.SentAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM · HH:mm")
+                                                        </span>
+                                                    </div>
+                                                    <div class="sora-inbox-text">@log.Content</div>
+                                                </div>
+
+                                                <div class="sora-inbox-right">
+                                                    @if (isUnread)
+                                                    {
+                                                        <span class="sora-unread-spark" title="Chưa xem">✦</span>
+                                                    }
+                                                    @if (canDeleteInboxLogs && isOccurred)
+                                                    {
+                                                        <button type="button"
+                                                                class="sora-inbox-del-btn"
+                                                                title="Xóa thông báo này"
+                                                                @onclick:stopPropagation="true"
+                                                                @onclick="() => HandleDeleteLogFromInbox(log.Id)">
+                                                            ✕
+                                                        </button>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+
+                                @if (scopedInboxLogs.Count > 6)
+                                {
+                                    <div class="sora-inbox-footer">
+                                        <button type="button" class="sora-inbox-more-btn" @onclick="() => _inboxShowAll = !_inboxShowAll">
+                                            @(_inboxShowAll ? "Thu gọn danh sách" : $"Xem thêm thông báo ({scopedInboxLogs.Count})")
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <a href="profile" class="utility-bell-link" title="Trang cá nhân">
+                        <span>@UserContext.CurrentActorName</span>
+                    </a>
+
+                    <button type="button" class="utility-bell-link" title="Đăng xuất" aria-label="Đăng xuất" @onclick="HandleLogout">
+                        <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                        <span class="utility-hide-sm">Đăng xuất</span>
+                    </button>
+                }
+                else
+                {
+                    <a href="login" class="utility-bell-link" title="Đăng nhập / Đăng ký">
+                        <span>Đăng nhập</span>
+                    </a>
+                }
+            </div>
+        </div>
+    </div>
+
+    <header class="top-navbar">
+        <div class="scroll-progress-bar" aria-hidden="true">
+            <div class="scroll-progress-fill"></div>
+        </div>
+        <div class="top-navbar-inner">
+            <div class="top-navbar-left">
+                <a href="" class="top-brand" title="SORA Pilates &amp; Yoga">
+                    <img src="images/sora-logo.jpg" alt="Logo SORA Pilates &amp; Yoga" width="44" height="44" class="top-brand-logo" />
+                    <div class="top-brand-text">
+                        <span class="brand-serif top-brand-title">SORA</span>
+                        <span class="top-brand-sub">PILATES &amp; YOGA</span>
+                    </div>
+                </a>
+
+                <button type="button" class="mobile-menu-toggle" @onclick="() => IsMobileMenuOpen = !IsMobileMenuOpen" aria-label="Mở menu">
+                    <svg viewBox="0 0 24 24" style="width:20px; height:20px; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; fill:none;">
+                        <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+
+            <nav class="top-nav-links @(IsMobileMenuOpen ? "open" : "")" aria-label="Điều hướng chính">
+                <NavLink href="" Match="NavLinkMatch.All" @onclick="CloseMobileMenu">Trang chủ</NavLink>
+                @if (!UserContext.IsAuthenticated)
+                {
+                    <NavLink href="packages/catalog" @onclick="CloseMobileMenu">Gói tập</NavLink>
+                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
+                    <NavLink href="login" @onclick="CloseMobileMenu">Đăng nhập</NavLink>
+                    <NavLink href="register" class="nav-cta-pill" @onclick="CloseMobileMenu">Đặt lịch tập thử</NavLink>
+                }
+                else
+                {
+                <NavLink href="booking/schedule" @onclick="CloseMobileMenu">Lịch lớp</NavLink>
+
+                @if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Member)
+                {
+                    <NavLink href="booking/my-bookings" @onclick="CloseMobileMenu">Lịch &amp; Gói tập</NavLink>
+                    <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói</NavLink>
+                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
+                    <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
+                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
+                }
+                else if (UserContext.CurrentRole == UserRole.Instructor)
+                {
+                    <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
+                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ HLV</NavLink>
+                    <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
+                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
+                }
+                else if (UserContext.CurrentRole == UserRole.Staff)
+                {
+                    <NavLink href="accounts" @onclick="CloseMobileMenu">Tạo TK Khách</NavLink>
+                    <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
+                    <NavLink href="payments/register" @onclick="CloseMobileMenu">Thu phí &amp; Gói</NavLink>
+                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
+                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
+                    <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
+                        <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Khác ▾</button>
+                        @if (IsMoreMenuOpen)
+                        {
+                            <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
+                            <div class="nav-more-menu">
+                                <NavLink href="members/long-term" @onclick="CloseMobileMenu">Học viên học lâu</NavLink>
+                                <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Quản lý gói tập</NavLink>
+                                <NavLink href="ratings" @onclick="CloseMobileMenu">Chăm sóc Đánh giá</NavLink>
+                            </div>
+                        }
+                    </div>
+                }
+                else if (UserContext.CurrentRole == UserRole.Manager)
+                {
+                    <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
+                    <NavLink href="accounts" @onclick="CloseMobileMenu">Nhân sự &amp; TK</NavLink>
+                    <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Gói tập</NavLink>
+                    <NavLink href="vouchers" @onclick="CloseMobileMenu">Voucher</NavLink>
+                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
+                    <NavLink href="reports" @onclick="CloseMobileMenu">Báo cáo</NavLink>
+                    <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
+                        <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Thêm ▾</button>
+                        @if (IsMoreMenuOpen)
+                        {
+                            <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
+                            <div class="nav-more-menu">
+                                <NavLink href="members/long-term" @onclick="CloseMobileMenu">Học viên gắn bó lâu</NavLink>
+                                <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ Giảng viên</NavLink>
+                                <NavLink href="booking/classes" @onclick="CloseMobileMenu">Danh sách lớp học</NavLink>
+                                <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói mới</NavLink>
+                                <NavLink href="packages/catalog" @onclick="CloseMobileMenu">Danh mục gói tập</NavLink>
+                                <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá chất lượng</NavLink>
+                                <NavLink href="admin/notifications" @onclick="CloseMobileMenu">Quản lý Thông báo</NavLink>
+                                <NavLink href="audit" @onclick="CloseMobileMenu">Nhật ký &amp; Duyệt xóa</NavLink>
+                            </div>
+                        }
+                    </div>
+                }
+                }
+            </nav>
+        </div>
+    </header>
+
+    <main class="content-body">
+        @if (UserContext.IsAuthenticated && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+        {
+            var pendingAlerts = StudioStore.StaffAlerts.Where(a => a.Status == "Pending").Take(3).ToList();
+            if (pendingAlerts.Count > 0)
+            {
+                <div class="card card-accent" style="margin-bottom:18px;">
+                    <h3 style="margin-top:0; font-size:15px;">Thông báo mới dành cho Nhân viên &amp; Quản lý (@pendingAlerts.Count)</h3>
+                    <div class="task-list">
+                        @foreach (var alert in pendingAlerts)
+                        {
+                            <div class="task-item urgent">
+                                <div>
+                                    <strong>@alert.Title</strong>
+                                    <div style="font-size:12px; color:var(--text-muted);">@alert.Detail</div>
+                                </div>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    @if (alert.Type == "Consult")
+                                    {
+                                        <button type="button" class="btn btn-primary btn-sm" @onclick='() => CrmService.ResolveStaffAlert(alert.Id, "Consulted")'>Đã tư vấn</button>
+                                        <button type="button" class="btn btn-outline btn-sm" @onclick='() => CrmService.ResolveStaffAlert(alert.Id, "NoAnswer")'>Không nghe máy</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-primary btn-sm" @onclick='() => CrmService.ResolveStaffAlert(alert.Id, "Acknowledged")'>Đã tiếp nhận</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        }
+
+        @if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Member)
+        {
+            var myAcc = AccountService.GetAccountForMember(UserContext.CurrentMemberId);
+            if (myAcc is not null && myAcc.MustChangePasswordOnFirstLogin)
+            {
+                <div class="card" style="background:var(--accent-soft); margin-bottom:20px;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+                        <div>
+                            <strong style="color:var(--primary); font-size:14.5px;">Đổi mật khẩu đăng nhập lần đầu</strong>
+                            <div style="font-size:13px; color:var(--text);">
+                                Tài khoản <strong>@myAcc.LoginPhone</strong> vừa được cấp mật khẩu tạm. Vui lòng tạo mật khẩu mới để bảo mật tài khoản.
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <input type="password" class="form-control" placeholder="Mật khẩu mới (tối thiểu 6 ký tự)..." @bind="FirstLoginNewPassword" style="min-width:210px;" />
+                            <button class="btn btn-primary btn-sm" @onclick="() => HandleFirstLoginChange(myAcc.Id)">
+                                Lưu mật khẩu mới
+                            </button>
+                        </div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(FirstLoginFeedback))
+                    {
+                        <div style="margin-top:6px; font-size:12.5px; font-weight:600; color:var(--danger);">@FirstLoginFeedback</div>
+                    }
+                </div>
+            }
+        }
+
+        <div class="page-transition" @key="NavTick">
+            @if (!UserContext.IsAuthenticated && !IsPublicGuestRoute())
+            {
+                if (_authChecked)
+                {
+                    <RoleRedirect Target="login" />
+                }
+            }
+            else
+            {
+                @Body
+            }
+        </div>
+    </main>
+
+    <StudioFooter />
+
+    @if (!UserContext.IsAuthenticated)
+    {
+        <div class="mobile-sticky-cta" role="region" aria-label="Đặt lịch tập thử nhanh">
+            <a href="register" class="btn btn-primary" style="width:100%;">Đặt lịch tập thử</a>
+        </div>
+    }
+</div>
+
+@code {
+    private bool IsMobileMenuOpen { get; set; }
+    private bool IsNotifOpen { get; set; }
+    private string InboxTab { get; set; } = "all";
+    private bool _inboxShowAll { get; set; }
+    private readonly HashSet<string> _readNotifIds = new(StringComparer.OrdinalIgnoreCase);
+    private bool _authChecked { get; set; }
+    private int NavTick { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += HandleContextChanged;
+        Nav.LocationChanged += HandleLocationChanged;
+    }
+
+    private System.Threading.Timer? _refreshTimer;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (!UserContext.IsAuthenticated)
+            {
+                try
+                {
+                    var jwt = await JS.InvokeAsync<string?>("localStorage.getItem", "sora_jwt");
+                    var accountId = JwtService.ValidateTokenAndGetAccountId(jwt);
+                    if (!string.IsNullOrWhiteSpace(accountId))
+                    {
+                        var acc = StudioStore.UserAccounts.FirstOrDefault(a => a.Id == accountId && !a.IsLocked);
+                        if (acc is not null) UserContext.SetAuthenticatedUser(acc);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(jwt))
+                    {
+                        await JS.InvokeVoidAsync("localStorage.removeItem", "sora_jwt");
+                    }
+                }
+                catch { }
+            }
+
+            _authChecked = true;
+            StateHasChanged();
+
+            // Refresh JWT mỗi 1 phút khi người dùng đang hoạt động
+            _refreshTimer = new System.Threading.Timer(async _ =>
+            {
+                if (!UserContext.IsAuthenticated) return;
+                await InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        var currentAcc = StudioStore.UserAccounts.FirstOrDefault(a =>
+                            a.FullName == UserContext.CurrentActorName && a.Role == UserContext.CurrentRole && !a.IsLocked);
+                        if (currentAcc is not null)
+                        {
+                            var newJwt = JwtService.GenerateToken(currentAcc);
+                            await JS.InvokeVoidAsync("localStorage.setItem", "sora_jwt", newJwt);
+                        }
+                    }
+                    catch { }
+                });
+            }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        }
+    }
+
+    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        NavTick++;
+        IsMobileMenuOpen = false;
+        IsNotifOpen = false;
+        IsMoreMenuOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private bool IsMoreMenuOpen { get; set; }
+    private void ToggleMoreMenu() => IsMoreMenuOpen = !IsMoreMenuOpen;
+    private void CloseMoreMenu() => IsMoreMenuOpen = false;
+
+    private void CloseMobileMenu()
+    {
+        IsMobileMenuOpen = false;
+        IsMoreMenuOpen = false;
+    }
+    private void ToggleNotifInbox() => IsNotifOpen = !IsNotifOpen;
+    private void CloseNotifInbox() => IsNotifOpen = false;
+    private void MarkInboxItemRead(string id) => _readNotifIds.Add(id);
+
+    private void MarkAllInboxRead(IEnumerable<NotificationLog> logs)
+    {
+        foreach (var log in logs)
+        {
+            _readNotifIds.Add(log.Id);
+        }
+    }
+
+    private void HandleDeleteLogFromInbox(string id)
+    {
+        OpsService.DeleteNotificationLog(id);
+    }
+
+    private void HandleDeletePastFromInbox()
+    {
+        var nowUtc = UserContext.SimulatedNow.ToUniversalTime();
+        var myPastIds = OpsService.GetNotificationLogs(UserContext.CurrentBranchId)
+            .Where(l => l.RecipientName.Equals(UserContext.CurrentActorName, StringComparison.OrdinalIgnoreCase)
+                && (l.SentAtUtc <= nowUtc || string.Equals(l.DeliveryStatus, "Delivered", StringComparison.OrdinalIgnoreCase)))
+            .Select(l => l.Id)
+            .ToList();
+        foreach (var id in myPastIds)
+        {
+            OpsService.DeleteNotificationLog(id);
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        try { await JS.InvokeVoidAsync("localStorage.removeItem", "sora_jwt"); } catch { }
+        UserContext.Logout();
+        Nav.NavigateTo("");
+    }
+
+    private bool IsPublicGuestRoute()
+    {
+        var rel = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/').ToLowerInvariant();
+        return rel == "" || rel == "packages/catalog" || rel == "news" || rel.StartsWith("news/")
+            || rel == "login" || rel == "register" || rel == "forgot-password";
+    }
+
+    private void HandleContextChanged() => InvokeAsync(StateHasChanged);
+
+    private string FirstLoginNewPassword { get; set; } = "";
+    private string? FirstLoginFeedback { get; set; }
+
+    private void HandleFirstLoginChange(string accountId)
+    {
+        var res = AccountService.CompleteFirstLoginPasswordChange(accountId, FirstLoginNewPassword);
+        if (res.Success)
+        {
+            FirstLoginNewPassword = "";
+            FirstLoginFeedback = null;
+        }
+        else
+        {
+            FirstLoginFeedback = res.Message;
+        }
+    }
+
+    public void Dispose()
+    {
+        _refreshTimer?.Dispose();
+        UserContext.OnContextChanged -= HandleContextChanged;
+        Nav.LocationChanged -= HandleLocationChanged;
+    }
+}

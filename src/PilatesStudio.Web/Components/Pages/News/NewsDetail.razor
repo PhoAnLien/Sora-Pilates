@@ -1,0 +1,57 @@
+@page "/news/{NewsId}"
+@inject ICurrentUserContext UserContext
+@inject INewsService NewsService
+@implements IDisposable
+
+@{
+    var article = NewsService.GetArticleById(NewsId, incrementView: true);
+}
+
+<div class="page-header">
+    <div>
+        <a class="btn btn-outline btn-sm" href="news">← Quay lại Tin tức</a>
+    </div>
+</div>
+
+@if (article is null)
+{
+    <div class="alert alert-danger">Không tìm thấy bài viết hoặc bài viết chưa được xuất bản.</div>
+}
+else
+{
+    <article class="card" style="max-width:860px; margin:0 auto;">
+        <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
+            <span class="badge badge-open">@article.Category</span>
+            <span style="font-size:11px; letter-spacing:1.2px; color:var(--accent-hover); font-weight:700;">@article.CoverBadgeText</span>
+        </div>
+        <h1 style="margin:0 0 10px; font-size:28px; color:var(--primary); line-height:1.28;">@article.Title</h1>
+        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:18px;">
+            Tác giả: <strong>@article.AuthorName</strong> ·
+            Đăng ngày @article.PublishedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm") ·
+            @article.ViewCount lượt đọc
+        </div>
+        <p style="font-size:15px; font-weight:600; color:var(--primary); background:var(--surface-alt); padding:14px 16px; border-radius:10px; margin-bottom:18px;">
+            @article.Summary
+        </p>
+        <div style="font-size:14.5px; line-height:1.75; white-space:pre-line;">
+            @article.Content
+        </div>
+    </article>
+}
+
+@code {
+    [Parameter] public string NewsId { get; set; } = "";
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

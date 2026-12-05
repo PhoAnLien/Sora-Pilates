@@ -1,0 +1,261 @@
+@page "/packages/member-packages"
+@inject ICurrentUserContext UserContext
+@inject ICrmAndPackageService CrmService
+@inject IStudioScheduleService ScheduleService
+@implements IDisposable
+
+@if (UserContext.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Gói tập Học viên &amp; Bảo lưu</h1>
+            <p class="page-subtitle">
+                Theo dõi số buổi tập còn lại, hạn 1 tháng cho gói 1-2 / 1-4 và bảo lưu quyền lợi cho học viên
+            </p>
+        </div>
+        <div>
+            <a class="btn btn-outline" href="packages/catalog">Danh mục Gói tập →</a>
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    var allMemberPackages = CrmService.GetAllMemberPackages(UserContext.CurrentBranchId, FilterState);
+    var pagedPackages = allMemberPackages.ToPaged(CurrentPage, PageSize);
+    var members = ScheduleService.GetMembers(UserContext.CurrentBranchId);
+    var todayLocal = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+
+    <div class="@(UserContext.CurrentRole == UserRole.Manager ? "two-col" : "")">
+        @if (UserContext.CurrentRole == UserRole.Manager)
+        {
+            <div class="card">
+                <h3 style="margin-top:0;">Điều chỉnh Số buổi tập thủ công</h3>
+                <p style="font-size:12px; color:var(--text-muted);">
+                    Điều chỉnh cộng hoặc trừ số buổi tập kèm lý do và ghi nhận vào lịch sử.
+                </p>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Gói tập của Học viên</label>
+                        <select class="form-control" @bind="AdjustForm.MemberPackageId">
+                            @foreach (var item in allMemberPackages)
+                            {
+                                <option value="@item.Package.Id">
+                                    @item.Member.FullName – @item.Package.PackageName (Còn @item.Package.RemainingSessions buổi)
+                                </option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Số buổi cộng / trừ (VD: +2 hoặc -1)</label>
+                        <input type="number" class="form-control" @bind="AdjustForm.DeltaSessions" />
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top:8px;">
+                    <label>Lý do điều chỉnh bắt buộc *</label>
+                    <input class="form-control" @bind="AdjustForm.Reason" placeholder="VD: Cộng bù 1 buổi do lớp học đổi giờ đột xuất..." />
+                </div>
+                <div style="margin-top:10px;">
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="HandleManualAdjust">Lưu điều chỉnh số buổi</button>
+                </div>
+            </div>
+        }
+
+        <div class="card">
+            <h3 style="margin-top:0;">Chuyển nhượng Gói tập</h3>
+            <p style="font-size:12px; color:var(--text-muted);">
+                Chuyển toàn bộ số buổi còn lại sang học viên khác (chỉ áp dụng cho gói còn hạn và không bảo lưu).
+            </p>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Gói tập chuyển đi</label>
+                    <select class="form-control" @bind="TransferPackageId">
+                        @foreach (var item in allMemberPackages.Where(x => x.Package.RemainingSessions > 0 && !x.Package.IsFrozen))
+                        {
+                            <option value="@item.Package.Id">
+                                @item.Member.FullName – @item.Package.PackageName (@item.Package.RemainingSessions buổi)
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Học viên nhận chuyển nhượng</label>
+                    <select class="form-control" @bind="TransferTargetMemberId">
+                        @foreach (var m in members)
+                        {
+                            <option value="@m.Id">@m.FullName (@m.Phone)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="form-group" style="margin-top:8px;">
+                <label>Lý do chuyển nhượng *</label>
+                <input class="form-control" @bind="TransferReason" />
+            </div>
+            <div style="margin-top:10px;">
+                <button type="button" class="btn btn-accent btn-sm" @onclick="HandleTransfer">Xác nhận chuyển nhượng</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h3 style="margin:0;">Danh sách Gói tập đang quản lý (@allMemberPackages.Count)</h3>
+            <div class="chip-group">
+                <button type="button" class="btn @(FilterState == "" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = ""'>Tất cả</button>
+                <button type="button" class="btn @(FilterState == "Expiring7Days" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Expiring7Days"'>Sắp hết hạn (≤ 7 ngày)</button>
+                <button type="button" class="btn @(FilterState == "LowSessions" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "LowSessions"'>Sắp hết buổi (≤ 2 buổi)</button>
+                <button type="button" class="btn @(FilterState == "Frozen" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Frozen"'>Đang bảo lưu</button>
+                <button type="button" class="btn @(FilterState == "Expired" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Expired"'>Hết hạn / Hết buổi</button>
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Học viên</th>
+                        <th>Tên gói tập &amp; Hình thức</th>
+                        <th>Số buổi còn lại</th>
+                        <th>Ngày mua &amp; Hạn dùng</th>
+                        <th>Trạng thái &amp; Bảo lưu</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in pagedPackages.Items)
+                    {
+                        var p = item.Package;
+                        var m = item.Member;
+                        <tr>
+                            <td>
+                                <a href="members/@m.Id" style="font-weight:700; color:var(--primary); text-decoration:none;">@m.FullName</a>
+                                <div style="font-size:11.5px; color:var(--text-muted);">@m.Phone</div>
+                            </td>
+                            <td>
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <strong>@p.PackageName</strong>
+                                    <StatusBadge FormatOfClass="p.Format" />
+                                </div>
+                                <div style="font-size:11.5px; color:var(--text-muted);">Dùng để chọn lớp @ClassScheduleRules.FormatShort(p.Format)</div>
+                            </td>
+                            <td>
+                                <strong style="font-size:15px;">@p.RemainingSessions / @p.TotalSessions</strong> buổi
+                            </td>
+                            <td>
+                                <div>Hạn: <strong>@p.ExpiryDate.ToString("dd/MM/yyyy")</strong></div>
+                                <div style="font-size:11.5px; color:var(--text-muted);">Mua: @p.PurchasedDate.ToString("dd/MM/yyyy")</div>
+                            </td>
+                            <td>
+                                @if (p.IsFrozen)
+                                {
+                                    <span class="badge badge-warn">Bảo lưu đến @p.FrozenUntilDate?.ToString("dd/MM/yyyy")</span>
+                                    <div style="font-size:11px; color:var(--text-muted);">@p.FreezeReason</div>
+                                }
+                                else if (todayLocal > p.ExpiryDate)
+                                {
+                                    <span class="badge badge-full">Hết hạn (đã thu hồi buổi dư)</span>
+                                }
+                                else if (p.RemainingSessions == 0)
+                                {
+                                    <span class="badge badge-muted">Đã sử dụng hết</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-open">Hoạt động (Bảo lưu @p.FreezeUsedCount/@p.MaxFreezeCount)</span>
+                                }
+                            </td>
+                            <td>
+                                <div class="action-row">
+                                    <a class="btn btn-outline btn-sm" href="members/@m.Id">Hồ sơ &amp; Sổ buổi</a>
+                                    @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+                                    {
+                                        @if (!p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= todayLocal)
+                                        {
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => Freeze14Days(p.Id)">Bảo lưu 14 ngày</button>
+                                        }
+                                        else if (p.IsFrozen)
+                                        {
+                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => Unfreeze(p.Id)">Mở lại gói</button>
+                                        }
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedPackages.TotalCount"
+               PageChanged="p => CurrentPage = p"
+               PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+    </div>
+}
+
+@code {
+    private string FilterState { get; set; } = "";
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 8;
+    private ManualSessionAdjustRequest AdjustForm { get; set; } = new()
+    {
+        MemberPackageId = "mp-mem-01-a",
+        DeltaSessions = 1,
+        Reason = "Cộng bù 1 buổi tập theo chính sách chăm sóc học viên VIP"
+    };
+    private string TransferPackageId { get; set; } = "mp-mem-03-a";
+    private string TransferTargetMemberId { get; set; } = "mem-05";
+    private string TransferReason { get; set; } = "Học viên chuyển nhượng gói cho người thân (Quản lý đã duyệt)";
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void HandleManualAdjust()
+    {
+        var res = CrmService.AdjustSessionsManually(AdjustForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void HandleTransfer()
+    {
+        var res = CrmService.TransferPackage(TransferPackageId, TransferTargetMemberId, TransferReason);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void Freeze14Days(string pkgId)
+    {
+        var res = CrmService.FreezeMemberPackage(new FreezePackageRequest
+        {
+            MemberPackageId = pkgId,
+            FreezeDays = 14,
+            Reason = "Bảo lưu 14 ngày theo yêu cầu hội viên"
+        });
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    private void Unfreeze(string pkgId)
+    {
+        var res = CrmService.UnfreezeMemberPackage(pkgId, "Mở lại gói tập trước hạn bảo lưu");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

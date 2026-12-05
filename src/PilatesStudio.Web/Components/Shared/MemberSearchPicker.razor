@@ -1,0 +1,149 @@
+@inject IStudioScheduleService ScheduleService
+@inject ICurrentUserContext UserContext
+
+<div class="member-picker">
+    @if (!Disabled)
+    {
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+            <input type="search"
+                   class="form-control"
+                   placeholder="@Placeholder"
+                   @bind="SearchQuery"
+                   @bind:event="oninput" />
+            @if (!string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                <button type="button" class="btn btn-outline btn-sm" @onclick='() => SearchQuery = ""'>Xóa tìm</button>
+            }
+        </div>
+
+        @if (ShowOnlyEligibleToggle && TargetFormat.HasValue)
+        {
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); margin-bottom:6px; cursor:pointer;">
+                <input type="checkbox" @bind="OnlyEligible" />
+                Chỉ hiện học viên có gói @ClassScheduleRules.FormatShort(TargetFormat.Value) còn buổi &amp; còn hạn
+            </label>
+        }
+
+        var filtered = BuildFilteredItems();
+
+        <div class="member-picker-list" role="listbox" aria-label="Chọn học viên">
+            @if (AllowEmptySelection)
+            {
+                <button type="button"
+                        class="member-picker-item @(string.IsNullOrWhiteSpace(SelectedMemberId) ? "active" : "")"
+                        @onclick='() => SelectAsync("")'>
+                    <span>@EmptyOptionLabel</span>
+                </button>
+            }
+
+            @if (filtered.Count == 0)
+            {
+                <div style="padding:10px 12px; font-size:12.5px; color:var(--text-muted); text-align:center;">
+                    Không tìm thấy học viên phù hợp@(string.IsNullOrWhiteSpace(SearchQuery) ? "" : $" với \"{SearchQuery}\"").
+                </div>
+            }
+            else
+            {
+                @foreach (var item in filtered)
+                {
+                    var isSelected = item.Member.Id == SelectedMemberId;
+                    <button type="button"
+                            class="member-picker-item @(isSelected ? "active" : "")"
+                            @onclick="() => SelectAsync(item.Member.Id)">
+                        <div style="text-align:left;">
+                            <strong>@item.Member.FullName</strong>
+                            <div style="font-size:11.5px; color:var(--text-muted);">
+                                @item.Member.Phone@(string.IsNullOrWhiteSpace(item.Member.Email) ? "" : $" · {item.Member.Email}")
+                            </div>
+                        </div>
+                        @if (TargetFormat.HasValue)
+                        {
+                            var fmtCode = ClassScheduleRules.FormatShort(TargetFormat.Value);
+                            if (item.MatchingRemaining > 0)
+                            {
+                                <span class="badge badge-open">Gói @fmtCode: @item.MatchingRemaining buổi</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-muted">Chưa có gói @fmtCode</span>
+                            }
+                        }
+                    </button>
+                }
+            }
+        </div>
+    }
+    else
+    {
+        var current = Members.FirstOrDefault(m => m.Id == SelectedMemberId);
+        <input class="form-control" value="@(current is not null ? $"{current.FullName} ({current.Phone})" : "-")" disabled />
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<Member> Members { get; set; } = Array.Empty<Member>();
+    [Parameter] public string SelectedMemberId { get; set; } = "";
+    [Parameter] public EventCallback<string> SelectedMemberIdChanged { get; set; }
+    [Parameter] public ClassFormat? TargetFormat { get; set; }
+    [Parameter] public DateOnly? SessionDate { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Tìm học viên theo tên, SĐT hoặc Email...";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool AllowEmptySelection { get; set; }
+    [Parameter] public bool ShowOnlyEligibleToggle { get; set; } = true;
+    [Parameter] public string EmptyOptionLabel { get; set; } = "-- Tạo buổi trước, xếp học viên sau --";
+
+    private string SearchQuery { get; set; } = "";
+    private bool OnlyEligible { get; set; }
+
+    private sealed record MemberPickerEntry(Member Member, int MatchingRemaining);
+
+    private List<MemberPickerEntry> BuildFilteredItems()
+    {
+        var today = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+        var checkDate = SessionDate ?? today;
+        var kw = SearchQuery.Trim();
+
+        var list = new List<MemberPickerEntry>();
+        foreach (var m in Members)
+        {
+            if (m.IsDeleted) continue;
+
+            if (!string.IsNullOrWhiteSpace(kw))
+            {
+                var matched = m.FullName.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || m.Phone.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrWhiteSpace(m.Email) && m.Email.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                    || m.Id.Contains(kw, StringComparison.OrdinalIgnoreCase);
+                if (!matched) continue;
+            }
+
+            var matchingRemaining = 0;
+            if (TargetFormat.HasValue)
+            {
+                matchingRemaining = ScheduleService.GetMemberPackages(m.Id)
+                    .Where(p => !p.IsFrozen
+                             && p.ExpiryDate >= today
+                             && p.ExpiryDate >= checkDate
+                             && p.RemainingSessions >= 1
+                             && p.Format == TargetFormat.Value)
+                    .Sum(p => p.RemainingSessions);
+
+                if (OnlyEligible && matchingRemaining <= 0) continue;
+            }
+
+            list.Add(new MemberPickerEntry(m, matchingRemaining));
+        }
+
+        return list
+            .OrderByDescending(x => x.Member.Id == SelectedMemberId)
+            .ThenByDescending(x => x.MatchingRemaining > 0)
+            .ThenBy(x => x.Member.FullName)
+            .ToList();
+    }
+
+    private Task SelectAsync(string memberId)
+    {
+        SelectedMemberId = memberId;
+        return SelectedMemberIdChanged.InvokeAsync(memberId);
+    }
+}

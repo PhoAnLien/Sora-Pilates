@@ -1,0 +1,366 @@
+@page "/profile"
+@inject ICurrentUserContext UserContext
+@inject IStudioScheduleService ScheduleService
+@inject ICrmAndPackageService CrmService
+@inject IRatingService RatingService
+@inject IAccountService AccountService
+
+<div class="page-header">
+    <div>
+        <h1>Trang Cá Nhân</h1>
+        <p class="page-subtitle">
+            @UserContext.CurrentActorName · @PermissionMatrix.GetRoleNameVi(UserContext.CurrentRole)
+        </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a class="btn btn-outline btn-sm" href="login">Đổi tài khoản / Đăng nhập</a>
+        @if (UserContext.CurrentRole == UserRole.Member)
+        {
+            <a class="btn btn-primary btn-sm" href="booking/schedule">Đặt lớp mới</a>
+        }
+    </div>
+</div>
+
+@if (UserContext.CurrentRole == UserRole.Member)
+{
+    var myPackages = ScheduleService.GetMemberPackages(UserContext.CurrentMemberId);
+    var history = ScheduleService.GetTrainingHistoryPaged(UserContext.CurrentMemberId, CurrentPage, PageSize);
+    var myRatings = RatingService.GetMemberRatingItems(UserContext.CurrentMemberId);
+    var myAccount = AccountService.GetAccountForMember(UserContext.CurrentMemberId);
+    var myMember = ScheduleService.GetMembers(UserContext.CurrentBranchId).FirstOrDefault(m => m.Id == UserContext.CurrentMemberId);
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h3 style="margin:0;">Thông tin cá nhân</h3>
+            @if (myMember is not null && !IsEditingInfo)
+            {
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => StartEditInfo(myMember)">Chỉnh sửa thông tin</button>
+            }
+        </div>
+        @if (!string.IsNullOrWhiteSpace(InfoMessage))
+        {
+            <div class="alert @(InfoSuccess ? "alert-success" : "alert-danger")">@InfoMessage</div>
+        }
+        @if (myMember is not null && IsEditingInfo)
+        {
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Họ và tên *</label>
+                    <input class="form-control" @bind="EditFullName" />
+                </div>
+                <div class="form-group">
+                    <label>Giới tính</label>
+                    <select class="form-control" @bind="EditGender">
+                        <option value="Nữ">Nữ</option>
+                        <option value="Nam">Nam</option>
+                        <option value="Khác">Khác</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Ngày sinh *</label>
+                    <input type="date" class="form-control" @bind="EditBirthDate" />
+                </div>
+                <div class="form-group">
+                    <label>Email</label>
+                    <input type="email" class="form-control" @bind="EditEmail" />
+                </div>
+                <div class="form-group">
+                    <label>Liên hệ khẩn cấp</label>
+                    <input class="form-control" @bind="EditEmergency" />
+                </div>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:12px;">
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => SaveInfo(myMember)">Lưu thông tin</button>
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => IsEditingInfo = false">Hủy</button>
+            </div>
+        }
+        else if (myMember is not null)
+        {
+            <div class="form-grid" style="font-size:13.5px;">
+                <div><strong>Họ và tên:</strong> @myMember.FullName</div>
+                <div><strong>Số điện thoại:</strong> @myMember.Phone</div>
+                <div><strong>Email:</strong> @(string.IsNullOrWhiteSpace(myMember.Email) ? "Chưa cập nhật" : myMember.Email)</div>
+                <div><strong>Giới tính:</strong> @(string.IsNullOrWhiteSpace(myMember.Gender) ? "Chưa cập nhật" : myMember.Gender)</div>
+                <div><strong>Ngày sinh:</strong> @(myMember.BirthDate?.ToString("dd/MM/yyyy") ?? "Chưa cập nhật")</div>
+                <div><strong>Liên hệ khẩn cấp:</strong> @(string.IsNullOrWhiteSpace(myMember.EmergencyContact) ? "Chưa cập nhật" : myMember.EmergencyContact)</div>
+            </div>
+        }
+    </div>
+
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Tổng buổi còn lại</div>
+            <div class="stat-value">@myPackages.Where(p => !p.IsFrozen).Sum(p => p.RemainingSessions) buổi</div>
+            <div class="stat-note">@myPackages.Count gói đang quản lý</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Lịch sử đã tập</div>
+            <div class="stat-value">@history.TotalCount buổi</div>
+            <div class="stat-note">Tính từ khi tham gia studio</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Đánh giá đã gửi</div>
+            <div class="stat-value">@myRatings.Count(r => r.ExistingRating is not null) lượt</div>
+            <div class="stat-note">Chờ đánh giá: @myRatings.Count(r => r.EligibilityState == "PendingRating") buổi</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Tài khoản đăng nhập</div>
+            <div class="stat-value" style="font-size:18px;">@(myAccount?.LoginPhone ?? "Đang kích hoạt")</div>
+            <div class="stat-note">@(myAccount?.Email ?? "Chưa cập nhật email")</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Gói tập của tôi</h3>
+        @if (myPackages.Count == 0)
+        {
+            <p class="text-muted">Bạn chưa có gói tập nào. <a href="payments/register" class="inline-link">Đăng ký gói tập →</a></p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Tên gói</th>
+                            <th>Hình thức</th>
+                            <th>Còn lại</th>
+                            <th>Hạn sử dụng</th>
+                            <th>Trạng thái</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var pkg in myPackages)
+                        {
+                            <tr>
+                                <td><strong>@pkg.PackageName</strong></td>
+                                <td><StatusBadge FormatOfClass="pkg.Format" /></td>
+                                <td><strong>@pkg.RemainingSessions / @pkg.TotalSessions buổi</strong></td>
+                                <td>@pkg.ExpiryDate.ToString("dd/MM/yyyy")</td>
+                                <td>
+                                    @if (pkg.IsFrozen)
+                                    {
+                                        <span class="badge badge-warn">Đang bảo lưu</span>
+                                    }
+                                    else if (pkg.RemainingSessions <= 0)
+                                    {
+                                        <span class="badge badge-muted">Đã hết buổi</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-open">Đang hoạt động</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <div class="two-col">
+        <div class="card">
+            <h3>Lịch sử tập gần đây</h3>
+            @if (history.Items.Count == 0)
+            {
+                <p class="text-muted">Chưa có lịch sử buổi tập.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Thời gian</th>
+                                <th>Lớp &amp; Phòng</th>
+                                <th>HLV</th>
+                                <th>Trạng thái</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in history.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@item.Session.Session.StartTime.ToString("dd/MM/yyyy")</strong>
+                                        <div style="font-size:12px; color:var(--text-muted);">@item.Session.Session.StartTime.ToString("HH:mm")–@item.Session.Session.EndTime.ToString("HH:mm")</div>
+                                    </td>
+                                    <td>
+                                        <strong>@item.Session.Session.TitleVi</strong>
+                                        <div style="font-size:12px; color:var(--text-muted);">@item.Session.Room.Name</div>
+                                    </td>
+                                    <td><a href="instructors/@item.Session.Instructor.Id" class="inline-link">@item.Session.Instructor.FullName</a></td>
+                                    <td><span class="badge badge-open">@item.Booking.Status</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <Pager TotalCount="history.TotalCount"
+                       Page="CurrentPage"
+                       PageSize="PageSize"
+                       PageChanged="p => CurrentPage = p"
+                       PageSizeChanged="ps => { PageSize = ps; CurrentPage = 1; }" />
+            }
+        </div>
+
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h3 style="margin:0;">Nhận xét của tôi</h3>
+                <a class="btn btn-outline btn-sm" href="ratings">Gửi / Sửa đánh giá</a>
+            </div>
+            @{
+                var rated = myRatings.Where(r => r.ExistingRating is not null).ToList();
+            }
+            @if (rated.Count == 0)
+            {
+                <p class="text-muted">Bạn chưa gửi đánh giá lớp học nào.</p>
+            }
+            else
+            {
+                <div class="task-list">
+                    @foreach (var r in rated)
+                    {
+                        <div class="task-item">
+                            <div>
+                                <strong>@r.Session.TitleVi · @r.ExistingRating!.ClassStars★</strong>
+                                <div style="font-size:12px; color:var(--text-muted);">
+                                    @(string.IsNullOrWhiteSpace(r.ExistingRating.Comment) ? "Không có nhận xét chữ" : r.ExistingRating.Comment)
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <div class="card">
+        <h3>Thông tin tài khoản nội bộ</h3>
+        <p>Bạn đang đăng nhập với vai trò <strong>@PermissionMatrix.GetRoleNameVi(UserContext.CurrentRole)</strong> (<strong>@UserContext.CurrentActorName</strong>).</p>
+        @if (!string.IsNullOrWhiteSpace(InfoMessage))
+        {
+            <div class="alert @(InfoSuccess ? "alert-success" : "alert-danger")">@InfoMessage</div>
+        }
+        <div class="action-row" style="margin-top:10px; align-items:flex-end;">
+            <div class="form-group" style="margin-bottom:0; min-width:240px;">
+                <label>Tên hiển thị</label>
+                <input class="form-control" @bind="StaffDisplayName" placeholder="Nhập tên hiển thị mới..." />
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="HandleUpdateStaffDisplayName">Lưu tên hiển thị</button>
+        </div>
+        <div class="action-row" style="margin-top:14px;">
+            <a class="btn btn-outline btn-sm" href="booking/schedule">Xem lịch lớp</a>
+            @if (UserContext.CurrentRole == UserRole.Instructor)
+            {
+                <a class="btn btn-outline btn-sm" href="instructors/@UserContext.CurrentInstructorId">Hồ sơ &amp; Lịch sử dạy của tôi</a>
+            }
+        </div>
+    </div>
+}
+
+<div class="card" style="max-width:520px;">
+    <h3>Đổi mật khẩu tài khoản</h3>
+    @if (!string.IsNullOrWhiteSpace(PwdMessage))
+    {
+        <div class="alert @(PwdSuccess ? "alert-success" : "alert-danger")">@PwdMessage</div>
+    }
+    <div class="form-group" style="margin-bottom:10px;">
+        <label>Mật khẩu hiện tại</label>
+        <input type="password" class="form-control" @bind="CurrentPwd" />
+    </div>
+    <div class="form-group" style="margin-bottom:12px;">
+        <label>Mật khẩu mới (≥ 8 ký tự, gồm chữ hoa, chữ thường, số &amp; ký tự đặc biệt)</label>
+        <input type="password" class="form-control" @bind="NewPwd" />
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" @onclick="HandleChangePassword">Cập nhật mật khẩu</button>
+</div>
+
+@code {
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 5;
+    private string CurrentPwd { get; set; } = "";
+    private string NewPwd { get; set; } = "";
+    private string? PwdMessage { get; set; }
+    private bool PwdSuccess { get; set; }
+
+    private bool IsEditingInfo { get; set; }
+    private string EditFullName { get; set; } = "";
+    private string EditGender { get; set; } = "Nữ";
+    private DateOnly? EditBirthDate { get; set; }
+    private string EditEmail { get; set; } = "";
+    private string EditEmergency { get; set; } = "";
+    private string? InfoMessage { get; set; }
+    private bool InfoSuccess { get; set; }
+    private string StaffDisplayName { get; set; } = "";
+
+    protected override void OnInitialized()
+    {
+        StaffDisplayName = UserContext.CurrentActorName;
+    }
+
+    private void HandleUpdateStaffDisplayName()
+    {
+        var res = AccountService.UpdateMyDisplayName(StaffDisplayName);
+        InfoSuccess = res.Success;
+        InfoMessage = res.Message;
+    }
+
+    private void StartEditInfo(Member m)
+    {
+        EditFullName = m.FullName;
+        EditGender = string.IsNullOrWhiteSpace(m.Gender) ? "Nữ" : m.Gender;
+        EditBirthDate = m.BirthDate;
+        EditEmail = m.Email;
+        EditEmergency = m.EmergencyContact;
+        IsEditingInfo = true;
+        InfoMessage = null;
+    }
+
+    private void SaveInfo(Member m)
+    {
+        if (!EditBirthDate.HasValue)
+        {
+            InfoSuccess = false;
+            InfoMessage = "Vui lòng chọn Ngày sinh.";
+            return;
+        }
+        var res = CrmService.CreateOrUpdateMember(new CreateOrUpdateMemberRequest
+        {
+            ExistingMemberId = m.Id,
+            BranchId = m.BranchId,
+            FullName = EditFullName,
+            Phone = m.Phone,
+            Email = EditEmail,
+            BirthDate = EditBirthDate,
+            Gender = EditGender,
+            EmergencyContact = EditEmergency,
+            Status = m.Status,
+            Source = m.Source,
+            TagsCsv = string.Join(", ", m.Tags),
+            MarketingConsent = m.MarketingConsent
+        });
+        InfoSuccess = res.Success;
+        InfoMessage = res.Message;
+        if (res.Success)
+        {
+            AccountService.UpdateMyDisplayName(EditFullName);
+            IsEditingInfo = false;
+        }
+    }
+
+    private void HandleChangePassword()
+    {
+        var res = AccountService.ChangePassword(CurrentPwd, NewPwd);
+        PwdSuccess = res.Success;
+        PwdMessage = res.Message;
+        if (res.Success)
+        {
+            CurrentPwd = "";
+            NewPwd = "";
+        }
+    }
+}

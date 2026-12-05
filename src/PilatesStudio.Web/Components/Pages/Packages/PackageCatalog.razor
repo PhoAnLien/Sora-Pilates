@@ -1,0 +1,324 @@
+@page "/packages/catalog"
+@inject ICurrentUserContext UserContext
+@inject ICrmAndPackageService CrmService
+@implements IDisposable
+
+@if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.PackageConfiguration))
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <span class="sora-script-kicker" style="font-size:1.7rem; display:block; margin-bottom:2px;">Lựa chọn hành trình</span>
+            <h1>Danh mục Gói tập</h1>
+            <p class="page-subtitle">
+                Các gói tập theo hình thức lớp 1-1, 1-2 và 1-4 · Gói 1-2 và 1-4 có thời hạn 1 tháng (30 ngày)
+            </p>
+        </div>
+        <div class="action-row">
+            @if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Manager)
+            {
+                <button type="button" class="btn btn-primary" @onclick="StartCreatePackage">+ Tạo gói tập mới</button>
+                <a class="btn btn-outline" href="packages/member-packages">Gói của học viên</a>
+            }
+            else if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Staff)
+            {
+                <a class="btn btn-outline" href="packages/member-packages">Gói của học viên</a>
+            }
+            else if (!UserContext.IsAuthenticated)
+            {
+                <a class="btn btn-outline" href="login">Đăng nhập tài khoản</a>
+            }
+        </div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    var catalog = CrmService.GetPackageCatalog();
+    var canEdit = UserContext.IsAuthenticated && PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.PackageConfiguration);
+
+    @if (canEdit && UserContext.CurrentRole == UserRole.Manager && ShowPackageForm)
+    {
+        <div class="card" style="margin-bottom:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                <h3 style="margin:0;">@(IsEditingExisting ? $"Cập nhật Gói tập ({EditModel.Id})" : "Tạo Gói tập mới")</h3>
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowPackageForm = false">Đóng</button>
+            </div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Tên gói tập *</label>
+                    <input class="form-control" @bind="EditModel.Name" placeholder="VD: Gói 1-2 Duo (12 buổi / 1 tháng)" />
+                </div>
+                <div class="form-group">
+                    <label>Hình thức gói *</label>
+                    <select class="form-control" value="@EditModel.Format" @onchange="OnPackageFormatChanged">
+                        @foreach (var fmt in Enum.GetValues<ClassFormat>())
+                        {
+                            <option value="@fmt">@ClassScheduleRules.FormatLabel(fmt)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Phân loại gói</label>
+                    <select class="form-control" @bind="EditModel.Type">
+                        @foreach (var pt in Enum.GetValues<PackageType>())
+                        {
+                            <option value="@pt">@pt</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Số buổi tập *</label>
+                    <input type="number" class="form-control" min="1" max="999" @bind="EditModel.TotalSessions" />
+                </div>
+                <div class="form-group">
+                    <label>@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? "Thời hạn cố định (1 tháng)" : "Thời hạn (Ngày) *")</label>
+                    <input type="number" class="form-control" min="1" max="365" @bind="EditModel.ValidityDays" disabled="@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour)" />
+                </div>
+                <div class="form-group">
+                    <label>Học phí niêm yết (VNĐ) *</label>
+                    <input type="number" class="form-control" step="50000" @bind="EditModel.PriceVnd" />
+                </div>
+                <div class="form-group">
+                    <label>Giới hạn lớp / ngày</label>
+                    <input type="number" class="form-control" min="1" max="5" @bind="EditModel.MaxBookingsPerDay" />
+                </div>
+                <div class="form-group">
+                    <label>Số lần bảo lưu tối đa</label>
+                    <input type="number" class="form-control" min="0" max="5" @bind="EditModel.MaxFreezeCount" />
+                </div>
+                <div class="form-group">
+                    <label>Lý do tạo / đổi giá gói *</label>
+                    <input class="form-control" @bind="ChangeReason" placeholder="VD: Cập nhật bảng giá tháng mới..." />
+                </div>
+            </div>
+            <div class="action-row" style="margin-top:12px;">
+                <button type="button" class="btn btn-primary" @onclick="HandleSavePackageDef">@(IsEditingExisting ? "Lưu cập nhật" : "Tạo gói tập")</button>
+                <button type="button" class="btn btn-outline" @onclick="ResetEdit">Làm mới</button>
+            </div>
+        </div>
+    }
+
+    <div class="week-swipe-hint">← Lướt ngang để xem các gói tập →</div>
+    <div class="package-grid">
+        @{
+            var pkgIdx = 0;
+        }
+        @foreach (var pkg in catalog)
+        {
+            pkgIdx++;
+            var revealDelay = ((pkgIdx - 1) % 6) + 1;
+            var toneClass = pkg.Type == PackageType.Trial
+                ? "pkg-tone-trial"
+                : pkg.Format switch
+                {
+                    ClassFormat.OneToOne => "pkg-tone-11",
+                    ClassFormat.OneToTwo => "pkg-tone-12",
+                    _ => "pkg-tone-14"
+                };
+            <div class="package-showcase-card @toneClass" data-reveal data-delay="@revealDelay">
+                <div>
+                    <div class="badge-group" style="justify-content:space-between;">
+                        <StatusBadge FormatOfClass="pkg.Format" />
+                        <span class="badge @(pkg.SellOnline ? "badge-open" : "badge-muted")">
+                            @(pkg.SellOnline ? "Online & Quầy" : "Tại quầy")
+                        </span>
+                    </div>
+                    <h3 style="margin:12px 0 6px; font-size:1.15rem;">@pkg.Name</h3>
+                    <div style="font-size:1.55rem; font-weight:700; font-variant-numeric:tabular-nums; color:var(--primary); margin-bottom:12px; letter-spacing:-0.015em; line-height:1.15;">
+                        @pkg.PriceVnd.ToString("N0") <span style="font-size:0.82rem; font-weight:600; color:var(--text-muted);">VNĐ</span>
+                    </div>
+                    <div style="font-size:13px; color:var(--text-muted); line-height:1.7; border-top:1px dashed rgba(188, 146, 80, 0.38); padding-top:12px;">
+                        <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Hình thức chọn lớp: <strong>Lớp @ClassScheduleRules.FormatLabel(pkg.Format)</strong></div>
+                        <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Số buổi tập: <strong>@pkg.TotalSessions buổi</strong> · Thời hạn: <strong>@(pkg.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? "1 tháng (30 ngày)" : $"{pkg.ValidityDays} ngày")</strong></div>
+                        <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Bảo lưu tối đa <strong>@pkg.MaxFreezeCount lần</strong> (≤ @pkg.MaxFreezeDays ngày)</div>
+                        @if (pkg.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour)
+                        {
+                            <div style="color:var(--accent-hover);"><span aria-hidden="true">✦</span> Hết tháng nếu không bảo lưu sẽ mất buổi còn dư</div>
+                        }
+                    </div>
+                </div>
+                <div class="action-row" style="margin-top:18px;">
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenConsultModal(pkg.Name)">Tư vấn gói này</button>
+                    @if (canEdit && UserContext.CurrentRole == UserRole.Manager)
+                    {
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => LoadForEdit(pkg)">Chỉnh sửa</button>
+                        @if (ConfirmDeleteId == pkg.Id)
+                        {
+                            <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleDeletePackageDef(pkg.Id)">Xác nhận xóa</button>
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => ConfirmDeleteId = null">Hủy</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-danger btn-sm" @onclick="() => ConfirmDeleteId = pkg.Id">Xóa gói</button>
+                        }
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@if (ConsultPackageName is not null)
+{
+    <div class="sora-modal-backdrop" @onclick="() => ConsultPackageName = null">
+        <div class="sora-modal" @onclick:stopPropagation="true">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h3 style="margin:0; color:var(--primary);">Yêu cầu tư vấn: @ConsultPackageName</h3>
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ConsultPackageName = null">✕</button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(ConsultFeedback))
+            {
+                <div class="alert @(ConsultSuccess ? "alert-success" : "alert-danger")">@ConsultFeedback</div>
+            }
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Họ và tên của bạn *</label>
+                <input class="form-control" @bind="ConsultName" placeholder="VD: Nguyễn Minh Anh" />
+            </div>
+            <div class="form-group" style="margin-bottom:14px;">
+                <label>Số điện thoại (10 số) hoặc Email *</label>
+                <input class="form-control" @bind="ConsultContact" placeholder="VD: 0912345678 hoặc email@gmail.com" />
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ConsultPackageName = null">Đóng</button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="HandleSubmitConsult">Gửi yêu cầu tư vấn</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string? ConsultPackageName { get; set; }
+    private string ConsultName { get; set; } = "";
+    private string ConsultContact { get; set; } = "";
+    private string? ConsultFeedback { get; set; }
+    private bool ConsultSuccess { get; set; }
+
+    private void OpenConsultModal(string pkgName)
+    {
+        ConsultPackageName = pkgName;
+        ConsultName = UserContext.IsAuthenticated ? UserContext.CurrentActorName : "";
+        ConsultContact = "";
+        ConsultFeedback = null;
+    }
+
+    private void HandleSubmitConsult()
+    {
+        var res = CrmService.SubmitConsultationRequest(UserContext.CurrentBranchId, ConsultPackageName ?? "", ConsultName, ConsultContact);
+        ConsultSuccess = res.Success;
+        ConsultFeedback = res.Message;
+        if (res.Success)
+        {
+            ConsultName = "";
+            ConsultContact = "";
+        }
+    }
+    private PackageDefinition EditModel { get; set; } = new()
+    {
+        Name = "Gói 1-4 Nhóm nhỏ (10 buổi / 1 tháng)",
+        Type = PackageType.SessionPack,
+        Format = ClassFormat.OneToFour,
+        TotalSessions = 10,
+        ValidityDays = 30,
+        PriceVnd = 4_200_000
+    };
+    private string ChangeReason { get; set; } = "Cập nhật danh mục gói tập";
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+    private bool ShowPackageForm { get; set; }
+    private bool IsEditingExisting { get; set; }
+    private string? ConfirmDeleteId { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void OnPackageFormatChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ClassFormat>(e.Value?.ToString(), out var fmt))
+        {
+            EditModel.Format = fmt;
+            if (fmt is ClassFormat.OneToTwo or ClassFormat.OneToFour)
+            {
+                EditModel.ValidityDays = 30;
+            }
+        }
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void StartCreatePackage()
+    {
+        ResetEdit();
+        ShowPackageForm = true;
+    }
+
+    private void LoadForEdit(PackageDefinition pkg)
+    {
+        IsEditingExisting = true;
+        ShowPackageForm = true;
+        ConfirmDeleteId = null;
+        EditModel = new PackageDefinition
+        {
+            Id = pkg.Id,
+            Name = pkg.Name,
+            Type = pkg.Type,
+            Format = pkg.Format,
+            TotalSessions = pkg.TotalSessions,
+            ValidityDays = pkg.ValidityDays,
+            PriceVnd = pkg.PriceVnd,
+            AllowedClassTypes = new List<ClassType>(pkg.AllowedClassTypes),
+            MaxBookingsPerDay = pkg.MaxBookingsPerDay,
+            MaxFreezeCount = pkg.MaxFreezeCount,
+            MaxFreezeDays = pkg.MaxFreezeDays,
+            SellOnline = pkg.SellOnline
+        };
+    }
+
+    private void ResetEdit()
+    {
+        IsEditingExisting = false;
+        EditModel = new PackageDefinition
+        {
+            Id = $"pkg-new-{Guid.NewGuid().ToString("N")[..4]}",
+            Name = "",
+            Type = PackageType.SessionPack,
+            Format = ClassFormat.OneToFour,
+            TotalSessions = 10,
+            ValidityDays = 30,
+            PriceVnd = 4_200_000
+        };
+        ChangeReason = "Tạo gói tập mới";
+    }
+
+    private void HandleSavePackageDef()
+    {
+        var res = CrmService.SavePackageDefinition(EditModel, ChangeReason);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+        {
+            ShowPackageForm = false;
+            ResetEdit();
+        }
+    }
+
+    private void HandleDeletePackageDef(string packageId)
+    {
+        var res = CrmService.DeletePackageDefinition(packageId, "Xóa gói khỏi danh mục");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        ConfirmDeleteId = null;
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

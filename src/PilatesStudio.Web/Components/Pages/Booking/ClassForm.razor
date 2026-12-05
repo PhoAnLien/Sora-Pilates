@@ -1,0 +1,530 @@
+@page "/booking/create"
+@page "/booking/edit/{SessionId}"
+@inject ICurrentUserContext UserContext
+@inject IStudioScheduleService ScheduleService
+@inject NavigationManager Nav
+@implements IDisposable
+
+@if (!UserContext.IsAuthenticated || !PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.ClassAndInstructorSchedule) || IsSessionLocked)
+{
+    <RoleRedirect Target="booking/schedule" />
+}
+else
+{
+    var isPersonalOnly = Form.Format == ClassFormat.OneToOne;
+    if (isPersonalOnly && !IsEditMode)
+    {
+        Form.Recurrence = RecurrencePattern.Once;
+    }
+
+    <div class="page-header">
+        <div>
+            <h1>@(IsEditMode ? $"Điều chỉnh buổi học ({SessionId})" : "Tạo & Xếp lịch lớp học")</h1>
+            <p class="page-subtitle">
+                Tự do chọn ngày, giờ bắt đầu và thời lượng tập cho tất cả các hình thức lớp 1-1, 1-2 và 1-4
+            </p>
+        </div>
+        <div>
+            <a class="btn btn-outline" href="booking/schedule">← Quay lại lịch lớp</a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">
+            <div><strong>@StatusMessage</strong></div>
+            @if (ValidationErrors.Count > 0)
+            {
+                <ul style="margin:6px 0 0; padding-left:20px;">
+                    @foreach (var err in ValidationErrors)
+                    {
+                        <li>@err</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    var preview = ScheduleService.PreviewClassCreation(Form);
+    var selectedRoom = ScheduleService.GetRooms(UserContext.CurrentBranchId).FirstOrDefault(r => r.Id == Form.RoomId);
+    var selectedIns = ScheduleService.GetInstructors(UserContext.CurrentBranchId).FirstOrDefault(i => i.Id == Form.InstructorId);
+
+    @if (IsAdminEditingPastSession)
+    {
+        <div class="alert alert-info">
+            Buổi học này đã bắt đầu hoặc đã diễn ra. Cập nhật thông tin lớp học bên dưới kèm lý do điều chỉnh.
+        </div>
+    }
+
+    <div class="two-col">
+        <div class="card">
+            <h3 style="margin-top:0;">A. Thông tin cấu hình lớp học</h3>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Tên lớp *</label>
+                    <input class="form-control" maxlength="100" @bind="Form.TitleVi" />
+                </div>
+                <div class="form-group">
+                    <label>Hình thức lớp (1-1, 1-2, 1-4) *</label>
+                    <select class="form-control" value="@Form.Format" @onchange="OnClassFormatChanged" disabled="@IsEditMode">
+                        @foreach (var fmt in Enum.GetValues<ClassFormat>())
+                        {
+                            <option value="@fmt">@ClassScheduleRules.FormatLabel(fmt)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Phòng tập *</label>
+                    <select class="form-control" @bind="Form.RoomId">
+                        @foreach (var rm in ScheduleService.GetRooms(UserContext.CurrentBranchId))
+                        {
+                            <option value="@rm.Id">@rm.Name (Tối đa @rm.ReformerCapacity Reformer)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Giảng viên chính *</label>
+                    <select class="form-control" @bind="Form.InstructorId">
+                        @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+                        {
+                            <option value="@ins.Id">@ins.FullName (@ins.Certifications)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Trợ giảng (Tùy chọn)</label>
+                    <select class="form-control" @bind="Form.AssistantInstructorId">
+                        <option value="">-- Không có --</option>
+                        @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId).Where(i => i.Id != Form.InstructorId))
+                        {
+                            <option value="@ins.Id">@ins.FullName</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
+            <h4>Thời gian học &amp; Xếp lịch linh hoạt</h4>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Ngày học / Bắt đầu *</label>
+                    <input type="date" class="form-control" @bind="Form.StartDate" />
+                </div>
+                <div class="form-group">
+                    <label>Giờ bắt đầu *</label>
+                    <input type="time" class="form-control" @bind="Form.StartTimeOfDay" />
+                </div>
+                <div class="form-group">
+                    <label>Thời lượng tập (phút) *</label>
+                    <input type="number" class="form-control" min="15" max="180" step="5" @bind="Form.DurationMinutes" />
+                </div>
+                @if (!IsEditMode)
+                {
+                    @if (isPersonalOnly)
+                    {
+                        <div class="form-group">
+                            <label>Kiểu lặp lịch *</label>
+                            <select class="form-control" @bind="Form.Recurrence">
+                                <option value="@RecurrencePattern.Once">Một buổi lẻ</option>
+                                <option value="@RecurrencePattern.Weekly">Lặp theo tuần</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label>Xếp học viên vào buổi 1-1 (Tìm nhanh học viên · Tùy chọn)</label>
+                            <MemberSearchPicker Members="@ScheduleService.GetMembers(UserContext.CurrentBranchId)"
+                                                SelectedMemberId="@(Form.InitialAssignMemberId ?? "")"
+                                                SelectedMemberIdChanged="@(v => Form.InitialAssignMemberId = string.IsNullOrWhiteSpace(v) ? null : v)"
+                                                TargetFormat="ClassFormat.OneToOne"
+                                                SessionDate="Form.StartDate"
+                                                AllowEmptySelection="true"
+                                                EmptyOptionLabel="-- Tạo buổi trước, xếp học viên sau --" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="form-group">
+                            <label>Kiểu lặp lịch *</label>
+                            <select class="form-control" @bind="Form.Recurrence">
+                                <option value="@RecurrencePattern.Weekly">Lặp theo tuần</option>
+                                <option value="@RecurrencePattern.Once">Một buổi lẻ</option>
+                            </select>
+                        </div>
+                    }
+                }
+            </div>
+
+            @if (!IsEditMode && Form.Recurrence == RecurrencePattern.Weekly)
+            {
+                <div style="margin-top:12px; padding:12px; background:var(--surface-alt); border-radius:8px;">
+                    <div style="font-weight:600; margin-bottom:8px;">Chọn các thứ trong tuần & Số tuần lặp:</div>
+                    <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+                        @foreach (var day in new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday })
+                        {
+                            var isChecked = Form.RepeatDays.Contains(day);
+                            <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
+                                <input type="checkbox" checked="@isChecked" @onchange="e => ToggleDay(day, (bool)(e.Value ?? false))" />
+                                @ClassScheduleRules.FormatDayOfWeekVi(day)
+                            </label>
+                        }
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:10px; align-items:center;">
+                        <div class="form-group">
+                            <label>Số tuần mở lịch (Mặc định 4 tuần = 1 tháng)</label>
+                            <input type="number" class="form-control" min="1" max="12" @bind="Form.RepeatWeeks" style="width:120px;" />
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
+            <details class="advanced-panel">
+                <summary>Tùy chọn nâng cao: Sức chứa, hạn đóng đăng ký &amp; ghi chú</summary>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Sĩ số tối đa (Phòng: @(selectedRoom?.ReformerCapacity ?? 8)) *</label>
+                        <input type="number" class="form-control" min="1" max="20" @bind="Form.MaxCapacity" />
+                    </div>
+                    <div class="form-group">
+                        <label>Sĩ số tối thiểu</label>
+                        <input type="number" class="form-control" min="0" max="20" @bind="Form.MinCapacity" />
+                    </div>
+                    <div class="form-group">
+                        <label>Chỗ giữ quầy lễ tân</label>
+                        <input type="number" class="form-control" min="0" max="5" @bind="Form.ReservedWalkInSlots" />
+                    </div>
+                    <div class="form-group">
+                        <label>Mở đăng ký trước (ngày) *</label>
+                        <input type="number" class="form-control" min="1" max="30" @bind="Form.OpenDaysBefore" />
+                    </div>
+                    <div class="form-group">
+                        <label>Đóng đăng ký trước (phút) *</label>
+                        <input type="number" class="form-control" min="0" max="10080" @bind="Form.CloseMinutesBefore" />
+                    </div>
+                    <div class="form-group">
+                        <label>Hủy miễn phí trước (giờ) *</label>
+                        <input type="number" class="form-control" min="1" max="72" @bind="Form.FreeCancelHoursBefore" />
+                    </div>
+                </div>
+
+                <div class="form-grid" style="margin-top:12px;">
+                    <div class="form-group">
+                        <label>Ghi chú cho học viên</label>
+                        <input class="form-control" @bind="Form.MemberNote" />
+                    </div>
+                    <div class="form-group">
+                        <label>Lý do tạo ghi bù / thay đổi lịch</label>
+                        <input class="form-control" placeholder="Nhập lý do thay đổi..." @bind="Form.ChangeReason" />
+                    </div>
+                </div>
+
+                <div style="display:flex; gap:16px; margin-top:12px; flex-wrap:wrap;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="Form.IsDraft" /> Lưu ở trạng thái Nháp
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="Form.ShowRemainingSlots" /> Hiển thị số chỗ còn lại
+                    </label>
+                </div>
+            </details>
+
+            @if (IsAdminEditingPastSession)
+            {
+                <div class="form-group" style="margin-top:14px;">
+                    <label>Lý do Admin chỉnh sửa lớp đã diễn ra *</label>
+                    <input class="form-control" placeholder="VD: Cập nhật đúng giảng viên thực tế / điều chỉnh phòng tập ghi nhận..." @bind="Form.ChangeReason" />
+                </div>
+            }
+
+            @if (!IsSessionLocked)
+            {
+                <div style="margin-top:18px; display:flex; gap:10px; flex-wrap:wrap;">
+                    <button class="btn btn-primary" @onclick="HandleSave">
+                        @(IsAdminEditingPastSession ? "💾 Lưu chỉnh sửa lớp đã diễn ra (Admin)" : IsEditMode ? "💾 Lưu cập nhật buổi học" : $"🚀 Xuất bản ({preview.GeneratedSessions.Count} buổi học)")
+                    </button>
+                    @if (!IsEditMode)
+                    {
+                        <button class="btn btn-outline" @onclick="SaveAsDraft">
+                            📝 Lưu bản nháp
+                        </button>
+                    }
+                    else if (!IsAdminEditingPastSession)
+                    {
+                        <button class="btn btn-danger" @onclick="HandleDeleteOrCancelSession">
+                            🗑️ Xóa / Hủy buổi học này
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+
+        <div>
+            <div class="card">
+                <h3 style="margin-top:0;">👁️ Xem trước thẻ lớp hiển thị cho Học viên</h3>
+                <div class="session-card" style="padding:14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <span style="font-weight:700; color:var(--primary);">
+                            @ClassScheduleRules.FormatDayOfWeekVi(Form.StartDate.DayOfWeek), @Form.StartDate.ToString("dd/MM/yyyy") · @Form.StartTimeOfDay.ToString("HH:mm")–@Form.StartTimeOfDay.AddMinutes(Form.DurationMinutes).ToString("HH:mm") · @Form.DurationMinutes phút
+                        </span>
+                        <div>
+                            <StatusBadge FormatOfClass="Form.Format" />
+                            <StatusBadge TypeOfClass="Form.ClassType" />
+                        </div>
+                    </div>
+                    <h4 style="margin:6px 0 2px;">@Form.TitleVi (@Form.TitleEn)</h4>
+                    <div style="font-size:12.5px; color:var(--primary); font-weight:700;">
+                        📍 Phòng tập: @(selectedRoom?.Name ?? "Phòng tập")
+                    </div>
+                    <div style="font-size:12.5px; color:var(--text-muted);">
+                        Cấp độ: <strong>@Form.Level</strong> · 🧘‍♀️ <strong>@(selectedIns?.FullName ?? "HLV")</strong>
+                    </div>
+                    <div class="badge-group" style="margin-top:8px;">
+                        @if (Form.ShowRemainingSlots)
+                        {
+                            <span class="badge badge-open">Còn @(Form.MaxCapacity - Form.ReservedWalkInSlots)/@Form.MaxCapacity chỗ</span>
+                        }
+                        <span class="badge badge-info">
+                            Tiêu hao 1 buổi · Hủy miễn phí trước @Form.FreeCancelHoursBefore giờ
+                        </span>
+                    </div>
+                    <div style="font-size:12px; color:var(--text-muted); margin-top:6px;">
+                        💡 @Form.MemberNote
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 style="margin-top:0;">🔍 Kiểm tra xung đột lịch &amp; Danh sách buổi học</h3>
+
+                @if (preview.ValidationErrors.Count > 0)
+                {
+                    <div class="alert alert-danger">
+                        <strong>Phát hiện @preview.ValidationErrors.Count lỗi vi phạm quy tắc:</strong>
+                        <ul style="margin:6px 0 0; padding-left:18px;">
+                            @foreach (var err in preview.ValidationErrors)
+                            {
+                                <li>@err</li>
+                            }
+                        </ul>
+                    </div>
+                }
+                else
+                {
+                    <div class="alert alert-success">
+                        ✓ Lịch hợp lệ! Không trùng giảng viên (đã tính 10 phút chuyển tiết), không trùng phòng và phù hợp sức chứa Reformer.
+                    </div>
+                }
+
+                @if (preview.SkippedHolidays.Count > 0)
+                {
+                    <div class="alert alert-warn">
+                        📅 Đã tự động bỏ qua <strong>@preview.SkippedHolidays.Count ngày nghỉ lễ</strong>:
+                        @string.Join(", ", preview.SkippedHolidays.Select(d => d.ToString("dd/MM/yyyy")))
+                    </div>
+                }
+
+                <div style="font-weight:600; margin-bottom:8px;">
+                    Danh sách <strong>@preview.GeneratedSessions.Count buổi học</strong> sẽ được tạo:
+                </div>
+                <div style="max-height:290px; overflow-y:auto; border:1px solid var(--border); border-radius:8px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Thứ & Ngày</th>
+                                <th>Khung giờ</th>
+                                <th>Giảng viên</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var idx = 0; idx < preview.GeneratedSessions.Count; idx++)
+                            {
+                                var s = preview.GeneratedSessions[idx];
+                                <tr>
+                                    <td>@(idx + 1)</td>
+                                    <td><strong>@ClassScheduleRules.FormatDayOfWeekVi(s.StartTime.DayOfWeek), @s.StartTime.ToString("dd/MM/yyyy")</strong></td>
+                                    <td>@s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm")</td>
+                                    <td>@(selectedIns?.FullName ?? s.InstructorId)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string? SessionId { get; set; }
+    private bool IsEditMode => !string.IsNullOrWhiteSpace(SessionId);
+    private bool IsSessionLocked { get; set; }
+    private bool IsAdminEditingPastSession { get; set; }
+    private CreateOrUpdateClassRequest Form { get; set; } = new();
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+    private List<string> ValidationErrors { get; set; } = new();
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    protected override void OnParametersSet()
+    {
+        IsSessionLocked = false;
+        IsAdminEditingPastSession = false;
+        Form.BranchId = UserContext.CurrentBranchId;
+        if (IsEditMode)
+        {
+            var detail = ScheduleService.GetSessionDetail(SessionId!);
+            if (detail is not null)
+            {
+                var s = detail.Session;
+                var hasStartedOrCompleted = detail.LifecycleStatus is SessionStatus.Completed or SessionStatus.InProgress
+                    || s.StartTime <= UserContext.SimulatedNow;
+                IsAdminEditingPastSession = !s.IsCancelled && hasStartedOrCompleted && UserContext.CurrentRole == UserRole.Manager;
+                IsSessionLocked = s.IsCancelled || (hasStartedOrCompleted && UserContext.CurrentRole != UserRole.Manager);
+                Form = new CreateOrUpdateClassRequest
+                {
+                    ExistingSessionId = s.Id,
+                    BranchId = s.BranchId,
+                    RoomId = s.RoomId,
+                    TitleVi = s.TitleVi,
+                    TitleEn = s.TitleEn,
+                    ClassType = s.ClassType,
+                    Format = s.Format,
+                    Level = s.Level,
+                    Description = s.Description,
+                    TagsCsv = string.Join(", ", s.Tags),
+                    StartDate = DateOnly.FromDateTime(s.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime),
+                    StartTimeOfDay = TimeOnly.FromDateTime(s.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime),
+                    DurationMinutes = s.DurationMinutes,
+                    InstructorId = s.InstructorId,
+                    AssistantInstructorId = s.AssistantInstructorId,
+                    MaxCapacity = s.MaxCapacity,
+                    MinCapacity = s.MinCapacity,
+                    ReservedWalkInSlots = s.ReservedWalkInSlots,
+                    AllowWaitlist = s.AllowWaitlist,
+                    MaxWaitlist = s.MaxWaitlist,
+                    FreeCancelHoursBefore = s.FreeCancelHoursBefore,
+                    IsDraft = s.IsDraft,
+                    ShowRemainingSlots = s.ShowRemainingSlots,
+                    MemberNote = s.MemberNote,
+                    InternalNote = s.InternalNote
+                };
+            }
+        }
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void OnClassFormatChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ClassFormat>(e.Value?.ToString(), out var fmt))
+        {
+            Form.Format = fmt;
+            var room = ScheduleService.GetRooms(UserContext.CurrentBranchId).FirstOrDefault(r => r.Id == Form.RoomId);
+            var defaults = ClassScheduleRules.GetDefaultsForFormat(fmt, room?.ReformerCapacity ?? 8);
+            Form.MaxCapacity = defaults.DefaultCapacity;
+            Form.MinCapacity = Math.Min(2, defaults.DefaultCapacity);
+            Form.FreeCancelHoursBefore = defaults.DefaultFreeCancelHours;
+            Form.OpenDaysBefore = defaults.OpenDaysBefore;
+            Form.CloseMinutesBefore = defaults.CloseMinutesBefore;
+            if (fmt == ClassFormat.OneToOne)
+            {
+                Form.Recurrence = RecurrencePattern.Once;
+            }
+            else if (fmt is ClassFormat.OneToTwo or ClassFormat.OneToFour)
+            {
+                Form.Recurrence = RecurrencePattern.Weekly;
+                Form.RepeatWeeks = 4;
+                Form.OpenDaysBefore = 30;
+                Form.InitialAssignMemberId = null;
+            }
+        }
+    }
+
+    private void OnClassTypeChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ClassType>(e.Value?.ToString(), out var ct))
+        {
+            Form.ClassType = ct;
+            if (ct == ClassType.Private) Form.Format = ClassFormat.OneToOne;
+            else if (ct == ClassType.SemiPrivate) Form.Format = ClassFormat.OneToTwo;
+            var room = ScheduleService.GetRooms(UserContext.CurrentBranchId).FirstOrDefault(r => r.Id == Form.RoomId);
+            var defaults = ClassScheduleRules.GetDefaultsForFormat(Form.Format, room?.ReformerCapacity ?? 8);
+            Form.MaxCapacity = defaults.DefaultCapacity;
+            Form.MinCapacity = Math.Min(2, defaults.DefaultCapacity);
+            Form.FreeCancelHoursBefore = defaults.DefaultFreeCancelHours;
+            Form.OpenDaysBefore = defaults.OpenDaysBefore;
+            Form.CloseMinutesBefore = defaults.CloseMinutesBefore;
+            if (Form.Format is ClassFormat.OneToOne or ClassFormat.OneToTwo)
+            {
+                Form.Recurrence = RecurrencePattern.Once;
+            }
+            else if (Form.Format == ClassFormat.OneToFour)
+            {
+                Form.Recurrence = RecurrencePattern.Weekly;
+                Form.RepeatWeeks = 4;
+                Form.OpenDaysBefore = 30;
+                Form.InitialAssignMemberId = null;
+            }
+        }
+    }
+
+    private void HandleDeleteOrCancelSession()
+    {
+        if (string.IsNullOrWhiteSpace(SessionId)) return;
+        var reason = string.IsNullOrWhiteSpace(Form.ChangeReason)
+            ? "Quản lý / Nhân viên xóa hủy buổi học"
+            : Form.ChangeReason!;
+        var res = ScheduleService.CancelClassSession(SessionId, reason);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+        {
+            IsSessionLocked = true;
+        }
+    }
+
+    private void ToggleDay(DayOfWeek day, bool enabled)
+    {
+        if (enabled && !Form.RepeatDays.Contains(day))
+            Form.RepeatDays.Add(day);
+        else if (!enabled)
+            Form.RepeatDays.Remove(day);
+    }
+
+    private void SaveAsDraft()
+    {
+        Form.IsDraft = true;
+        HandleSave();
+    }
+
+    private void HandleSave()
+    {
+        ValidationErrors.Clear();
+        if (IsEditMode)
+        {
+            var res = ScheduleService.UpdateClassSession(Form);
+            StatusSuccess = res.Success;
+            StatusMessage = res.Message;
+            if (res.Errors is not null) ValidationErrors = res.Errors;
+        }
+        else
+        {
+            var res = ScheduleService.CreateClasses(Form);
+            StatusSuccess = res.Success;
+            StatusMessage = res.Message;
+            if (res.Errors is not null) ValidationErrors = res.Errors;
+        }
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

@@ -1,0 +1,70 @@
+@page "/instructors/directory"
+@inject ICurrentUserContext UserContext
+@inject IStudioScheduleService ScheduleService
+@inject IRatingService RatingService
+@implements IDisposable
+
+<div class="page-header">
+    <div>
+        <h1>Đội ngũ Giảng viên Sora Pilates</h1>
+        <p class="page-subtitle">
+            Xem hồ sơ chuyên môn, chứng chỉ quốc tế, đánh giá từ học viên và lịch sử đứng lớp của từng giảng viên
+        </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    </div>
+</div>
+
+@{
+    var instructors = ScheduleService.GetInstructors(UserContext.CurrentBranchId);
+}
+
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap:18px;">
+    @foreach (var ins in instructors)
+    {
+        var rt = RatingService.GetInstructorRatingSummary(ins.Id);
+        <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; margin-bottom:0;">
+            <div>
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                    <div>
+                        <h3 style="margin:0 0 4px; font-size:18px;">@ins.FullName</h3>
+                        <div style="font-size:12px; color:var(--accent-hover); font-weight:600;">@ins.Certifications</div>
+                    </div>
+                    @if (rt is not null && rt.HasEnoughRatingsForBadge)
+                    {
+                        <span class="badge badge-open">★ @rt.AverageInstructorStars.ToString("0.0") (@rt.TotalRatingsCount)</span>
+                    }
+                </div>
+
+                <p style="font-size:13px; color:var(--text-muted); margin:10px 0;">@ins.Bio</p>
+
+                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px;">
+                    @foreach (var fmt in ins.AllowedFormats)
+                    {
+                        <StatusBadge FormatOfClass="fmt" />
+                    }
+                </div>
+            </div>
+
+            <div class="action-row" style="margin-top:10px;">
+                <a class="btn btn-primary btn-sm" href="instructors/@ins.Id">Xem Hồ sơ &amp; Lịch sử dạy →</a>
+                <a class="btn btn-outline btn-sm" href="booking/schedule">Xem lịch lớp</a>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

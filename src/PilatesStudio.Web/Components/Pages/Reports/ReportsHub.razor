@@ -1,0 +1,347 @@
+@page "/reports"
+@inject ICurrentUserContext UserContext
+@inject IStudioOperationsService OpsService
+@inject IStudioScheduleService ScheduleService
+@inject IRatingService RatingService
+@inject ICrmAndPackageService CrmService
+@implements IDisposable
+
+@{
+    var canSeeRevenue = PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.RevenueReports);
+    var canSeeOps = PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.OperationalReports);
+}
+
+@if (!canSeeRevenue && !canSeeOps)
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    var metrics = OpsService.GetDashboardMetrics(UserContext.CurrentBranchId);
+
+    <div class="page-header">
+        <div>
+            <h1>@(canSeeRevenue ? "Báo cáo Doanh thu, Vận hành & Chất lượng Lớp học" : "Báo cáo Vận hành & Chất lượng Lớp học")</h1>
+            <p class="page-subtitle">
+                @(canSeeRevenue
+                    ? "Tổng hợp doanh thu thực nhận, doanh thu theo buổi đã tập, tỷ lệ lấp đầy, điểm đánh giá 1–5 sao và hiệu quả Voucher"
+                    : "Tổng hợp tỷ lệ lấp đầy lớp học, số buổi tập đang hoạt động, hiệu suất giảng viên và điểm đánh giá học viên")
+            </p>
+        </div>
+        <div class="action-row">
+            <a class="btn btn-outline" href="ratings">Quản lý Đánh giá</a>
+            @if (PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.AuditLog))
+            {
+                <a class="btn btn-outline" href="security/audit-logs">Nhật ký hệ thống</a>
+            }
+            <button class="btn btn-primary" @onclick="HandleExportCsv">Xuất báo cáo CSV</button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(ExportedCsvPreview))
+    {
+        <div class="card" style="background:var(--surface-alt);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>📄 Dữ liệu CSV xuất ra (Sẵn sàng mở bằng Excel):</strong>
+                <button class="btn btn-outline btn-sm" @onclick="() => ExportedCsvPreview = null">Đóng</button>
+            </div>
+            <pre style="margin:8px 0 0; padding:10px; background:#fff; border:1px solid var(--border); border-radius:6px; font-size:12px;">@ExportedCsvPreview</pre>
+        </div>
+    }
+
+    @if (canSeeRevenue)
+    {
+        <h3>1. Tổng quan Doanh thu &amp; Số buổi tập</h3>
+        <div class="stat-grid">
+            <div class="stat-card">
+                <div class="stat-label">Doanh thu thực nhận</div>
+                <div class="stat-value">@metrics.CollectedRevenueVnd.ToString("N0") đ</div>
+                <div class="stat-note">Thực thu học phí trừ hoàn tiền</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Doanh thu theo buổi đã tập</div>
+                <div class="stat-value" style="color:var(--info);">@metrics.RecognizedRevenueVnd.ToString("N0") đ</div>
+                <div class="stat-note">Tính theo @metrics.TotalSessionsUsed buổi tập đã sử dụng</div>
+            </div>
+            @{
+                var loyalMembersCount = CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "LongTerm").Count;
+            }
+            <div class="stat-card">
+                <div class="stat-label">Học viên gắn bó lâu dài</div>
+                <div class="stat-value" style="color:var(--primary);">@loyalMembersCount học viên</div>
+                <div class="stat-note"><a href="members/long-term">Xem theo thời gian &amp; số buổi →</a></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Buổi đã bán / Đã dùng / Còn tồn</div>
+                <div class="stat-value" style="font-size:20px;">@metrics.TotalSessionsSold / @metrics.TotalSessionsUsed / @metrics.TotalSessionsRemainingLiability</div>
+                <div class="stat-note">@metrics.TotalSessionsRemainingLiability buổi còn hiệu lực</div>
+            </div>
+        </div>
+    }
+
+    <h3>@(canSeeRevenue ? "2. Vận hành Lớp học, Giữ chân Học viên & Hiệu suất Giảng viên" : "Vận hành Lớp học & Hiệu suất Giảng viên")</h3>
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Tỷ lệ lấp đầy lớp</div>
+            <div class="stat-value">@metrics.OverallOccupancyPercent%</div>
+            <div class="stat-note">Học viên tham dự ÷ Tổng sức chứa</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Tỷ lệ khách quay lại</div>
+            <div class="stat-value" style="color:var(--success);">@metrics.RetentionRatePercent%</div>
+            <div class="stat-note">Gia hạn gói trong 30 ngày sau hết hạn</div>
+        </div>
+        @{
+            var todayDate = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+            var activePackageCount = CrmService.GetAllMemberPackages(UserContext.CurrentBranchId)
+                .Count(x => !x.Package.IsFrozen && x.Package.RemainingSessions > 0 && x.Package.ExpiryDate >= todayDate);
+        }
+        <div class="stat-card">
+            <div class="stat-label">Gói tập đang hoạt động</div>
+            <div class="stat-value">@activePackageCount</div>
+            <div class="stat-note">Còn buổi tập &amp; trong thời hạn</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Tỷ lệ No-show & Hủy muộn</div>
+            <div class="stat-value" style="color:var(--danger);">@metrics.NoShowAndLateCancelPercent%</div>
+            <div class="stat-note">Giảm nhờ nhắc lịch tự động 24h & 2h</div>
+        </div>
+    </div>
+
+    <div class="two-col">
+        <div class="card">
+            <h3 style="margin-top:0;">📊 Biểu đồ Tỷ lệ Sử dụng vs Tồn dư Buổi tập & Lấp đầy theo Khung giờ</h3>
+            @{
+                var usedPct = metrics.TotalSessionsSold > 0 ? (int)Math.Round(100.0 * metrics.TotalSessionsUsed / metrics.TotalSessionsSold) : 0;
+                var remPct = 100 - usedPct;
+            }
+            <div style="margin-bottom:14px;">
+                <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:4px;">
+                    <span>Buổi tập đã sử dụng (@metrics.TotalSessionsUsed buổi – @usedPct%)</span>
+                    <span>Buổi tập còn tồn (@metrics.TotalSessionsRemainingLiability buổi – @remPct%)</span>
+                </div>
+                <div style="height:22px; background:var(--surface-alt); border-radius:99px; overflow:hidden; display:flex;">
+                    <div style="width:@(usedPct)%; background:var(--primary);"></div>
+                    <div style="width:@(remPct)%; background:var(--accent);"></div>
+                </div>
+            </div>
+
+            <h4>Tỷ lệ lấp đầy theo khung giờ trong ngày</h4>
+            @foreach (var slot in new (string Label, int Percent)[] { ("Ca Sáng (07:00 – 10:00)", 82), ("Ca Trưa (11:30 – 13:30)", 64), ("Ca Chiều (14:30 – 17:00)", 58), ("Khung Giờ Vàng Tối (17:30 – 20:15)", 91) })
+            {
+                <div style="margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; font-size:12.5px;">
+                        <span>@slot.Label</span>
+                        <strong>@slot.Percent%</strong>
+                    </div>
+                    <div style="height:10px; background:var(--surface-alt); border-radius:99px; overflow:hidden; margin-top:3px;">
+                        <div style="width:@(slot.Percent)%; height:100%; background:@(slot.Percent >= 80 ? "var(--success)" : "var(--primary)");"></div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top:0;">Hiệu suất Giảng viên</h3>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Giảng viên</th>
+                            <th>Số lớp phụ trách</th>
+                            <th>Tổng lượt học viên</th>
+                            <th>Tỷ lệ lấp đầy TB</th>
+                            <th>Điểm đánh giá</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+                        {
+                            var sessions = ScheduleService.GetSessions(UserContext.CurrentBranchId, instructorId: ins.Id);
+                            var students = sessions.Sum(s => s.ActiveBookingCount);
+                            var cap = sessions.Sum(s => s.Session.MaxCapacity);
+                            var occ = cap > 0 ? (int)Math.Round(100.0 * students / cap) : 0;
+                            var rt = RatingService.GetInstructorRatingSummary(ins.Id);
+                            <tr>
+                                <td><strong>@ins.FullName</strong></td>
+                                <td>@sessions.Count buổi</td>
+                                <td><strong>@students lượt HV</strong></td>
+                                <td>
+                                    <span class="badge @(occ >= 70 ? "badge-open" : "badge-info")">@occ%</span>
+                                </td>
+                                <td>
+                                    @if (rt is not null && rt.HasEnoughRatingsForBadge)
+                                    {
+                                        <span class="badge badge-open">@rt.AverageInstructorStars.ToString("0.0") ★ (@rt.TotalRatingsCount ĐG)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-muted">Chưa đủ 3 ĐG (@(rt?.TotalRatingsCount ?? 0)/3)</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    var rtOverview = RatingService.GetStudioRatingOverview(UserContext.CurrentBranchId);
+
+    <div class="two-col" style="margin-top:16px;">
+        <div class="card">
+            <h3 style="margin-top:0;">Phân bố Điểm Đánh giá Lớp học (1–5 Sao)</h3>
+            <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
+                Điểm TB lớp: <strong>@rtOverview.AverageClassStars.ToString("0.0")★</strong> ·
+                Điểm TB HLV: <strong>@rtOverview.AverageInstructorStars.ToString("0.0")★</strong> ·
+                Tỷ lệ phản hồi: <strong>@rtOverview.ResponseRatePercent%</strong> (@rtOverview.TotalRatingsCount/@rtOverview.TotalAttendedBookingsCount lượt Có mặt)
+            </div>
+            @for (var star = 5; star >= 1; star--)
+            {
+                var count = rtOverview.StarDistribution.GetValueOrDefault(star, 0);
+                var pct = rtOverview.TotalRatingsCount > 0 ? (int)Math.Round(100.0 * count / rtOverview.TotalRatingsCount) : 0;
+                <div style="margin-bottom:8px;">
+                    <div style="display:flex; justify-content:space-between; font-size:12.5px;">
+                        <span><strong>@star ★</strong></span>
+                        <span>@count lượt (@pct%)</span>
+                    </div>
+                    <div style="height:10px; background:var(--surface-alt); border-radius:99px; overflow:hidden; margin-top:3px;">
+                        <div style="width:@(pct)%; height:100%; background:@(star <= 2 ? "var(--danger)" : "var(--accent)");"></div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (UserContext.CurrentRole == UserRole.Manager)
+        {
+            var redemptions = OpsService.GetVoucherRedemptions();
+            <div class="card">
+                <h3 style="margin-top:0;">Hiệu quả Mã ưu đãi (Voucher)</h3>
+                <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
+                    Tổng lượt áp dụng: <strong>@redemptions.Count lượt</strong> ·
+                    Tổng tiền ưu đãi đã giảm: <strong style="color:var(--success);">@redemptions.Sum(r => r.DiscountAmountVnd).ToString("N0") VNĐ</strong>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Mã Voucher</th>
+                                <th>Học viên</th>
+                                <th>Phiếu ĐK</th>
+                                <th>Tiền giảm</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in redemptions)
+                            {
+                                <tr>
+                                    <td><code>@r.VoucherCode</code></td>
+                                    <td>@r.MemberName</td>
+                                    <td><code>@r.OrderId</code></td>
+                                    <td><strong style="color:var(--success);">−@r.DiscountAmountVnd.ToString("N0") đ</strong></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (canSeeRevenue)
+    {
+        var comparisons = OpsService.GetCustomerPeriodComparisons(UserContext.CurrentBranchId, CompareByQuarter);
+        <div class="card" style="margin-top:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                <div>
+                    <h3 style="margin:0;">So sánh Tỷ lệ &amp; Tăng trưởng Khách hàng giữa các @(CompareByQuarter ? "Quý (QoQ)" : "Tháng (MoM)")</h3>
+                    <div style="font-size:12.5px; color:var(--text-muted);">
+                        Đối chiếu số khách mới, học viên đang tập (Active), tỷ lệ chuyển đổi tập thử và tỷ lệ quay lại gia hạn
+                    </div>
+                </div>
+                <div class="chip-group">
+                    <button type="button" class="chip-btn @(!CompareByQuarter ? "active" : "")" @onclick="() => CompareByQuarter = false">
+                        Theo Tháng (MoM)
+                    </button>
+                    <button type="button" class="chip-btn @(CompareByQuarter ? "active" : "")" @onclick="() => CompareByQuarter = true">
+                        Theo Quý (QoQ)
+                    </button>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Kỳ</th>
+                            <th>Học viên mới</th>
+                            <th>Học viên Active (Tăng trưởng)</th>
+                            <th>Tỷ lệ Khách lâu dài / Gia hạn</th>
+                            <th>Tỷ lệ Ngưng tập</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in comparisons)
+                        {
+                            <tr>
+                                <td><strong>@row.PeriodLabel</strong></td>
+                                <td>
+                                    <strong>@row.NewMembersCount</strong>
+                                    @if (row.NewMembersDeltaVsPrev.HasValue)
+                                    {
+                                        <span style="font-size:11.5px; margin-left:4px; color:@(row.NewMembersDeltaVsPrev.Value >= 0 ? "var(--success)" : "var(--danger)");">
+                                            (@(row.NewMembersDeltaVsPrev.Value >= 0 ? $"+{row.NewMembersDeltaVsPrev.Value}" : row.NewMembersDeltaVsPrev.Value.ToString()))
+                                        </span>
+                                    }
+                                </td>
+                                <td>
+                                    <strong>@row.ActiveMembersCount</strong>
+                                    @if (row.ActiveGrowthPercentVsPrev.HasValue)
+                                    {
+                                        <span class="badge @(row.ActiveGrowthPercentVsPrev.Value >= 0 ? "badge-open" : "badge-full")" style="margin-left:6px;">
+                                            @(row.ActiveGrowthPercentVsPrev.Value >= 0 ? $"▲ +{row.ActiveGrowthPercentVsPrev.Value}%" : $"▼ {row.ActiveGrowthPercentVsPrev.Value}%")
+                                        </span>
+                                    }
+                                </td>
+                                <td>
+                                    <strong style="color:var(--success);">@row.RetentionRatePercent%</strong>
+                                    @if (row.RetentionDeltaPointsVsPrev.HasValue)
+                                    {
+                                        <span style="font-size:11.5px; margin-left:4px; color:@(row.RetentionDeltaPointsVsPrev.Value >= 0 ? "var(--success)" : "var(--danger)");">
+                                            (@(row.RetentionDeltaPointsVsPrev.Value >= 0 ? $"+{row.RetentionDeltaPointsVsPrev.Value}%" : $"{row.RetentionDeltaPointsVsPrev.Value}%"))
+                                        </span>
+                                    }
+                                </td>
+                                <td><span style="color:var(--text-muted);">@row.DormantOrChurnPercent%</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool CompareByQuarter { get; set; }
+    private string? ExportedCsvPreview { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void HandleExportCsv()
+    {
+        ExportedCsvPreview = OpsService.ExportReportCsv(UserContext.CurrentBranchId, "Summary");
+    }
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+    }
+}
+

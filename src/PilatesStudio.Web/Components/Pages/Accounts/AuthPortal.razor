@@ -1,0 +1,317 @@
+@page "/login"
+@page "/register"
+@page "/forgot-password"
+@inject IAccountService AccountService
+@inject IStudioScheduleService ScheduleService
+@inject ICurrentUserContext UserContext
+@inject PilatesStudio.Web.Extensions.JwtTokenService JwtService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject IConfiguration Configuration
+
+<div class="auth-showcase-wrap">
+    <div class="auth-split-shell">
+        <aside class="auth-visual-panel">
+            <div class="auth-visual-body">
+                <div class="auth-brand-lockup">
+                    <div class="auth-brand-logo-wrap">
+                        <div class="auth-brand-halo" aria-hidden="true"></div>
+                        <img src="images/sora-logo.jpg" alt="Logo SORA Pilates &amp; Yoga" width="64" height="64" class="auth-brand-logo" />
+                    </div>
+                    <div class="brand-serif auth-brand-name">SORA</div>
+                    <div class="auth-brand-sub">PILATES &amp; YOGA</div>
+                </div>
+
+                <div class="auth-arch-photo">
+                    <img src="images/sora-editorial-studio.jpg" alt="Không gian tập luyện SORA Pilates &amp; Yoga ngập nắng sớm" width="230" height="295" />
+                </div>
+
+                <div>
+                    <span class="sora-script-kicker" style="font-size:32px; display:block; margin-bottom:4px;">Thân, tâm, trí</span>
+                    <h2 class="brand-serif auth-visual-quote">
+                        Tĩnh tại trong hơi thở,<br />chuẩn xác từng chuyển động
+                    </h2>
+                </div>
+
+                <div class="auth-feature-list">
+                    <div class="auth-feature-chip"><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Đội ngũ huấn luyện viên chuyên nghiệp</div>
+                    <div class="auth-feature-chip"><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Lớp nhỏ 1-1, 1-2 và 1-4 theo sát từng học viên</div>
+                </div>
+
+                <div class="auth-visual-foot">
+                    Hotline 0888738519 · Mở cửa 07:00 – 20:00 hằng ngày
+                </div>
+            </div>
+        </aside>
+
+        <section class="card auth-form-panel">
+            <div class="auth-panel-head">
+                <h1 class="brand-serif" style="margin:0 0 8px; font-size:2.125rem; color:var(--sora-olive); line-height:1.15;">
+                    @(ActiveTab == "login" ? "Đăng nhập tài khoản" : ActiveTab == "register" ? "Đăng ký tài khoản" : "Khôi phục mật khẩu")
+                </h1>
+                <p style="margin:0; font-size:0.9375rem; color:var(--sora-muted); line-height:1.6;">
+                    @(ActiveTab == "login"
+                        ? "Nhập địa chỉ email và mật khẩu để xem lịch tập và gói tập của bạn."
+                        : ActiveTab == "register"
+                            ? "Tạo tài khoản hội viên mới để đặt lịch lớp và theo dõi gói tập của bạn."
+                            : "Nhập địa chỉ email đã đăng ký để nhận mã/liên kết khôi phục mật khẩu.")
+                </p>
+            </div>
+
+            <div class="auth-tabs" role="tablist">
+                <button type="button" class="auth-tab-btn @(ActiveTab == "login" || ActiveTab == "forgot" ? "active" : "")" @onclick='() => SwitchTab("login")'>Đăng nhập</button>
+                <button type="button" class="auth-tab-btn @(ActiveTab == "register" ? "active" : "")" @onclick='() => SwitchTab("register")'>Đăng ký</button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(Feedback))
+            {
+                <div class="alert @(IsSuccess ? "alert-success" : "alert-danger")">@Feedback</div>
+            }
+
+            <div class="auth-tab-pane" @key="ActiveTab">
+                @if (ActiveTab == "login")
+                {
+                    <div class="form-group" style="margin-bottom:14px;">
+                        <label>Email đăng nhập *</label>
+                        <div class="input-icon-wrap">
+                            <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                            <input type="email" class="form-control" @bind="LoginEmail" placeholder="VD: email@example.com" autocomplete="email" />
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:18px;">
+                        <label>Mật khẩu</label>
+                        <div class="input-icon-wrap input-has-action">
+                            <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                            <input type="@(ShowPassword ? "text" : "password")" class="form-control" @bind="LoginPassword" placeholder="Nhập mật khẩu..." autocomplete="current-password" />
+                            <button type="button" class="input-eye-btn" @onclick="() => ShowPassword = !ShowPassword" title="@(ShowPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu")" aria-label="Hiện hoặc ẩn mật khẩu">
+                                @if (ShowPassword)
+                                {
+                                    <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                }
+                                else
+                                {
+                                    <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                }
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn btn-primary auth-submit-btn" @onclick="HandleLogin">
+                        Đăng nhập
+                    </button>
+
+                    <div class="auth-helper-row">
+                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("forgot")'>Quên mật khẩu?</button>
+                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("register")'>Chưa có tài khoản? Đăng ký ngay</button>
+                    </div>
+                }
+                else if (ActiveTab == "register")
+                {
+                    <div class="form-grid" style="gap:12px;">
+                        <div class="form-group">
+                            <label>Họ và tên *</label>
+                            <input class="form-control" @bind="RegFullName" placeholder="Nguyễn Minh Anh" autocomplete="name" />
+                        </div>
+                        <div class="form-group">
+                            <label>Số điện thoại *</label>
+                            <input class="form-control" @bind="RegPhone" placeholder="09xx xxx xxx" inputmode="tel" autocomplete="tel" />
+                        </div>
+                        <div class="form-group">
+                            <label>Ngày tháng năm sinh *</label>
+                            <input type="date" class="form-control" @bind="RegBirthDate" />
+                        </div>
+                        <div class="form-group">
+                            <label>Giới tính (tùy chọn)</label>
+                            <select class="form-control" @bind="RegGender">
+                                <option value="">-- Chọn giới tính --</option>
+                                <option value="Nữ">Nữ</option>
+                                <option value="Nam">Nam</option>
+                                <option value="Khác">Khác</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-top:12px;">
+                        <label>Email *</label>
+                        <input type="email" class="form-control" @bind="RegEmail" placeholder="email@example.com" autocomplete="email" />
+                    </div>
+                    <div class="form-grid" style="gap:12px; margin-top:12px; margin-bottom:16px;">
+                        <div class="form-group">
+                            <label>Mật khẩu *</label>
+                            <div class="input-icon-wrap input-has-action">
+                                <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                <input type="@(ShowRegPassword ? "text" : "password")" class="form-control" @bind="RegPassword" placeholder="Tối thiểu 6 ký tự..." autocomplete="new-password" />
+                                <button type="button" class="input-eye-btn" @onclick="() => ShowRegPassword = !ShowRegPassword" title="@(ShowRegPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu")" aria-label="Hiện hoặc ẩn mật khẩu">
+                                    @if (ShowRegPassword)
+                                    {
+                                        <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                    }
+                                    else
+                                    {
+                                        <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                    }
+                                </button>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Xác nhận mật khẩu *</label>
+                            <input type="@(ShowRegPassword ? "text" : "password")" class="form-control" @bind="RegConfirmPassword" placeholder="Nhập lại mật khẩu..." autocomplete="new-password" />
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn btn-primary auth-submit-btn" @onclick="HandleRegister">
+                        Đăng ký tài khoản
+                    </button>
+                    <div class="auth-helper-row" style="justify-content:center; margin-top:14px;">
+                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("login")'>Đã có tài khoản? Đăng nhập</button>
+                    </div>
+                }
+                else if (ActiveTab == "forgot")
+                {
+                    <div class="form-group" style="margin-bottom:16px;">
+                        <label>Email đã đăng ký *</label>
+                        <div class="input-icon-wrap">
+                            <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                            <input type="email" class="form-control" @bind="ForgotKey" placeholder="Nhập email đã đăng ký..." autocomplete="email" />
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary auth-submit-btn" @onclick="HandleForgot">
+                        Gửi mã khôi phục qua Email
+                    </button>
+                    <div class="auth-helper-row" style="justify-content:center; margin-top:14px;">
+                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("login")'>Quay lại đăng nhập</button>
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
+</div>
+
+@code {
+    private string ActiveTab { get; set; } = "login";
+    private bool ShowPassword { get; set; }
+    private bool ShowRegPassword { get; set; }
+    private string LoginEmail { get; set; } = "";
+    private string LoginPassword { get; set; } = "";
+    private string RegBranchId { get; set; } = "br-hcm-01";
+    private string RegFullName { get; set; } = "";
+    private string RegPhone { get; set; } = "";
+    private string RegEmail { get; set; } = "";
+    private DateOnly? RegBirthDate { get; set; }
+    private string RegGender { get; set; } = "";
+    private string RegPassword { get; set; } = "";
+    private string RegConfirmPassword { get; set; } = "";
+    private string ForgotKey { get; set; } = "";
+    private string? Feedback { get; set; }
+    private bool IsSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        RegBranchId = UserContext.CurrentBranchId;
+        var uri = Nav.Uri.ToLowerInvariant();
+        if (uri.EndsWith("/register")) ActiveTab = "register";
+        else if (uri.EndsWith("/forgot-password")) ActiveTab = "forgot";
+        else ActiveTab = "login";
+    }
+
+    private void SwitchTab(string tab)
+    {
+        ActiveTab = tab;
+        Feedback = null;
+        ShowPassword = false;
+    }
+
+    private async Task HandleLogin()
+    {
+        var email = (LoginEmail ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@') || string.IsNullOrWhiteSpace(LoginPassword))
+        {
+            IsSuccess = false;
+            Feedback = "Vui lòng nhập Email hợp lệ và Mật khẩu.";
+            return;
+        }
+        var res = AccountService.Authenticate(email, LoginPassword);
+        IsSuccess = res.Success;
+        Feedback = res.Message;
+        if (res.Success && res.Data is not null)
+        {
+            try
+            {
+                var jwt = JwtService.GenerateToken(res.Data);
+                await JS.InvokeVoidAsync("localStorage.setItem", "sora_jwt", jwt);
+            }
+            catch { }
+            Nav.NavigateTo("");
+        }
+    }
+
+    private async Task HandleRegister()
+    {
+        if (string.IsNullOrWhiteSpace(RegFullName) || RegFullName.Trim().Length < 2)
+        {
+            IsSuccess = false;
+            Feedback = "Vui lòng nhập Họ và tên hợp lệ (tối thiểu 2 ký tự).";
+            return;
+        }
+        if (!RegBirthDate.HasValue)
+        {
+            IsSuccess = false;
+            Feedback = "Vui lòng nhập Ngày tháng năm sinh.";
+            return;
+        }
+        var digits = new string(RegPhone.Where(char.IsDigit).ToArray());
+        if (digits.Length != 10)
+        {
+            IsSuccess = false;
+            Feedback = "Vui lòng nhập Số điện thoại đúng 10 chữ số.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(RegEmail) || !RegEmail.Contains('@'))
+        {
+            IsSuccess = false;
+            Feedback = "Vui lòng nhập địa chỉ Email hợp lệ.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(RegPassword) || RegPassword.Length < 6)
+        {
+            IsSuccess = false;
+            Feedback = "Mật khẩu phải có tối thiểu 6 ký tự.";
+            return;
+        }
+        if (RegPassword != RegConfirmPassword)
+        {
+            IsSuccess = false;
+            Feedback = "Mật khẩu xác nhận không khớp.";
+            return;
+        }
+
+        var res = AccountService.RegisterMemberAccount(RegBranchId, RegFullName, RegPhone, RegEmail, RegBirthDate, RegGender, RegPassword);
+        IsSuccess = res.Success;
+        Feedback = res.Message;
+        if (res.Success && res.Data is not null)
+        {
+            AccountService.Authenticate(res.Data.LoginPhone, RegPassword);
+            try
+            {
+                var jwt = JwtService.GenerateToken(res.Data);
+                await JS.InvokeVoidAsync("localStorage.setItem", "sora_jwt", jwt);
+            }
+            catch { }
+            Nav.NavigateTo("");
+        }
+    }
+
+    private async Task HandleForgot()
+    {
+        var email = (ForgotKey ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
+        {
+            IsSuccess = false;
+            Feedback = "Vui lòng nhập địa chỉ Email đã đăng ký để khôi phục.";
+            return;
+        }
+        var res = await AccountService.RequestPasswordResetViaEmailAsync(email, Configuration["Firebase:WebApiKey"]);
+        IsSuccess = res.Success;
+        Feedback = res.Message;
+    }
+}
