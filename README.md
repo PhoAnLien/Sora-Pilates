@@ -1,56 +1,63 @@
-# Hệ thống Quản lý Sora Pilates & Yoga (Web-first · Clean Architecture · In-Memory Mock · Spec v1.2)
+# SORA Pilates & Yoga — Hệ thống Quản lý & Đặt lịch Studio (.NET 10 Blazor Server)
 
-Tài liệu đặc tả: [`spec.md`](spec.md) (**v1.2**) · Kế hoạch triển khai: [`plan.md`](plan.md)
+Ứng dụng web quản lý phòng tập **SORA Pilates & Yoga** xây dựng trên **.NET 10 (Blazor Interactive Server)** theo kiến trúc **Clean Architecture**, đồng bộ dữ liệu trực tiếp với **Firebase Firestore** và hỗ trợ deploy bằng **Docker** lên **Render.com**.
 
-Ứng dụng Web (`PilatesStudio.Web`) cung cấp **đầy đủ 100% chức năng** theo đặc tả **v1.2** cho đúng **4 vai trò** (**Quản lý**, **Nhân viên**, **HLV**, **Học viên**), xây dựng theo chuẩn **Clean Architecture** và **Security-by-Design**, vận hành hoàn toàn bằng dữ liệu giả trong bộ nhớ (**In-Memory Mock Store**).
+Tài liệu tham khảo nhanh: [`CODE_MAP.md`](CODE_MAP.md) · [`spec.md`](spec.md) · [`plan.md`](plan.md)
 
 ---
 
-## 1. Kiến trúc Clean Architecture
+## 1. Kiến trúc dự án
 
-```
+```text
 src/
-  PilatesStudio.Domain/           # Tầng lõi: Entities, Enums, Rules (CL-01..CL-15, RatingRules, Sổ buổi tập bất biến)
-  PilatesStudio.Application/      # Tầng ứng dụng: Interfaces, DTOs, Security PermissionMatrix (4 vai trò)
-  PilatesStudio.Infrastructure/   # Tầng hạ tầng: InMemoryStudioStore (thread-safe lock), Services
-  PilatesStudio.Web/              # Tầng giao diện: Blazor Web App (Interactive Server) + Security Headers
+  PilatesStudio.Domain/           # Entities, Enums, Rules (ClassScheduleRules, RatingRules, SessionLedger)
+  PilatesStudio.Application/      # Interfaces, DTOs, PermissionMatrix (4 vai trò), StudioDisplayText
+  PilatesStudio.Infrastructure/   # Services, InMemoryStudioStore, FirestoreSyncService, OpenXmlExcelBuilder
+  PilatesStudio.Web/              # Blazor Web App (.NET 10), JWT Auth, UI SORA Atelier
+tests/
+  PilatesStudio.Tests/            # 26 unit tests (Auth, Booking/Schedule, Package/Voucher)
 ```
-
-Toàn bộ giao diện Blazor trong `PilatesStudio.Web` chỉ gọi qua các interface của tầng `Application`:
-- `IStudioScheduleService` (Module 1: Lịch lớp theo hình thức `1-1`/`1-2`/`1-4`, quy tắc đăng ký trước 3 ngày, thông báo Phòng tập)
-- `ICrmAndPackageService` (Module 2 & 3: CRM, Lead Pipeline, Gói tập theo hình thức & Sổ buổi tập bất biến `SessionLedger`)
-- `IStudioOperationsService` (Module 4, 5, 6, 7: Đăng ký gói & Học phí, Quản lý Voucher 1 lần / nhiều lần có hạn, HLV & Lương, Thông báo, Báo cáo)
-- `IAccountService` (Cấp & Quản lý tài khoản đăng nhập cho Học viên và Nhân sự, mật khẩu tạm đổi lần đầu)
-- `IRatingService` (Học viên đánh giá lớp đã học RT-01..RT-07, nhận xét ẩn danh với HLV, xử lý đánh giá thấp ≤ 2 sao)
 
 ---
 
-## 2. Cách chạy ứng dụng
+## 2. Tính năng nổi bật
+
+- **Trang chủ (`/`, `/home`) & Bàn làm việc (`/workspace`) tách biệt:**
+  - **Trang chủ (`/`)**: Hiển thị chung cho mọi đối tượng (khách & người dùng đã đăng nhập); bấm logo SORA luôn quay về Trang chủ.
+  - **Bàn làm việc (`/workspace`)**: Giao diện **Action-First** theo từng vai trò (**Quản lý**, **Nhân viên**, **Giảng viên**, **Học viên**), tập trung vào bảng thao tác nhanh 1 chạm, lịch lớp hôm nay và danh sách việc cần xử lý ngay.
+- **Xác thực bằng Email & Mật khẩu (`/login`, `/register`, `/forgot-password`):**
+  - Hỗ trợ đăng nhập bằng Email + Mật khẩu (JWT), tự đăng ký tài khoản Hội viên mới và gửi email khôi phục mật khẩu qua **Firebase Authentication** (`Firebase:WebApiKey`).
+  - Hộp thư popup **Thông báo** lọc riêng theo từng tài khoản đang đăng nhập.
+- **Lịch lớp & Đặt chỗ linh hoạt (`/booking/schedule`, `/booking/create`):**
+  - Phân loại màu trực quan theo hình thức lớp (`1-1` đỏ, `1-2` xanh dương, `1-4` nâu).
+  - Tự do cấu hình giờ bắt đầu, thời lượng tập và chỉnh sửa giảng viên dạy thay trực tiếp trong thông tin lớp.
+- **Gói tập & Hội viên (`/packages/catalog`, `/payments/register`, `/members`):**
+  - Tạo, chỉnh sửa và xóa gói tập trong danh mục (Quản lý); chặn trùng SĐT khi tạo/cập nhật hồ sơ hội viên.
+- **Quản lý Voucher theo phiên (`/vouchers`):**
+  - Quy trình 3 tab (**Kho chương trình & Cấp mã** · **Phiên đã lấy mã** · **Lịch sử sử dụng**).
+  - Lấy mã theo số lượng qua popup, lưu gọn theo từng phiên và hỗ trợ **Xuất Excel (`.xlsx`)**.
+
+---
+
+## 3. Chạy ứng dụng & Kiểm thử ở Local
 
 Yêu cầu: **.NET SDK 10.0+**
 
 ```powershell
-dotnet build PilatesStudio.slnx
+# Biên dịch & chạy toàn bộ 26 unit test
+dotnet test PilatesStudio.slnx
+
+# Chạy ứng dụng web
 dotnet run --project src/PilatesStudio.Web/PilatesStudio.Web.csproj
 ```
 
 ---
 
-## 3. Hướng dẫn kiểm thử nhanh theo Nghiệp vụ v1.2 (4 Vai trò)
+## 4. Cấu hình & Deploy lên Render.com (Docker)
 
-Trên thanh **TopBar** góc phải có bộ chuyển đổi **4 vai trò**: **Quản lý (Manager)**, **Nhân viên (Staff)**, **HLV (Instructor)**, **Học viên (Member)**.
+Dự án đã có sẵn [`Dockerfile`](Dockerfile) chuẩn `.NET 10`. Khi deploy lên **Render.com** (chọn Runtime: **Docker**), cần khai báo các biến môi trường sau trong phần **Environment Variables**:
 
-1. **Phân quyền 4 vai trò & Cấp tài khoản (`/accounts`)**:
-   - Học viên không tự đăng ký; **Nhân viên** tạo tài khoản học viên tại quầy → sinh mật khẩu tạm hiển thị 1 lần và buộc đổi mật khẩu khi đăng nhập lần đầu.
-   - **Quản lý** tạo/khóa tài khoản Nhân viên và HLV.
-2. **Gói tập & Lớp học theo hình thức `1-1`, `1-2`, `1-4` + Đặt trước 3 ngày & Thông báo Phòng tập (`/booking/schedule`)**:
-   - **Quy tắc CL-15**: Học viên đăng ký gói hình thức nào (`1-1`, `1-2`, `1-4`) chỉ đặt được lớp thuộc đúng hình thức đó (VD: Học viên Trần Bảo Ngọc `mem-02` có gói `1-2` sẽ bị khóa khi đặt lớp `1-4`).
-   - **Đặt trước 3 ngày (72 giờ)**: Các lớp cách dưới 3 ngày tự động khóa nút tự đặt online đối với Học viên (Nhân viên/Quản lý vẫn đặt hộ được tại quầy kèm Audit Log `CL-13`).
-   - **Hiển thị & Thông báo Phòng tập**: Mọi lớp học hiển thị rõ `📍 Phòng tập`; Học viên có khung **"🔔 Thông báo Lịch tập & Phòng tập"** ngay trên Dashboard và trang Lịch.
-3. **Quản lý Voucher dành riêng cho Quản lý (`/vouchers` & `/payments/register`)**:
-   - Hỗ trợ **1 mã dùng 1 lần (`SingleUse`)** (có tính năng phát hành hàng loạt lô mã) và **1 mã dùng nhiều lần có thời hạn (`MultiUse`)**.
-   - Nhân viên/Học viên chỉ nhập/áp mã tại `/payments/register`; truy cập `/vouchers` bằng vai trò Nhân viên sẽ bị chặn.
-4. **Học viên đánh giá lớp đã học (`/ratings` & Dashboard 4 vai trò)**:
-   - Chỉ buổi đã điểm danh **`Có mặt` (`Attended`)** mới đánh giá được trong vòng 7 ngày (sửa trong 24 giờ); buổi `No-show` bị chặn (`RT-01`, `RT-02`).
-   - Nhận xét mặc định **ẩn danh với HLV** (`RT-03`); điểm trung bình HLV chỉ hiển thị khi có từ 3 đánh giá trở lên (`RT-04`).
-   - Đánh giá thấp (`≤ 2 sao`) tự động sinh cảnh báo cho Quản lý & Nhân viên CSKH theo dõi (`Mới → Đang xử lý → Đã xử lý`, `RT-05`); Quản lý có quyền ẩn nhận xét vi phạm kèm Audit Log (`RT-06`).
+| Biến môi trường | Bắt buộc | Mô tả |
+|---|---|---|
+| `Jwt__SecretKey` | Có (Production) | Chuỗi bí mật ký JWT (tối thiểu 32 ký tự) |
+| `Firebase__WebApiKey` | Tùy chọn | Web API Key của Firebase Auth để gửi email khôi phục mật khẩu |
