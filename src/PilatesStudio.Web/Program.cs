@@ -4,7 +4,6 @@ using PilatesStudio.Web.Endpoints;
 using PilatesStudio.Web.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseStaticWebAssets();
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -36,6 +35,7 @@ if (!app.Environment.IsDevelopment())
 app.UseStudioSecurityHeaders();
 app.UseRateLimiter();
 app.UseStaticFiles();
+app.MapStaticAssets();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
