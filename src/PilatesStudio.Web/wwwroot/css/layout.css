@@ -14,7 +14,7 @@
 .top-utility-bar {
     position: relative;
     z-index: 65;
-    background: linear-gradient(90deg, #242A17 0%, #303720 50%, #384025 100%);
+    background: #2C331D;
     color: var(--sora-cream);
     font-size: 0.8125rem;
     border-bottom: 1px solid rgba(223, 192, 138, 0.18);
@@ -467,7 +467,7 @@
 .scroll-progress-fill {
     width: 100%;
     height: 100%;
-    background: var(--gradient-gold);
+    background: var(--sora-gold);
     transform-origin: left center;
     transform: scaleX(0);
     transition: transform 0.08s linear;
@@ -589,7 +589,7 @@
 }
 
 .top-nav-links>a.active {
-    background: var(--gradient-olive);
+    background: var(--sora-olive);
     color: var(--sora-ivory);
     box-shadow: 0 4px 12px rgba(52, 59, 34, 0.18);
 }
@@ -602,7 +602,7 @@
 .top-nav-links>a.nav-cta-pill {
     position: relative;
     overflow: hidden;
-    background: var(--gradient-olive);
+    background: var(--sora-olive);
     color: var(--sora-ivory);
     padding: 10px 22px;
     margin-left: 8px;
@@ -695,7 +695,7 @@ details.nav-more[open]>summary {
 }
 
 .nav-more-menu a.active {
-    background: var(--gradient-olive);
+    background: var(--sora-olive);
     color: var(--sora-ivory);
 }
 
@@ -773,7 +773,7 @@ details.nav-more[open]>summary {
     width: 58px;
     height: 2.5px;
     border-radius: var(--radius-pill);
-    background: var(--gradient-gold);
+    background: var(--sora-gold);
 }
 
 .page-subtitle {
@@ -788,7 +788,7 @@ details.nav-more[open]>summary {
     position: relative;
     overflow: hidden;
     margin-top: auto;
-    background: linear-gradient(150deg, #232917 0%, #303720 52%, #3D4628 100%);
+    background: #2B321C;
     color: var(--sora-cream);
     border-top: 2px solid var(--sora-gold);
     padding: var(--space-6) clamp(20px, 4vw, 48px) var(--space-3);

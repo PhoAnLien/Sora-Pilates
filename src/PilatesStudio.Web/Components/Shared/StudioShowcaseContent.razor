@@ -1,0 +1,336 @@
+@inject ICurrentUserContext UserContext
+@inject INewsService NewsService
+
+@* Hero Banner SORA Boutique: Ánh nắng buổi sớm, con dấu xoay logo SORA *@
+<section class="sora-hero-banner">
+    <div class="sora-hero-grid">
+        <div class="sora-hero-content">
+            <div class="sora-hero-kicker-pill">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span>SORA Boutique Studio · Mở cửa 07:00 – 20:00</span>
+            </div>
+
+            <span class="sora-hero-script">Thân, tâm, trí</span>
+
+            <h1>Chậm lại một chút, <em>cơ thể sẽ nhẹ hơn.</em></h1>
+
+            <p class="sora-hero-sub">
+                Cùng SORA kiến tạo một không gian tập luyện chất lượng, nơi mỗi người được chăm sóc trọn vẹn cho thân – tâm – trí bằng phương pháp Reformer chuẩn quốc tế.
+            </p>
+
+            <div class="sora-hero-actions">
+                @if (UserContext.IsAuthenticated)
+                {
+                    <a class="btn btn-primary" href="workspace">
+                        <span>Vào bàn làm việc</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                    </a>
+                    <a class="sora-hero-link" href="booking/schedule">
+                        <span>Mở lịch lớp tuần</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                    </a>
+                }
+                else
+                {
+                    <a class="btn btn-primary" href="register">
+                        <span>Đăng ký tài khoản</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                    </a>
+                    <a class="sora-hero-link" href="packages/catalog">
+                        <span>Xem các gói tập</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                    </a>
+                }
+            </div>
+        </div>
+
+        <div class="sora-hero-stage">
+            <div class="sora-hero-glow" aria-hidden="true"></div>
+            <div class="sora-hero-sun-clip" aria-hidden="true">
+                <div class="sora-hero-sun"></div>
+            </div>
+            <div class="sora-hero-arch-frame" aria-hidden="true"></div>
+
+            <div class="sora-hero-arch">
+                <img src="images/sora-hero-studio.jpg" alt="Không gian phòng tập SORA Pilates &amp; Yoga ngập nắng sớm" width="460" height="524" class="sora-hero-bg" />
+            </div>
+
+            <div class="sora-stamp-badge" title="SORA Pilates &amp; Yoga – Thân, Tâm, Trí">
+                <svg class="sora-stamp-ring" viewBox="0 0 100 100" aria-hidden="true">
+                    <defs>
+                        <path id="soraStampPath" d="M 50,50 m -38,0 a 38,38 0 1,1 76,0 a 38,38 0 1,1 -76,0" />
+                    </defs>
+                    <text>
+                        <textPath href="#soraStampPath" startOffset="0%">SORA PILATES &amp; YOGA • THÂN • TÂM • TRÍ • </textPath>
+                    </text>
+                </svg>
+                <img src="images/sora-logo.jpg" alt="Logo SORA Pilates &amp; Yoga" width="54" height="54" class="sora-stamp-core" />
+            </div>
+
+            <div class="sora-hero-float-card">
+                <div class="hero-float-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                </div>
+                <div class="hero-float-text">
+                    <strong>Phòng tập ánh sáng tự nhiên</strong>
+                    <span>Reformer 1-1 · 1-2 · 1-4 · 60 phút</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <svg class="sora-horizon-waves" viewBox="0 0 1200 22" preserveAspectRatio="none" aria-hidden="true">
+        <path class="sora-wave-olive" d="M0 12 Q 360 2 720 11 T 1200 9" />
+        <path class="sora-wave-taupe" d="M0 18 Q 420 10 780 17 T 1200 16" />
+    </svg>
+</section>
+
+<section class="sora-marquee-band" aria-label="Triết lý tập luyện SORA">
+    <div class="sora-marquee-track">
+        <div class="sora-marquee-group">
+            <span class="sora-marquee-item">Maple Reformer</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Hơi thở &amp; Cơ lõi sâu</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Lớp nhỏ 1-1 · 1-2 · 1-4</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Chuẩn BASI &amp; Polestar</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Thân · Tâm · Trí</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Phục hồi cơ thể</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+            <span class="sora-marquee-item">Không gian yên tĩnh</span>
+            <span class="sora-marquee-star" aria-hidden="true">✦</span>
+        </div>
+        <div class="sora-marquee-group" aria-hidden="true">
+            <span class="sora-marquee-item">Maple Reformer</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Hơi thở &amp; Cơ lõi sâu</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Lớp nhỏ 1-1 · 1-2 · 1-4</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Chuẩn BASI &amp; Polestar</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Thân · Tâm · Trí</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Phục hồi cơ thể</span>
+            <span class="sora-marquee-star">✦</span>
+            <span class="sora-marquee-item">Không gian yên tĩnh</span>
+            <span class="sora-marquee-star">✦</span>
+        </div>
+    </div>
+</section>
+
+<div class="week-swipe-hint">← Lướt ngang để xem 3 điểm nổi bật →</div>
+<section class="sora-signature-strip" aria-label="Thân, tâm, trí tại SORA">
+    <div class="signature-item" data-reveal data-delay="1">
+        <div class="signature-top-row">
+            <div class="signature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M3 16h18M5 16v3M19 16v3M7 11h10l1 5H6z"/></svg>
+            </div>
+            <span class="signature-tag">01 · Thiết bị</span>
+        </div>
+        <h3>Maple Reformer</h3>
+        <p>Khung gỗ sồi tự nhiên và hệ lò xo kháng lực êm mượt, nâng đỡ từng đốt sống an toàn và chuẩn xác.</p>
+    </div>
+
+    <div class="signature-item" data-reveal data-delay="2">
+        <div class="signature-top-row">
+            <div class="signature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <span class="signature-tag">02 · Sĩ số</span>
+        </div>
+        <h3>Lớp nhỏ 1-1, 1-2 và 1-4</h3>
+        <p>Sĩ số giới hạn tối đa bốn học viên để giảng viên theo sát và chỉnh tư thế tỉ mỉ theo từng nhịp thở.</p>
+    </div>
+
+    <div class="signature-item" data-reveal data-delay="3">
+        <div class="signature-top-row">
+            <div class="signature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <span class="signature-tag">03 · Lịch tập</span>
+        </div>
+        <h3>Chọn lớp linh hoạt</h3>
+        <p>Xem lịch tập trực quan theo tuần, chủ động đặt hoặc đổi giờ thuận tiện và nhận nhắc phòng tập trước buổi học.</p>
+    </div>
+</section>
+
+<section class="sora-showcase-section">
+    <div class="sora-section-heading centered" data-reveal>
+        <span class="sora-section-kicker">Tinh hoa chuyển động</span>
+        <h2>Sáu giá trị cốt lõi <em>tại SORA</em></h2>
+        <p>Chú trọng độ chính xác trong từng chuyển động, hơi thở điềm tĩnh và sự chăm sóc dành riêng cho mỗi cơ thể.</p>
+    </div>
+
+    <div class="pillar-hub-grid">
+        <div class="pillar-col pillar-col-left">
+            <div class="pillar-item" data-reveal="left" data-delay="1">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+                    </div>
+                    <span class="pillar-index">01</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Đánh giá thể trạng 1-1</h3>
+                    <p>Đo cân bằng cột sống, khớp hông và nhịp thở trước khi xếp giáo trình tập luyện riêng.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="left" data-delay="2">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 12h10M12 8v8"/></svg>
+                    </div>
+                    <span class="pillar-index">02</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Nhóm nhỏ 1-1, 1-2 và 1-4</h3>
+                    <p>Giới hạn sĩ số tối đa bốn học viên để giảng viên theo sát và điều chỉnh từng tư thế.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="left" data-delay="3">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M3 15h18M5 15v3M19 15v3M7 11h10l1 4H6z"/></svg>
+                    </div>
+                    <span class="pillar-index">03</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Máy Maple Reformer chuẩn quốc tế</h3>
+                    <p>Khung gỗ sồi tự nhiên và hệ lò xo kháng lực êm ái, an toàn cho cột sống.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="pillar-centerpiece-stage" data-reveal="scale" data-delay="2">
+            <div class="pillar-orbit-ring" aria-hidden="true"></div>
+            <div class="pillar-centerpiece">
+                <img src="images/sora-reformer-pillar.jpg" alt="Dụng cụ gỗ sồi, nút bần và khăn linen tại SORA Pilates" width="290" height="402" loading="lazy" />
+                <div class="pillar-centerpiece-caption">SORA Craft · 60 phút tĩnh tại</div>
+            </div>
+        </div>
+
+        <div class="pillar-col pillar-col-right">
+            <div class="pillar-item" data-reveal="right" data-delay="1">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 3c4 4 6 8 0 13-6-5-4-9 0-13z"/><path d="M5 19h14"/></svg>
+                    </div>
+                    <span class="pillar-index">04</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Hơi thở và cơ lõi sâu</h3>
+                    <p>Kích hoạt cơ bụng ngang và cơ sàn chậu giúp dáng đứng thanh thoát, giảm đau thắt lưng.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="right" data-delay="2">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                    </div>
+                    <span class="pillar-index">05</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Phục hồi sau sinh và văn phòng</h3>
+                    <p>Bài tập cá nhân hóa hỗ trợ khép cơ bụng, mở vai gáy và phục hồi năng lượng bền bỉ.</p>
+                </div>
+            </div>
+            <div class="pillar-item" data-reveal="right" data-delay="3">
+                <div class="pillar-icon-wrap">
+                    <div class="pillar-icon-line" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+                    </div>
+                    <span class="pillar-index">06</span>
+                </div>
+                <div class="pillar-text">
+                    <h3>Không gian nắng ấm xanh mát</h3>
+                    <p>Ánh sáng tự nhiên dịu nhẹ cùng cây xanh giúp tách biệt khỏi nhịp sống vội vã.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="feature-split-section">
+    <div class="feature-visual-stage" data-reveal="left">
+        <div class="feature-backdrop-card" aria-hidden="true"></div>
+        <div class="feature-photo-frame">
+            <img src="images/sora-editorial-studio.jpg" alt="Góc phòng tập SORA Pilates với ô cửa vòm ngập nắng, thảm linen và máy gỗ sồi" width="400" height="533" loading="lazy" />
+        </div>
+        <div class="feature-glass-pill">
+            <div class="feature-glass-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </div>
+            <div>
+                <strong>BASI &amp; Polestar</strong>
+                <span>Chuẩn giải phẫu học quốc tế</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="feature-editorial-copy" data-reveal="right">
+        <span class="sora-section-kicker">Chuẩn mực giảng dạy</span>
+        <h2>Nơi từng chuyển động <em>đều có chủ đích</em></h2>
+        <p class="feature-lead">
+            Mỗi buổi tập tại SORA là sự kết hợp giữa giải phẫu học chuẩn xác và nhịp điệu tĩnh tại của hơi thở, giúp cơ thể khỏe dẻo từ bên trong mà không gây áp lực lên khớp.
+        </p>
+
+        <div class="feature-highlights">
+            <a href="@(UserContext.IsAuthenticated ? "instructors/directory" : "login")" class="feature-highlight-row">
+                <strong>Đội ngũ giảng viên chứng chỉ quốc tế</strong>
+                <span>Chuyên môn BASI và Polestar, tận tâm theo sát và điều chỉnh biên độ cho từng buổi tập của bạn.</span>
+                <span class="row-action-link">@(UserContext.IsAuthenticated ? "Xem hồ sơ giảng viên" : "Đăng nhập để xem lịch giảng dạy") <span aria-hidden="true">→</span></span>
+            </a>
+            <a href="packages/catalog" class="feature-highlight-row">
+                <strong>Hệ thống gói tập linh hoạt 1-1, 1-2 và 1-4</strong>
+                <span>Minh bạch theo từng buổi tập thực tế. Gói 1-2 và 1-4 có thời hạn 1 tháng, chủ động chọn lớp đến trước 2 giờ.</span>
+                <span class="row-action-link">Xem danh mục gói tập <span aria-hidden="true">→</span></span>
+            </a>
+        </div>
+    </div>
+</section>
+
+@{
+    var latestNews = NewsService.GetLatestPublished(UserContext.CurrentBranchId, 3);
+}
+@if (latestNews.Count > 0)
+{
+    <section class="dashboard-news-section">
+        <div class="news-section-top" data-reveal>
+            <div class="sora-section-heading" style="margin-bottom:0;">
+                <span class="sora-section-kicker">Tạp chí SORA</span>
+                <h2>Bảng tin mới nhất <em>từ phòng tập</em></h2>
+                <p>Tin tức phòng tập, kiến thức Pilates và lịch ưu đãi mới cập nhật.</p>
+            </div>
+            <a class="sora-hero-link" href="news">
+                <span>Xem tất cả bài viết</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+        </div>
+        <div class="week-swipe-hint">← Lướt ngang để xem bảng tin mới →</div>
+        <div class="news-strip-grid">
+            @{
+                var newsIdx = 0;
+            }
+            @foreach (var article in latestNews)
+            {
+                newsIdx++;
+                <a href="news/@article.Id" class="news-strip-card" data-reveal data-delay="@newsIdx">
+                    <div>
+                        <div class="news-card-meta">
+                            <span class="badge badge-open">@article.Category</span>
+                            <span>@article.PublishedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy")</span>
+                        </div>
+                        <h3>@article.Title</h3>
+                        <p>@article.Summary</p>
+                    </div>
+                    <span class="news-card-readmore">Đọc chi tiết <span aria-hidden="true">→</span></span>
+                </a>
+            }
+        </div>
+    </section>
+}
+

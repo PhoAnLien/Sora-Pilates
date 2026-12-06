@@ -64,6 +64,9 @@ public class Voucher : AuditableEntity
     [MaxLength(100)]
     public string? DispensedBy { get; set; }
 
+    [MaxLength(40)]
+    public string? DispenseBatchId { get; set; }
+
     public ICollection<VoucherRedemption> Redemptions { get; set; } = new List<VoucherRedemption>();
 
     public VoucherStatus ComputeStatus(DateOnly today)

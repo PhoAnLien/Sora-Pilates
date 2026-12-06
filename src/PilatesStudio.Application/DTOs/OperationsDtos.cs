@@ -92,6 +92,18 @@ public sealed record DispenseVoucherResultDto(
     VoucherUsageType UsageType,
     DateOnly ValidUntil);
 
+public sealed record VoucherDispenseSessionDto(
+    string SessionId,
+    string CampaignKey,
+    string CampaignName,
+    VoucherUsageType UsageType,
+    DateTimeOffset DispensedAtUtc,
+    string DispensedBy,
+    DateOnly ValidUntil,
+    List<string> Codes,
+    int UsedCount,
+    int UnusedCount);
+
 public sealed class CreateRefundRequestDto
 {
     public string RegistrationOrderId { get; set; } = "";

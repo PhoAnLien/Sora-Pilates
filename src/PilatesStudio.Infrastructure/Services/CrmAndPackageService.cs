@@ -121,7 +121,7 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                     m.Id != req.ExistingMemberId);
 
                 if (duplicate is not null)
-                    return ServiceResult<string>.Fail($"Số điện thoại '{cleanPhone}' đã tồn tại trên hồ sơ hội viên '{duplicate.FullName}' ({duplicate.Id}). Vui lòng kiểm tra hoặc dùng chức năng Gộp hồ sơ trùng.");
+                    return ServiceResult<string>.Fail($"Số điện thoại '{cleanPhone}' đã tồn tại trên hồ sơ hội viên '{duplicate.FullName}' ({duplicate.Id}), không thể đăng ký hoặc điền trùng.");
 
                 var tags = req.TagsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(Sanitize)

@@ -221,28 +221,20 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
 
         var col = _db.Collection(collectionName);
         var snapshot = await col.GetSnapshotAsync();
-        if (snapshot.Count > 0)
+        var loaded = new List<T>();
+        foreach (var doc in snapshot.Documents)
         {
-            var loaded = new List<T>();
-            foreach (var doc in snapshot.Documents)
-            {
-                var raw = doc.ToDictionary().ToDictionary(k => k.Key, v => FirestoreValueToClr(v.Value));
-                var json = JsonSerializer.Serialize(raw);
-                var item = JsonSerializer.Deserialize<T>(json);
-                if (item is not null) loaded.Add(item);
-            }
-            if (loaded.Count > 0)
-            {
-                lock (syncLock)
-                {
-                    targetList.Clear();
-                    targetList.AddRange(loaded);
-                }
-                return;
-            }
+            var raw = doc.ToDictionary().ToDictionary(k => k.Key, v => FirestoreValueToClr(v.Value));
+            var json = JsonSerializer.Serialize(raw);
+            var item = JsonSerializer.Deserialize<T>(json);
+            if (item is not null) loaded.Add(item);
         }
 
-        await SyncCollectionAsync(collectionName, targetList, getId);
+        lock (syncLock)
+        {
+            targetList.Clear();
+            targetList.AddRange(loaded);
+        }
     }
 
     public async Task SyncCollectionAsync<T>(string collectionName, IEnumerable<T> items, Func<T, string> getId)

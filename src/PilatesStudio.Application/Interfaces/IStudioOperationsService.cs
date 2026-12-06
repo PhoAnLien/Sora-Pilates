@@ -18,6 +18,7 @@ public interface IStudioOperationsService
     ServiceResult<string> CreateOrUpdateVoucher(CreateOrUpdateVoucherRequest request);
     ServiceResult<List<string>> GenerateSingleUseVoucherBatch(BatchCreateVoucherRequest request);
     ServiceResult<DispenseVoucherResultDto> DispenseVoucherCodes(string campaignKey, int count);
+    IReadOnlyList<VoucherDispenseSessionDto> GetVoucherDispenseSessions();
     ServiceResult<bool> ToggleVoucherLock(string voucherId, bool lockVoucher, string reason);
     ServiceResult<bool> ToggleVoucherGroupLock(string campaignKey, bool lockVoucher, string reason);
     byte[] ExportVouchersExcel(string? campaignKey = null, IReadOnlyList<string>? onlyCodes = null);

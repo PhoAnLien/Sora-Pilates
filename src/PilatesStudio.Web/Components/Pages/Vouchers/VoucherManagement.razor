@@ -10,469 +10,642 @@
 }
 else
 {
+    var groups = OpsService.GetVoucherGroups(FilterUsageType, FilterStatus, SearchKeyword);
+    var pagedGroups = groups.ToPaged(CurrentPage, PageSize);
+    var dispenseSessions = OpsService.GetVoucherDispenseSessions();
+    var pagedSessions = dispenseSessions.ToPaged(SessionPage, SessionPageSize);
+    var redemptions = OpsService.GetVoucherRedemptions(campaignKey: SelectedCampaignForHistory);
+    var pagedRedemptions = redemptions.ToPaged(RedemptionPage, RedemptionPageSize);
+
     <div class="page-header">
         <div>
             <h1>Quản lý Voucher Ưu đãi</h1>
             <p class="page-subtitle">
-                Tạo mã tự sinh hoặc tùy chỉnh · Theo dõi số mã đã sử dụng / chưa sử dụng · Lấy mã theo giới hạn khả dụng &amp; xuất Excel (.xlsx)
+                Quy trình phát hành chương trình · Cấp phát mã theo phiên có kiểm soát · Đối soát lịch sử sử dụng &amp; xuất Excel (.xlsx)
             </p>
         </div>
         <div class="action-row">
-            <button class="btn btn-outline" @onclick="() => DownloadExcelAsync(null, null, null)">
-                Xuất Excel tất cả (.xlsx)
+            <button type="button" class="btn btn-primary" @onclick="OpenCreateModal">
+                + Tạo chương trình Voucher
             </button>
-            <a class="btn btn-outline" href="payments/register">Tới trang Đăng ký gói →</a>
+            <button type="button" class="btn btn-outline" @onclick="() => DownloadExcelAsync(null, null, null)">
+                Xuất Excel tổng (.xlsx)
+            </button>
+            <a class="btn btn-outline" href="payments/register">Đăng ký gói →</a>
         </div>
     </div>
+
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
     {
         <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
     }
 
-    var groups = OpsService.GetVoucherGroups(FilterUsageType, FilterStatus, SearchKeyword);
-    var pagedGroups = groups.ToPaged(CurrentPage, PageSize);
-    var redemptions = OpsService.GetVoucherRedemptions(campaignKey: SelectedCampaignForHistory);
-    var pagedRedemptions = redemptions.ToPaged(RedemptionPage, RedemptionPageSize);
-
-    var totalUsed = groups.Sum(g => g.UsedCount);
-    var totalUnused = groups.Sum(g => g.UnusedCount);
-    var totalAvailableToDispense = groups.Sum(g => g.AvailableToDispenseCount);
-
-    <div class="stat-grid" style="margin-bottom:18px;">
-        <div class="stat-card">
-            <div class="stat-label">Chương trình Voucher</div>
-            <div class="stat-value">@groups.Count</div>
-            <div class="stat-note">Đang hiển thị theo bộ lọc</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Đang hiệu lực</div>
-            <div class="stat-value" style="color:var(--success);">@groups.Count(g => g.Status == VoucherStatus.Active)</div>
-            <div class="stat-note">Còn @totalAvailableToDispense mã khả dụng để lấy</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Đã sử dụng</div>
-            <div class="stat-value" style="color:var(--primary);">@totalUsed</div>
-            <div class="stat-note">Tổng số mã / lượt học viên đã dùng</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Chưa sử dụng</div>
-            <div class="stat-value" style="color:var(--accent-hover);">@totalUnused</div>
-            <div class="stat-note">Tổng số mã / lượt còn hiệu lực hoặc chờ dùng</div>
+    @* Thanh điều hướng quy trình 3 bước chuyên nghiệp — bỏ các ô thống kê thừa *@
+    <div class="card" style="padding:12px 16px; margin-bottom:18px;">
+        <div class="action-row" style="justify-content:space-between; align-items:center;">
+            <div class="action-row">
+                <button type="button"
+                        class="btn @(ActiveTab == "campaigns" ? "btn-primary" : "btn-outline") btn-sm"
+                        @onclick='() => ActiveTab = "campaigns"'>
+                    1. Kho chương trình &amp; Cấp mã (@groups.Count)
+                </button>
+                <button type="button"
+                        class="btn @(ActiveTab == "sessions" ? "btn-primary" : "btn-outline") btn-sm"
+                        @onclick='() => ActiveTab = "sessions"'>
+                    2. Phiên đã lấy mã (@dispenseSessions.Count)
+                </button>
+                <button type="button"
+                        class="btn @(ActiveTab == "redemptions" ? "btn-primary" : "btn-outline") btn-sm"
+                        @onclick='() => ActiveTab = "redemptions"'>
+                    3. Lịch sử sử dụng (@redemptions.Count)
+                </button>
+            </div>
+            <span style="font-size:12px; color:var(--text-muted);">
+                Kho mã luôn được bảo mật — chỉ hiển thị mã chi tiết bên trong popup phiên cấp mã.
+            </span>
         </div>
     </div>
 
-    <div class="two-col">
-        @* Form tạo mới / phát hành hoặc cập nhật chương trình Voucher *@
+    @* TAB 1: KHO CHƯƠNG TRÌNH & CẤP MÃ *@
+    @if (ActiveTab == "campaigns")
+    {
         <div class="card">
-            <h3 style="margin-top:0;">
-                @(string.IsNullOrWhiteSpace(Form.ExistingVoucherId)
-                    ? "➕ Tạo / Phát hành Chương trình Voucher"
-                    : $"✏️ Cập nhật Chương trình ({Form.Name})")
-            </h3>
-
-            <div class="form-grid">
-                <div class="form-group">
-                    <label>Loại Voucher *</label>
-                    <select class="form-control" value="@Form.UsageType" @onchange="OnUsageTypeChanged" disabled="@(!string.IsNullOrWhiteSpace(Form.ExistingVoucherId))">
-                        <option value="@VoucherUsageType.SingleUse">Dùng 1 lần (1 mã / 1 khách)</option>
-                        <option value="@VoucherUsageType.MultiUse">Dùng nhiều lần (1 mã chung)</option>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                <h3 style="margin:0;">Danh sách Chương trình Voucher (@groups.Count)</h3>
+                <div class="schedule-filter-controls">
+                    <input class="form-control" style="width:220px;" placeholder="Tìm tên chương trình hoặc mã..." @bind="SearchKeyword" @bind:event="oninput" />
+                    <select class="form-control" style="width:170px;" value="@(FilterUsageType?.ToString() ?? "")" @onchange="OnFilterTypeChanged">
+                        <option value="">Tất cả loại mã</option>
+                        <option value="@VoucherUsageType.SingleUse">Dùng 1 lần</option>
+                        <option value="@VoucherUsageType.MultiUse">Dùng nhiều lần</option>
+                    </select>
+                    <select class="form-control" style="width:160px;" @bind="FilterStatus">
+                        <option value="All">Tất cả trạng thái</option>
+                        <option value="Active">Đang hiệu lực</option>
+                        <option value="UsedUp">Đã hết lượt</option>
+                        <option value="Expired">Đã hết hạn</option>
+                        <option value="Locked">Đã khóa</option>
                     </select>
                 </div>
-
-                @if (Form.UsageType == VoucherUsageType.SingleUse && string.IsNullOrWhiteSpace(Form.ExistingVoucherId))
-                {
-                    <div class="form-group">
-                        <label>Số lượng mã phát hành (1–200) *</label>
-                        <input type="number" class="form-control" min="1" max="200" @bind="CreateBatchCount" />
-                    </div>
-                }
-                else if (Form.UsageType == VoucherUsageType.MultiUse)
-                {
-                    <div class="form-group">
-                        <label>Tổng lượt dùng tối đa *</label>
-                        <input type="number" class="form-control" min="1" max="10000" @bind="Form.MaxTotalUses" />
-                    </div>
-                }
-                else
-                {
-                    <div class="form-group">
-                        <label>Chế độ áp dụng</label>
-                        <input class="form-control" value="Mỗi mã dùng 1 lần duy nhất" disabled />
-                    </div>
-                }
-
-                <div class="form-group">
-                    <label>Tên chương trình ưu đãi *</label>
-                    <input class="form-control" @bind="Form.Name" placeholder="VD: Ưu đãi VIP tháng 12 (Bắt buộc)" />
-                </div>
-
-                <div class="form-group">
-                    <label>@(Form.UsageType == VoucherUsageType.SingleUse && CreateBatchCount > 1 && string.IsNullOrWhiteSpace(Form.ExistingVoucherId) ? "Tiền tố mã (Để trống = tự sinh)" : "Mã voucher (Để trống = tự sinh)")</label>
-                    <div style="display:flex; gap:6px;">
-                        <input class="form-control"
-                               @bind="Form.Code"
-                               placeholder="@(Form.UsageType == VoucherUsageType.SingleUse && CreateBatchCount > 1 ? "VD: VIP1 (để trống = tự sinh)" : "Để trống để hệ thống tự đặt làm mã")"
-                               disabled="@(!string.IsNullOrWhiteSpace(Form.ExistingVoucherId) && IsEditingMultiCodeGroup)" />
-                        @if (string.IsNullOrWhiteSpace(Form.ExistingVoucherId) && (Form.UsageType == VoucherUsageType.MultiUse || CreateBatchCount == 1))
-                        {
-                            <button type="button" class="btn btn-outline btn-sm" @onclick="PreviewAutoGeneratedCode" title="Sinh thử một mã">
-                                Tự sinh
-                            </button>
-                        }
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label>Hình thức giảm giá *</label>
-                    <select class="form-control" @bind="Form.DiscountType">
-                        <option value="@VoucherDiscountType.FixedAmountVnd">Giảm số tiền cố định (VNĐ)</option>
-                        <option value="@VoucherDiscountType.Percent">Giảm theo Phần trăm (%)</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>@(Form.DiscountType == VoucherDiscountType.Percent ? "Mức giảm (%)" : "Số tiền giảm (VNĐ)") *</label>
-                    <input type="number" class="form-control" min="1" @bind="Form.DiscountValue" />
-                </div>
-                @if (Form.DiscountType == VoucherDiscountType.Percent)
-                {
-                    <div class="form-group">
-                        <label>Mức giảm tối đa (VNĐ)</label>
-                        <input type="number" class="form-control" step="50000" min="0" @bind="Form.MaxDiscountVnd" />
-                    </div>
-                }
-                <div class="form-group">
-                    <label>Học phí tối thiểu (VNĐ)</label>
-                    <input type="number" class="form-control" step="500000" min="0" @bind="Form.MinTuitionVnd" />
-                </div>
-                <div class="form-group">
-                    <label>Hình thức gói áp dụng</label>
-                    <select class="form-control" value="@(Form.ApplicableFormat?.ToString() ?? "")" @onchange="OnApplicableFormatChanged">
-                        <option value="">Tất cả (1-1, 1-2, 1-4)</option>
-                        <option value="@ClassFormat.OneToOne">Chỉ gói 1-1 (Private)</option>
-                        <option value="@ClassFormat.OneToTwo">Chỉ gói 1-2 (Duo)</option>
-                        <option value="@ClassFormat.OneToFour">Chỉ gói 1-4 (Nhóm nhỏ)</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Hiệu lực từ ngày *</label>
-                    <input type="date" class="form-control" @bind="Form.ValidFrom" />
-                </div>
-                <div class="form-group">
-                    <label>Hết hạn ngày *</label>
-                    <input type="date" class="form-control" @bind="Form.ValidUntil" />
-                </div>
-
-                @if (Form.UsageType == VoucherUsageType.MultiUse)
-                {
-                    <div class="form-group">
-                        <label>Giới hạn lượt / Học viên *</label>
-                        <input type="number" class="form-control" min="1" max="50" @bind="Form.MaxUsesPerMember" />
-                    </div>
-                }
             </div>
 
-            <div style="margin-top:10px; display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
-                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                    <input type="checkbox" @bind="Form.OnlyForNewMembers" />
-                    Chỉ áp dụng cho học viên đăng ký gói lần đầu
-                </label>
-            </div>
-
-            <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;">
-                <button class="btn btn-primary" @onclick="HandleSaveVoucher">
-                    @if (!string.IsNullOrWhiteSpace(Form.ExistingVoucherId))
-                    {
-                        <span>💾 Lưu cập nhật</span>
-                    }
-                    else if (Form.UsageType == VoucherUsageType.SingleUse && CreateBatchCount > 1)
-                    {
-                        <span>⚡ Phát hành @CreateBatchCount mã Voucher</span>
-                    }
-                    else
-                    {
-                        <span>➕ Tạo Voucher</span>
-                    }
-                </button>
-                <button class="btn btn-outline" @onclick="ResetForm">Làm mới</button>
-            </div>
-        </div>
-
-        @* Khung hiển thị mã vừa lấy / vừa tạo & Xuất Excel *@
-        <div class="card">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-                <h3 style="margin:0;">🎟️ Kết quả Lấy mã &amp; Xuất Excel</h3>
-                @if (LastResultCodes.Count > 0)
-                {
-                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <button type="button" class="btn btn-outline btn-sm" @onclick="CopyAllLastCodesAsync">
-                            📋 Sao chép tất cả (@LastResultCodes.Count)
-                        </button>
-                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => DownloadExcelAsync(null, LastResultCodes, LastResultLabel)">
-                            📥 Xuất Excel (.xlsx)
-                        </button>
-                    </div>
-                }
-            </div>
-
-            @if (LastResultCodes.Count > 0)
+            @if (pagedGroups.Items.Count == 0)
             {
-                <div style="padding:12px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-sm);">
-                    <div style="font-size:13px; font-weight:700; color:var(--primary); margin-bottom:4px;">
-                        @LastResultHeading
-                    </div>
-                    @if (!string.IsNullOrWhiteSpace(LastResultSubnote))
-                    {
-                        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
-                            @LastResultSubnote
-                        </div>
-                    }
-                    <div style="display:flex; flex-wrap:wrap; gap:7px; max-height:240px; overflow-y:auto;">
-                        @foreach (var c in LastResultCodes)
-                        {
-                            <button type="button"
-                                    class="btn btn-outline btn-sm"
-                                    style="font-family:monospace; font-size:13px; font-weight:700; background:#fff;"
-                                    @onclick="() => CopySingleCodeAsync(c)"
-                                    title="Bấm để sao chép mã">
-                                @c
-                            </button>
-                        }
-                    </div>
+                <div style="padding:24px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:var(--radius-sm);">
+                    Chưa có chương trình voucher nào khớp bộ lọc. Nhấn <strong>+ Tạo chương trình Voucher</strong> để bắt đầu.
                 </div>
             }
             else
             {
-                <div style="padding:18px; background:var(--surface-alt); border-radius:var(--radius-sm); font-size:13px; color:var(--text-muted); line-height:1.6;">
-                    <strong style="color:var(--text);">Bảo mật kho mã:</strong> Danh sách bên dưới chỉ hiển thị số lượng mã <strong>Đã sử dụng</strong> và <strong>Chưa sử dụng</strong>, không công khai mã chi tiết.<br /><br />
-                    • Để <strong>tạo mới</strong>: bắt buộc nhập <em>Tên chương trình ưu đãi</em>; ô <em>Mã voucher</em> có thể để trống để hệ thống tự sinh mã duy nhất và hỗ trợ xuất file Excel.<br />
-                    • Để <strong>cấp phát</strong> cho khách: nhập số lượng ở cột <em>Lấy mã</em> của chương trình bất kỳ (tối đa đúng bằng <strong>số mã khả dụng còn lại</strong>) rồi bấm <strong>Lấy mã</strong>.
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Chương trình &amp; Điều kiện</th>
+                                <th>Mức giảm &amp; Hiệu lực</th>
+                                <th style="min-width:210px;">Tồn kho &amp; Tiến độ</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var g in pagedGroups.Items)
+                            {
+                                var totalPool = g.UsedCount + g.UnusedCount;
+                                var usedPct = totalPool > 0 ? Math.Min(100, (int)Math.Round(g.UsedCount * 100.0 / totalPool)) : 0;
+                                <tr>
+                                    <td>
+                                        <div style="font-weight:700; color:var(--primary);">@g.CampaignName</div>
+                                        <div class="badge-group" style="margin-top:6px;">
+                                            @if (g.UsageType == VoucherUsageType.SingleUse)
+                                            {
+                                                <span class="badge badge-warn">1 lần · @g.TotalCodeCount mã</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge badge-info">Nhiều lần (≤ @g.MaxUsesPerMember lần/HV)</span>
+                                            }
+                                            @if (g.ApplicableFormat.HasValue)
+                                            {
+                                                <StatusBadge FormatOfClass="g.ApplicableFormat.Value" />
+                                            }
+                                            @if (g.OnlyForNewMembers)
+                                            {
+                                                <span class="badge badge-muted">Khách mới</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (g.DiscountType == VoucherDiscountType.Percent)
+                                        {
+                                            <strong>Giảm @g.DiscountValue%</strong>
+                                            <div style="font-size:11.5px; color:var(--text-muted);">Tối đa @g.MaxDiscountVnd.ToString("N0") đ</div>
+                                        }
+                                        else
+                                        {
+                                            <strong>Giảm @g.DiscountValue.ToString("N0") đ</strong>
+                                        }
+                                        <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
+                                            @g.ValidFrom.ToString("dd/MM/yyyy") → <strong>@g.ValidUntil.ToString("dd/MM/yyyy")</strong>
+                                        </div>
+                                        <div style="margin-top:5px;">
+                                            @switch (g.Status)
+                                            {
+                                                case VoucherStatus.Active:
+                                                    <span class="badge badge-open">Đang hiệu lực</span>
+                                                    break;
+                                                case VoucherStatus.UsedUp:
+                                                    <span class="badge badge-muted">Đã hết lượt</span>
+                                                    break;
+                                                case VoucherStatus.Expired:
+                                                    <span class="badge badge-full">Đã hết hạn</span>
+                                                    break;
+                                                case VoucherStatus.Locked:
+                                                    <span class="badge badge-warn">Đã khóa</span>
+                                                    break;
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
+                                            <span>Đã dùng: <strong>@g.UsedCount</strong></span>
+                                            @if (g.UsageType == VoucherUsageType.SingleUse)
+                                            {
+                                                <span>Khả dụng lấy: <strong style="color:var(--success);">@g.AvailableToDispenseCount mã</strong></span>
+                                            }
+                                            else
+                                            {
+                                                <span>Mã dùng chung: <strong style="color:var(--success);">còn @g.UnusedCount lượt</strong></span>
+                                            }
+                                        </div>
+                                        <div class="cap-bar">
+                                            <div class="cap-bar-fill" style="width:@(usedPct)%;"></div>
+                                        </div>
+                                        <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
+                                            @if (g.UsageType == VoucherUsageType.SingleUse)
+                                            {
+                                                <span>Chờ khách dùng: <strong>@g.DispensedPendingCount</strong> · Còn lại: <strong>@g.UnusedCount</strong> mã</span>
+                                            }
+                                            else
+                                            {
+                                                <span>1 mã dùng chung cho nhiều học viên</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="action-row">
+                                            @if (g.AvailableToDispenseCount > 0)
+                                            {
+                                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenDispenseModal(g)">
+                                                    @(g.UsageType == VoucherUsageType.SingleUse ? "Lấy mã" : "Xem mã chung")
+                                                </button>
+                                            }
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenEditModal(g)">
+                                                Sửa
+                                            </button>
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => DownloadExcelAsync(g.CampaignKey, null, g.CampaignName)">
+                                                Excel
+                                            </button>
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => ViewRedemptionsForCampaign(g.CampaignKey)">
+                                                Lịch sử (@g.UsedCount)
+                                            </button>
+                                            @if (!g.IsLocked)
+                                            {
+                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ToggleGroupLock(g, true)">Khóa</button>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => ToggleGroupLock(g, false)">Mở</button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedGroups.TotalCount"
+                       PageChanged="p => CurrentPage = p"
+                       PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
+            }
+        </div>
+    }
+
+    @* TAB 2: PHIÊN ĐÃ LẤY MÃ (CHỈ HIỂN THỊ PHIÊN, BẤM XEM MÃ ĐỂ MỞ POPUP ĐẦY ĐỦ) *@
+    else if (ActiveTab == "sessions")
+    {
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                <div>
+                    <h3 style="margin:0;">Danh sách Phiên đã lấy mã (@dispenseSessions.Count phiên)</h3>
+                    <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
+                        Mỗi dòng đại diện cho một phiên lấy mã. Bấm <strong>Xem mã</strong> để mở popup toàn bộ mã trong phiên hoặc <strong>Xuất Excel</strong> trực tiếp.
+                    </div>
+                </div>
+            </div>
+
+            @if (pagedSessions.Items.Count == 0)
+            {
+                <div style="padding:24px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:var(--radius-sm);">
+                    Chưa có phiên lấy mã nào. Chuyển sang tab <strong>1. Kho chương trình &amp; Cấp mã</strong> và bấm <strong>Lấy mã</strong> để tạo phiên mới.
                 </div>
             }
-        </div>
-    </div>
-
-    @* Bảng Chương trình Voucher (chỉ hiện số đã dùng / chưa dùng + nút Lấy mã & Xuất Excel) *@
-    <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-            <h3 style="margin:0;">📋 Danh sách Chương trình Voucher (@groups.Count)</h3>
-            <div class="schedule-filter-controls">
-                <input class="form-control" style="width:210px;" placeholder="Tìm tên chương trình hoặc mã..." @bind="SearchKeyword" @bind:event="oninput" />
-                <select class="form-control" style="width:170px;" value="@(FilterUsageType?.ToString() ?? "")" @onchange="OnFilterTypeChanged">
-                    <option value="">Tất cả loại mã</option>
-                    <option value="@VoucherUsageType.SingleUse">Dùng 1 lần</option>
-                    <option value="@VoucherUsageType.MultiUse">Dùng nhiều lần</option>
-                </select>
-                <select class="form-control" style="width:160px;" @bind="FilterStatus">
-                    <option value="All">Tất cả trạng thái</option>
-                    <option value="Active">Đang hiệu lực</option>
-                    <option value="UsedUp">Đã hết lượt</option>
-                    <option value="Expired">Đã hết hạn</option>
-                    <option value="Locked">Đã khóa</option>
-                </select>
-            </div>
-        </div>
-
-        <div class="table-wrap">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Chương trình &amp; Điều kiện</th>
-                        <th>Mức giảm &amp; Thời hạn</th>
-                        <th>Đã sử dụng</th>
-                        <th>Chưa sử dụng</th>
-                        <th>Lấy mã (Khả dụng)</th>
-                        <th>Thao tác &amp; Xuất Excel</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var g in pagedGroups.Items)
-                    {
-                        var maxAvail = g.AvailableToDispenseCount;
-                        var requestedCount = GetDispenseCount(g);
-                        <tr>
-                            <td>
-                                <div><strong>@g.CampaignName</strong></div>
-                                <div class="badge-group" style="margin-top:6px;">
-                                    @if (g.UsageType == VoucherUsageType.SingleUse)
-                                    {
-                                        <span class="badge badge-warn">1 lần · Tổng @g.TotalCodeCount mã</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="badge badge-info">Nhiều lần (≤ @g.MaxUsesPerMember lần/HV)</span>
-                                    }
-                                    @if (g.ApplicableFormat.HasValue)
-                                    {
-                                        <StatusBadge FormatOfClass="g.ApplicableFormat.Value" />
-                                    }
-                                    @if (g.OnlyForNewMembers)
-                                    {
-                                        <span class="badge badge-muted">Khách mới</span>
-                                    }
-                                </div>
-                            </td>
-                            <td>
-                                @if (g.DiscountType == VoucherDiscountType.Percent)
-                                {
-                                    <strong>Giảm @g.DiscountValue%</strong>
-                                    <div style="font-size:11.5px; color:var(--text-muted);">Tối đa @g.MaxDiscountVnd.ToString("N0") đ</div>
-                                }
-                                else
-                                {
-                                    <strong>Giảm @g.DiscountValue.ToString("N0") đ</strong>
-                                }
-                                <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
-                                    @g.ValidFrom.ToString("dd/MM/yyyy") → <strong>@g.ValidUntil.ToString("dd/MM/yyyy")</strong>
-                                </div>
-                                <div style="margin-top:4px;">
-                                    @switch (g.Status)
-                                    {
-                                        case VoucherStatus.Active:
-                                            <span class="badge badge-open">Đang hiệu lực</span>
-                                            break;
-                                        case VoucherStatus.UsedUp:
-                                            <span class="badge badge-muted">Đã hết lượt</span>
-                                            break;
-                                        case VoucherStatus.Expired:
-                                            <span class="badge badge-full">Đã hết hạn</span>
-                                            break;
-                                        case VoucherStatus.Locked:
-                                            <span class="badge badge-warn">🔒 Đã khóa</span>
-                                            break;
-                                    }
-                                </div>
-                            </td>
-                            <td>
-                                <strong style="font-size:16px; color:var(--primary);">@g.UsedCount</strong>
-                                <span style="font-size:12px; color:var(--text-muted);">@(g.UsageType == VoucherUsageType.SingleUse ? "mã" : "lượt")</span>
-                            </td>
-                            <td>
-                                <strong style="font-size:16px; color:var(--success);">@g.UnusedCount</strong>
-                                <span style="font-size:12px; color:var(--text-muted);">@(g.UsageType == VoucherUsageType.SingleUse ? "mã" : "lượt")</span>
-                                @if (g.UsageType == VoucherUsageType.SingleUse)
-                                {
-                                    <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
-                                        Khả dụng lấy: <strong>@g.AvailableToDispenseCount</strong>
-                                        @if (g.DispensedPendingCount > 0)
-                                        {
-                                            <span> · Chờ khách dùng: @g.DispensedPendingCount</span>
-                                        }
-                                    </div>
-                                }
-                            </td>
-                            <td>
-                                @if (maxAvail > 0)
-                                {
-                                    <div class="action-row">
-                                        <input type="number"
-                                               class="form-control"
-                                               style="width:76px; height:36px; padding:4px 8px;"
-                                               min="1"
-                                               max="@maxAvail"
-                                               value="@requestedCount"
-                                               @onchange="e => SetDispenseCount(g.CampaignKey, maxAvail, e)" />
-                                        <button class="btn btn-primary btn-sm" @onclick="() => HandleDispenseCodes(g)">
-                                            Lấy mã
-                                        </button>
-                                    </div>
-                                    <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">
-                                        @(g.UsageType == VoucherUsageType.SingleUse
-                                            ? $"Giới hạn tối đa {maxAvail} mã khả dụng"
-                                            : $"Tối đa {maxAvail} mã dùng chung ({g.UnusedCount} lượt)")
-                                    </div>
-                                }
-                                else
-                                {
-                                    <span style="font-size:12px; color:var(--text-muted);">Không còn mã khả dụng</span>
-                                }
-                            </td>
-                            <td>
-                                <div class="action-row">
-                                    <button class="btn btn-outline btn-sm" @onclick="() => DownloadExcelAsync(g.CampaignKey, null, g.CampaignName)" title="Xuất file Excel kèm cột Đã sử dụng / Chưa sử dụng">
-                                        Excel
-                                    </button>
-                                    <button class="btn btn-outline btn-sm" @onclick="() => LoadForEditGroup(g)">Sửa</button>
-                                    <button class="btn btn-outline btn-sm" @onclick="() => SelectHistoryCampaign(g.CampaignKey)">
-                                        Lịch sử (@g.UsedCount)
-                                    </button>
-                                    @if (!g.IsLocked)
-                                    {
-                                        <button class="btn btn-outline btn-sm" @onclick="() => ToggleGroupLock(g, true)">Khóa</button>
-                                    }
-                                    else
-                                    {
-                                        <button class="btn btn-primary btn-sm" @onclick="() => ToggleGroupLock(g, false)">Mở</button>
-                                    }
-                                </div>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-        <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedGroups.TotalCount"
-               PageChanged="p => CurrentPage = p"
-               PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
-    </div>
-
-    @* Nhật ký sử dụng Voucher *@
-    <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
-            <h3 style="margin:0;">📜 Lịch sử Học viên đã sử dụng Voucher (@redemptions.Count lượt)</h3>
-            @if (!string.IsNullOrWhiteSpace(SelectedCampaignForHistory))
+            else
             {
-                <button class="btn btn-outline btn-sm" @onclick="() => { SelectedCampaignForHistory = null; RedemptionPage = 1; }">Xem tất cả lượt dùng</button>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Mã phiên &amp; Thời gian</th>
+                                <th>Chương trình Voucher</th>
+                                <th>Người thực hiện</th>
+                                <th>Số lượng &amp; Tình trạng</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var session in pagedSessions.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <code>@session.SessionId</code>
+                                        <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                                            @session.DispensedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <strong>@session.CampaignName</strong>
+                                        <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
+                                            Hạn dùng đến @session.ValidUntil.ToString("dd/MM/yyyy")
+                                        </div>
+                                    </td>
+                                    <td>@session.DispensedBy</td>
+                                    <td>
+                                        <div class="badge-group">
+                                            <span class="badge badge-open">@session.Codes.Count mã</span>
+                                            <span class="badge badge-muted">Đã dùng: @session.UsedCount</span>
+                                            <span class="badge badge-info">Chưa dùng: @session.UnusedCount</span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="action-row">
+                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenSessionPopup(session)">
+                                                Xem mã (@session.Codes.Count)
+                                            </button>
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => DownloadExcelAsync(null, session.Codes, session.CampaignName)">
+                                                Xuất Excel
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <Pager Page="SessionPage" PageSize="SessionPageSize" TotalCount="pagedSessions.TotalCount"
+                       PageChanged="p => SessionPage = p"
+                       PageSizeChanged="s => { SessionPageSize = s; SessionPage = 1; }" />
             }
         </div>
-        <div class="table-wrap">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Thời gian</th>
-                        <th>Mã Voucher đã dùng</th>
-                        <th>Học viên sử dụng</th>
-                        <th>Mã phiếu đăng ký</th>
-                        <th>Số tiền được giảm</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var r in pagedRedemptions.Items)
-                    {
-                        <tr>
-                            <td>@r.RedeemedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</td>
-                            <td><code>@r.VoucherCode</code></td>
-                            <td><strong>@r.MemberName</strong> (<code>@r.MemberId</code>)</td>
-                            <td><code>@r.OrderId</code></td>
-                            <td><strong style="color:var(--success);">−@r.DiscountAmountVnd.ToString("N0") VNĐ</strong></td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+    }
+
+    @* TAB 3: LỊCH SỬ HỌC VIÊN ĐÃ SỬ DỤNG VOUCHER *@
+    else if (ActiveTab == "redemptions")
+    {
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; flex-wrap:wrap;">
+                <h3 style="margin:0;">Lịch sử Học viên đã sử dụng Voucher (@redemptions.Count lượt)</h3>
+                @if (!string.IsNullOrWhiteSpace(SelectedCampaignForHistory))
+                {
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => { SelectedCampaignForHistory = null; RedemptionPage = 1; }">
+                        Xem tất cả chương trình
+                    </button>
+                }
+            </div>
+
+            @if (pagedRedemptions.Items.Count == 0)
+            {
+                <div style="padding:24px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:var(--radius-sm);">
+                    Chưa có lượt sử dụng voucher nào được ghi nhận.
+                </div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Thời gian</th>
+                                <th>Mã Voucher đã dùng</th>
+                                <th>Học viên sử dụng</th>
+                                <th>Mã phiếu đăng ký</th>
+                                <th>Số tiền được giảm</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in pagedRedemptions.Items)
+                            {
+                                <tr>
+                                    <td>@r.RedeemedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td><code>@r.VoucherCode</code></td>
+                                    <td><strong>@r.MemberName</strong> (<code>@r.MemberId</code>)</td>
+                                    <td><code>@r.OrderId</code></td>
+                                    <td><strong style="color:var(--success);">−@r.DiscountAmountVnd.ToString("N0") VNĐ</strong></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <Pager Page="RedemptionPage" PageSize="RedemptionPageSize" TotalCount="pagedRedemptions.TotalCount"
+                       PageChanged="p => RedemptionPage = p"
+                       PageSizeChanged="s => { RedemptionPageSize = s; RedemptionPage = 1; }" />
+            }
         </div>
-        <Pager Page="RedemptionPage" PageSize="RedemptionPageSize" TotalCount="pagedRedemptions.TotalCount"
-               PageChanged="p => RedemptionPage = p"
-               PageSizeChanged="s => { RedemptionPageSize = s; RedemptionPage = 1; }" />
-    </div>
+    }
+
+    @* MODAL 1: TẠO / CẬP NHẬT CHƯƠNG TRÌNH VOUCHER *@
+    @if (ShowEditorModal)
+    {
+        <div class="sora-modal-backdrop" @onclick="CloseEditorModal">
+            <div class="sora-modal" style="max-width:760px; width:94%; max-height:90vh; overflow-y:auto;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+                    <h3 style="margin:0; color:var(--primary);">
+                        @(string.IsNullOrWhiteSpace(Form.ExistingVoucherId)
+                            ? "Tạo / Phát hành Chương trình Voucher mới"
+                            : $"Cập nhật Chương trình: {Form.Name}")
+                    </h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="CloseEditorModal">Đóng</button>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Loại Voucher *</label>
+                        <select class="form-control" value="@Form.UsageType" @onchange="OnUsageTypeChanged" disabled="@(!string.IsNullOrWhiteSpace(Form.ExistingVoucherId))">
+                            <option value="@VoucherUsageType.SingleUse">Dùng 1 lần (1 mã / 1 khách)</option>
+                            <option value="@VoucherUsageType.MultiUse">Dùng nhiều lần (1 mã chung)</option>
+                        </select>
+                    </div>
+
+                    @if (Form.UsageType == VoucherUsageType.SingleUse && string.IsNullOrWhiteSpace(Form.ExistingVoucherId))
+                    {
+                        <div class="form-group">
+                            <label>Số lượng mã phát hành (1–200) *</label>
+                            <input type="number" class="form-control" min="1" max="200" @bind="CreateBatchCount" />
+                        </div>
+                    }
+                    else if (Form.UsageType == VoucherUsageType.MultiUse)
+                    {
+                        <div class="form-group">
+                            <label>Tổng lượt dùng tối đa *</label>
+                            <input type="number" class="form-control" min="1" max="10000" @bind="Form.MaxTotalUses" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="form-group">
+                            <label>Chế độ áp dụng</label>
+                            <input class="form-control" value="Mỗi mã dùng 1 lần duy nhất" disabled />
+                        </div>
+                    }
+
+                    <div class="form-group">
+                        <label>Tên chương trình ưu đãi *</label>
+                        <input class="form-control" @bind="Form.Name" placeholder="VD: Ưu đãi VIP tháng 12" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>@(Form.UsageType == VoucherUsageType.SingleUse && CreateBatchCount > 1 && string.IsNullOrWhiteSpace(Form.ExistingVoucherId) ? "Tiền tố mã (Để trống = tự sinh)" : "Mã voucher (Để trống = tự sinh)")</label>
+                        <div style="display:flex; gap:6px;">
+                            <input class="form-control"
+                                   @bind="Form.Code"
+                                   placeholder="@(Form.UsageType == VoucherUsageType.SingleUse && CreateBatchCount > 1 ? "VD: VIP1 (để trống = tự sinh)" : "Để trống để tự sinh mã")"
+                                   disabled="@(!string.IsNullOrWhiteSpace(Form.ExistingVoucherId) && IsEditingMultiCodeGroup)" />
+                            @if (string.IsNullOrWhiteSpace(Form.ExistingVoucherId) && (Form.UsageType == VoucherUsageType.MultiUse || CreateBatchCount == 1))
+                            {
+                                <button type="button" class="btn btn-outline btn-sm" @onclick="PreviewAutoGeneratedCode">
+                                    Tự sinh
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Hình thức giảm giá *</label>
+                        <select class="form-control" @bind="Form.DiscountType">
+                            <option value="@VoucherDiscountType.FixedAmountVnd">Giảm số tiền cố định (VNĐ)</option>
+                            <option value="@VoucherDiscountType.Percent">Giảm theo Phần trăm (%)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>@(Form.DiscountType == VoucherDiscountType.Percent ? "Mức giảm (%)" : "Số tiền giảm (VNĐ)") *</label>
+                        <input type="number" class="form-control" min="1" @bind="Form.DiscountValue" />
+                    </div>
+                    @if (Form.DiscountType == VoucherDiscountType.Percent)
+                    {
+                        <div class="form-group">
+                            <label>Mức giảm tối đa (VNĐ)</label>
+                            <input type="number" class="form-control" step="50000" min="0" @bind="Form.MaxDiscountVnd" />
+                        </div>
+                    }
+                    <div class="form-group">
+                        <label>Học phí tối thiểu (VNĐ)</label>
+                        <input type="number" class="form-control" step="500000" min="0" @bind="Form.MinTuitionVnd" />
+                    </div>
+                    <div class="form-group">
+                        <label>Hình thức gói áp dụng</label>
+                        <select class="form-control" value="@(Form.ApplicableFormat?.ToString() ?? "")" @onchange="OnApplicableFormatChanged">
+                            <option value="">Tất cả (1-1, 1-2, 1-4)</option>
+                            <option value="@ClassFormat.OneToOne">Chỉ gói 1-1 (Private)</option>
+                            <option value="@ClassFormat.OneToTwo">Chỉ gói 1-2 (Duo)</option>
+                            <option value="@ClassFormat.OneToFour">Chỉ gói 1-4 (Nhóm nhỏ)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Hiệu lực từ ngày *</label>
+                        <input type="date" class="form-control" @bind="Form.ValidFrom" />
+                    </div>
+                    <div class="form-group">
+                        <label>Hết hạn ngày *</label>
+                        <input type="date" class="form-control" @bind="Form.ValidUntil" />
+                    </div>
+
+                    @if (Form.UsageType == VoucherUsageType.MultiUse)
+                    {
+                        <div class="form-group">
+                            <label>Giới hạn lượt / Học viên *</label>
+                            <input type="number" class="form-control" min="1" max="50" @bind="Form.MaxUsesPerMember" />
+                        </div>
+                    }
+                </div>
+
+                <div style="margin-top:12px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="Form.OnlyForNewMembers" />
+                        Chỉ áp dụng cho học viên đăng ký gói lần đầu
+                    </label>
+                </div>
+
+                <div class="action-row" style="justify-content:flex-end; margin-top:16px;">
+                    <button type="button" class="btn btn-outline" @onclick="CloseEditorModal">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="HandleSaveVoucher">
+                        @if (!string.IsNullOrWhiteSpace(Form.ExistingVoucherId))
+                        {
+                            <span>Lưu cập nhật</span>
+                        }
+                        else if (Form.UsageType == VoucherUsageType.SingleUse && CreateBatchCount > 1)
+                        {
+                            <span>Phát hành @CreateBatchCount mã Voucher</span>
+                        }
+                        else
+                        {
+                            <span>Tạo chương trình Voucher</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* MODAL 2: BƯỚC CHỌN SỐ LƯỢNG LẤY MÃ THEO PHIÊN *@
+    @if (DispenseTargetGroup is not null)
+    {
+        var maxAvail = DispenseTargetGroup.AvailableToDispenseCount;
+        <div class="sora-modal-backdrop" @onclick="CloseDispenseModal">
+            <div class="sora-modal" style="max-width:520px; width:92%;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+                    <div>
+                        <h3 style="margin:0 0 4px; color:var(--primary);">Lấy mã theo phiên</h3>
+                        <div style="font-size:13px; color:var(--text-muted);">
+                            <strong>@DispenseTargetGroup.CampaignName</strong> · Hạn đến @DispenseTargetGroup.ValidUntil.ToString("dd/MM/yyyy")
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="CloseDispenseModal">Đóng</button>
+                </div>
+
+                <div style="padding:12px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px;">
+                    Số lượng mã khả dụng hiện có trong kho: <strong style="color:var(--success); font-size:15px;">@maxAvail mã</strong>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Chọn nhanh số lượng mã cần lấy</label>
+                    <div class="action-row">
+                        @foreach (var preset in new[] { 1, 5, 10, 20 }.Where(n => n <= maxAvail))
+                        {
+                            <button type="button"
+                                    class="btn @(DispenseRequestCount == preset ? "btn-primary" : "btn-outline") btn-sm"
+                                    @onclick="() => DispenseRequestCount = preset">
+                                @preset mã
+                            </button>
+                        }
+                        @if (maxAvail > 1 && !new[] { 1, 5, 10, 20 }.Contains(maxAvail))
+                        {
+                            <button type="button"
+                                    class="btn @(DispenseRequestCount == maxAvail ? "btn-primary" : "btn-outline") btn-sm"
+                                    @onclick="() => DispenseRequestCount = maxAvail">
+                                Tất cả (@maxAvail)
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label>Hoặc nhập số lượng tùy chỉnh (1 – @maxAvail) *</label>
+                    <input type="number"
+                           class="form-control"
+                           min="1"
+                           max="@maxAvail"
+                           value="@DispenseRequestCount"
+                           @oninput="e => UpdateDispenseRequestCount(maxAvail, e)" />
+                </div>
+
+                <div class="action-row" style="justify-content:flex-end;">
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="CloseDispenseModal">Hủy</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="ConfirmDispenseFromModal">
+                        Xác nhận lấy @DispenseRequestCount mã
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* MODAL 3: POPUP HIỂN THỊ ĐẦY ĐỦ MÃ TRONG PHIÊN & XUẤT EXCEL *@
+    @if (ActivePopupSession is not null)
+    {
+        <div class="sora-modal-backdrop" @onclick="CloseSessionPopup">
+            <div class="sora-modal" style="max-width:640px; width:94%;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:12px;">
+                    <div>
+                        <h3 style="margin:0 0 4px; color:var(--primary);">
+                            Phiên @ActivePopupSession.SessionId · @ActivePopupSession.CampaignName
+                        </h3>
+                        <div style="font-size:12.5px; color:var(--text-muted);">
+                            Tổng <strong>@ActivePopupSession.Codes.Count mã</strong>
+                            · @ActivePopupSession.DispensedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+                            · Hạn dùng đến @ActivePopupSession.ValidUntil.ToString("dd/MM/yyyy")
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="CloseSessionPopup">Đóng</button>
+                </div>
+
+                <div style="padding:14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:14px;">
+                    <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+                        Hiển thị đầy đủ @ActivePopupSession.Codes.Count mã trong phiên (bấm từng mã để sao chép nhanh):
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; gap:8px; max-height:290px; overflow-y:auto;">
+                        @foreach (var voucherCode in ActivePopupSession.Codes)
+                        {
+                            <button type="button"
+                                    class="btn btn-outline btn-sm"
+                                    style="font-family:monospace; font-size:13px; font-weight:700; background:#fff;"
+                                    @onclick="() => CopySingleCodeAsync(voucherCode)"
+                                    title="Bấm để sao chép mã">
+                                @voucherCode
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="action-row" style="justify-content:space-between; align-items:center;">
+                    <span style="font-size:12px; color:var(--text-muted);">
+                        Đóng popup sẽ lưu gọn vào mục <strong>2. Phiên đã lấy mã</strong>.
+                    </span>
+                    <div class="action-row">
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="CopyPopupCodesAsync">
+                            Sao chép tất cả (@ActivePopupSession.Codes.Count)
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => DownloadExcelAsync(null, ActivePopupSession.Codes, ActivePopupSession.CampaignName)">
+                            Xuất Excel (.xlsx)
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="CloseSessionPopup">
+                            Hoàn tất &amp; Đóng
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
+    private string ActiveTab { get; set; } = "campaigns";
+
     private CreateOrUpdateVoucherRequest Form { get; set; } = new() { UsageType = VoucherUsageType.SingleUse, DiscountType = VoucherDiscountType.FixedAmountVnd, DiscountValue = 500_000 };
     private int CreateBatchCount { get; set; } = 10;
     private bool IsEditingMultiCodeGroup { get; set; }
-    private Dictionary<string, int> DispenseCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
+    private bool ShowEditorModal { get; set; }
 
-    private List<string> LastResultCodes { get; set; } = new();
-    private string LastResultHeading { get; set; } = "";
-    private string LastResultSubnote { get; set; } = "";
-    private string LastResultLabel { get; set; } = "voucher";
+    private VoucherGroupSummaryDto? DispenseTargetGroup { get; set; }
+    private int DispenseRequestCount { get; set; } = 1;
+    private VoucherDispenseSessionDto? ActivePopupSession { get; set; }
 
     private VoucherUsageType? FilterUsageType { get; set; }
     private string FilterStatus { get; set; } = "All";
     private string SearchKeyword { get; set; } = "";
     private int CurrentPage { get; set; } = 1;
-    private int PageSize { get; set; } = 6;
+    private int PageSize { get; set; } = 8;
+    private int SessionPage { get; set; } = 1;
+    private int SessionPageSize { get; set; } = 8;
     private int RedemptionPage { get; set; } = 1;
-    private int RedemptionPageSize { get; set; } = 5;
+    private int RedemptionPageSize { get; set; } = 8;
     private string? SelectedCampaignForHistory { get; set; }
     private string? StatusMessage { get; set; }
     private bool StatusSuccess { get; set; }
@@ -483,6 +656,91 @@ else
     }
 
     private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void OpenCreateModal()
+    {
+        ResetForm();
+        ShowEditorModal = true;
+    }
+
+    private void OpenEditModal(VoucherGroupSummaryDto g)
+    {
+        var v = OpsService.GetVouchers().FirstOrDefault(x => x.Id == g.RepresentativeVoucherId);
+        if (v is null) return;
+
+        IsEditingMultiCodeGroup = g.TotalCodeCount > 1;
+        Form = new CreateOrUpdateVoucherRequest
+        {
+            ExistingVoucherId = v.Id,
+            Code = g.TotalCodeCount > 1 ? $"Lô {g.TotalCodeCount} mã" : v.Code,
+            Name = g.CampaignName,
+            UsageType = v.UsageType,
+            DiscountType = v.DiscountType,
+            DiscountValue = v.DiscountValue,
+            MaxDiscountVnd = v.MaxDiscountVnd,
+            MinTuitionVnd = v.MinTuitionVnd,
+            ValidFrom = v.ValidFrom,
+            ValidUntil = v.ValidUntil,
+            MaxTotalUses = v.MaxTotalUses,
+            MaxUsesPerMember = v.MaxUsesPerMember,
+            ApplicableFormat = v.ApplicableFormat,
+            OnlyForNewMembers = v.OnlyForNewMembers,
+            Reason = $"Cập nhật cấu hình chương trình {g.CampaignName}"
+        };
+        ShowEditorModal = true;
+    }
+
+    private void CloseEditorModal() => ShowEditorModal = false;
+
+    private void OpenDispenseModal(VoucherGroupSummaryDto g)
+    {
+        DispenseTargetGroup = g;
+        DispenseRequestCount = Math.Clamp(1, 1, Math.Max(1, g.AvailableToDispenseCount));
+    }
+
+    private void CloseDispenseModal() => DispenseTargetGroup = null;
+
+    private void UpdateDispenseRequestCount(int maxAllowed, ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var parsed))
+        {
+            DispenseRequestCount = Math.Clamp(parsed, 1, Math.Max(1, maxAllowed));
+        }
+    }
+
+    private void ConfirmDispenseFromModal()
+    {
+        if (DispenseTargetGroup is null) return;
+        var target = DispenseTargetGroup;
+        var count = Math.Clamp(DispenseRequestCount, 1, Math.Max(1, target.AvailableToDispenseCount));
+        var res = OpsService.DispenseVoucherCodes(target.CampaignKey, count);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+
+        if (res.Success && res.Data is not null)
+        {
+            DispenseTargetGroup = null;
+            var latestSession = OpsService.GetVoucherDispenseSessions()
+                .FirstOrDefault(s => s.CampaignKey.Equals(res.Data.CampaignKey, StringComparison.OrdinalIgnoreCase)
+                    && s.Codes.Count == res.Data.Codes.Count
+                    && res.Data.Codes.All(c => s.Codes.Contains(c, StringComparer.OrdinalIgnoreCase)));
+
+            ActivePopupSession = latestSession ?? new VoucherDispenseSessionDto(
+                SessionId: $"PHIEN-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}",
+                CampaignKey: res.Data.CampaignKey,
+                CampaignName: res.Data.CampaignName,
+                UsageType: res.Data.UsageType,
+                DispensedAtUtc: UserContext.SimulatedNow.ToUniversalTime(),
+                DispensedBy: UserContext.CurrentActorName,
+                ValidUntil: res.Data.ValidUntil,
+                Codes: res.Data.Codes,
+                UsedCount: 0,
+                UnusedCount: res.Data.Codes.Count);
+        }
+    }
+
+    private void OpenSessionPopup(VoucherDispenseSessionDto session) => ActivePopupSession = session;
+    private void CloseSessionPopup() => ActivePopupSession = null;
 
     private void PreviewAutoGeneratedCode()
     {
@@ -521,25 +779,6 @@ else
         CurrentPage = 1;
     }
 
-    private int GetDispenseCount(VoucherGroupSummaryDto g)
-    {
-        if (g.AvailableToDispenseCount <= 0) return 0;
-        if (!DispenseCounts.TryGetValue(g.CampaignKey, out var current))
-        {
-            current = 1;
-            DispenseCounts[g.CampaignKey] = current;
-        }
-        return Math.Clamp(current, 1, g.AvailableToDispenseCount);
-    }
-
-    private void SetDispenseCount(string campaignKey, int maxAllowed, ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), out var parsed))
-        {
-            DispenseCounts[campaignKey] = Math.Clamp(parsed, 1, Math.Max(1, maxAllowed));
-        }
-    }
-
     private void HandleSaveVoucher()
     {
         if (!string.IsNullOrWhiteSpace(Form.ExistingVoucherId))
@@ -547,7 +786,11 @@ else
             var res = OpsService.CreateOrUpdateVoucher(Form);
             StatusSuccess = res.Success;
             StatusMessage = res.Message;
-            if (res.Success) ResetForm();
+            if (res.Success)
+            {
+                ShowEditorModal = false;
+                ResetForm();
+            }
             return;
         }
 
@@ -571,12 +814,9 @@ else
 
             StatusSuccess = batchRes.Success;
             StatusMessage = batchRes.Message;
-            if (batchRes.Success && batchRes.Data is not null)
+            if (batchRes.Success)
             {
-                LastResultCodes = batchRes.Data;
-                LastResultHeading = $"🎉 Vừa tự sinh {batchRes.Data.Count} mã Voucher chưa sử dụng";
-                LastResultSubnote = "Bấm từng mã để sao chép hoặc tải file Excel (.xlsx) chứa đầy đủ trạng thái sử dụng.";
-                LastResultLabel = string.IsNullOrWhiteSpace(Form.Name) ? "lo-voucher-moi" : Form.Name;
+                ShowEditorModal = false;
                 ResetForm();
             }
             return;
@@ -585,71 +825,11 @@ else
         var singleRes = OpsService.CreateOrUpdateVoucher(Form);
         StatusSuccess = singleRes.Success;
         StatusMessage = singleRes.Message;
-        if (singleRes.Success && !string.IsNullOrWhiteSpace(singleRes.Data))
+        if (singleRes.Success)
         {
-            var created = OpsService.GetVouchers().FirstOrDefault(v => v.Id == singleRes.Data);
-            if (created is not null)
-            {
-                LastResultCodes = new List<string> { created.Code };
-                LastResultHeading = $"🎉 Vừa tạo Voucher '{created.CampaignName}'";
-                LastResultSubnote = $"Mã chưa sử dụng · Hạn đến {created.ValidUntil:dd/MM/yyyy}";
-                LastResultLabel = created.CampaignName;
-            }
+            ShowEditorModal = false;
             ResetForm();
         }
-    }
-
-    private void HandleDispenseCodes(VoucherGroupSummaryDto g)
-    {
-        var count = GetDispenseCount(g);
-        var res = OpsService.DispenseVoucherCodes(g.CampaignKey, count);
-        StatusSuccess = res.Success;
-        StatusMessage = res.Message;
-
-        if (res.Success && res.Data is not null)
-        {
-            LastResultCodes = res.Data.Codes;
-            LastResultHeading = $"🎟️ Đã lấy {res.Data.Codes.Count} mã chưa sử dụng – {res.Data.CampaignName}";
-            LastResultSubnote = res.Data.UsageType == VoucherUsageType.SingleUse
-                ? $"Còn lại {res.Data.RemainingAvailableCount} mã khả dụng trong chương trình · Hạn {res.Data.ValidUntil:dd/MM/yyyy}"
-                : $"Mã dùng chung · Còn {g.UnusedCount} lượt chưa sử dụng · Hạn {res.Data.ValidUntil:dd/MM/yyyy}";
-            LastResultLabel = res.Data.CampaignName;
-
-            if (res.Data.RemainingAvailableCount > 0)
-            {
-                DispenseCounts[g.CampaignKey] = Math.Min(count, res.Data.RemainingAvailableCount);
-            }
-            else
-            {
-                DispenseCounts.Remove(g.CampaignKey);
-            }
-        }
-    }
-
-    private void LoadForEditGroup(VoucherGroupSummaryDto g)
-    {
-        var v = OpsService.GetVouchers().FirstOrDefault(x => x.Id == g.RepresentativeVoucherId);
-        if (v is null) return;
-
-        IsEditingMultiCodeGroup = g.TotalCodeCount > 1;
-        Form = new CreateOrUpdateVoucherRequest
-        {
-            ExistingVoucherId = v.Id,
-            Code = g.TotalCodeCount > 1 ? $"Lô {g.TotalCodeCount} mã" : v.Code,
-            Name = g.CampaignName,
-            UsageType = v.UsageType,
-            DiscountType = v.DiscountType,
-            DiscountValue = v.DiscountValue,
-            MaxDiscountVnd = v.MaxDiscountVnd,
-            MinTuitionVnd = v.MinTuitionVnd,
-            ValidFrom = v.ValidFrom,
-            ValidUntil = v.ValidUntil,
-            MaxTotalUses = v.MaxTotalUses,
-            MaxUsesPerMember = v.MaxUsesPerMember,
-            ApplicableFormat = v.ApplicableFormat,
-            OnlyForNewMembers = v.OnlyForNewMembers,
-            Reason = $"Cập nhật cấu hình chương trình {g.CampaignName}"
-        };
     }
 
     private void ResetForm()
@@ -675,25 +855,26 @@ else
         StatusMessage = res.Message;
     }
 
-    private void SelectHistoryCampaign(string campaignKey)
+    private void ViewRedemptionsForCampaign(string campaignKey)
     {
         SelectedCampaignForHistory = campaignKey;
         RedemptionPage = 1;
+        ActiveTab = "redemptions";
     }
 
     private async Task CopySingleCodeAsync(string code)
     {
         await JS.InvokeVoidAsync("soraStudio.copyText", code);
         StatusSuccess = true;
-        StatusMessage = $"📋 Đã sao chép mã '{code}' vào khay nhớ tạm.";
+        StatusMessage = $"Đã sao chép mã '{code}' vào khay nhớ tạm.";
     }
 
-    private async Task CopyAllLastCodesAsync()
+    private async Task CopyPopupCodesAsync()
     {
-        if (LastResultCodes.Count == 0) return;
-        await JS.InvokeVoidAsync("soraStudio.copyText", string.Join("\n", LastResultCodes));
+        if (ActivePopupSession is null || ActivePopupSession.Codes.Count == 0) return;
+        await JS.InvokeVoidAsync("soraStudio.copyText", string.Join("\n", ActivePopupSession.Codes));
         StatusSuccess = true;
-        StatusMessage = $"📋 Đã sao chép {LastResultCodes.Count} mã vào khay nhớ tạm.";
+        StatusMessage = $"Đã sao chép {ActivePopupSession.Codes.Count} mã vào khay nhớ tạm.";
     }
 
     private async Task DownloadExcelAsync(string? campaignKey, IReadOnlyList<string>? onlyCodes, string? label)

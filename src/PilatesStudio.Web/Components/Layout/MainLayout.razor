@@ -199,117 +199,82 @@
             </div>
 
             <nav class="top-nav-links @(IsMobileMenuOpen ? "open" : "")" aria-label="Điều hướng chính">
-                <NavLink href="" Match="NavLinkMatch.All" @onclick="CloseMobileMenu">Trang chủ</NavLink>
                 @if (!UserContext.IsAuthenticated)
                 {
+                    <NavLink href="" Match="NavLinkMatch.All" @onclick="CloseMobileMenu">Trang chủ</NavLink>
                     <NavLink href="packages/catalog" @onclick="CloseMobileMenu">Gói tập</NavLink>
                     <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
                     <NavLink href="login" @onclick="CloseMobileMenu">Đăng nhập</NavLink>
-                    <NavLink href="register" class="nav-cta-pill" @onclick="CloseMobileMenu">Đặt lịch tập thử</NavLink>
+                    <NavLink href="register" class="nav-cta-pill" @onclick="CloseMobileMenu">Đăng ký</NavLink>
                 }
                 else
                 {
-                <NavLink href="booking/schedule" @onclick="CloseMobileMenu">Lịch lớp</NavLink>
+                    <NavLink href="" Match="NavLinkMatch.All" @onclick="CloseMobileMenu">Trang chủ</NavLink>
+                    <NavLink href="workspace" @onclick="CloseMobileMenu">Bàn làm việc</NavLink>
+                    <NavLink href="booking/schedule" @onclick="CloseMobileMenu">Lịch lớp</NavLink>
 
-                @if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Member)
-                {
-                    <NavLink href="booking/my-bookings" @onclick="CloseMobileMenu">Lịch &amp; Gói tập</NavLink>
-                    <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói</NavLink>
-                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
-                    <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
-                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
-                }
-                else if (UserContext.CurrentRole == UserRole.Instructor)
-                {
-                    <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
-                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ HLV</NavLink>
-                    <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
-                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
-                }
-                else if (UserContext.CurrentRole == UserRole.Staff)
-                {
-                    <NavLink href="accounts" @onclick="CloseMobileMenu">Tạo TK Khách</NavLink>
-                    <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
-                    <NavLink href="payments/register" @onclick="CloseMobileMenu">Thu phí &amp; Gói</NavLink>
-                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
-                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
-                    <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
-                        <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Khác ▾</button>
-                        @if (IsMoreMenuOpen)
-                        {
-                            <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
-                            <div class="nav-more-menu">
-                                <NavLink href="members/long-term" @onclick="CloseMobileMenu">Học viên học lâu</NavLink>
-                                <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Quản lý gói tập</NavLink>
-                                <NavLink href="ratings" @onclick="CloseMobileMenu">Chăm sóc Đánh giá</NavLink>
-                            </div>
-                        }
-                    </div>
-                }
-                else if (UserContext.CurrentRole == UserRole.Manager)
-                {
-                    <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
-                    <NavLink href="accounts" @onclick="CloseMobileMenu">Nhân sự &amp; TK</NavLink>
-                    <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Gói tập</NavLink>
-                    <NavLink href="vouchers" @onclick="CloseMobileMenu">Voucher</NavLink>
-                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
-                    <NavLink href="reports" @onclick="CloseMobileMenu">Báo cáo</NavLink>
-                    <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
-                        <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Thêm ▾</button>
-                        @if (IsMoreMenuOpen)
-                        {
-                            <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
-                            <div class="nav-more-menu">
-                                <NavLink href="members/long-term" @onclick="CloseMobileMenu">Học viên gắn bó lâu</NavLink>
-                                <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ Giảng viên</NavLink>
-                                <NavLink href="booking/classes" @onclick="CloseMobileMenu">Danh sách lớp học</NavLink>
-                                <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói mới</NavLink>
-                                <NavLink href="packages/catalog" @onclick="CloseMobileMenu">Danh mục gói tập</NavLink>
-                                <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá chất lượng</NavLink>
-                                <NavLink href="admin/notifications" @onclick="CloseMobileMenu">Quản lý Thông báo</NavLink>
-                                <NavLink href="audit" @onclick="CloseMobileMenu">Nhật ký &amp; Duyệt xóa</NavLink>
-                            </div>
-                        }
-                    </div>
-                }
+                    @if (UserContext.CurrentRole == UserRole.Member)
+                    {
+                        <NavLink href="booking/my-bookings" @onclick="CloseMobileMenu">Gói của tôi</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói</NavLink>
+                        <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
+                    }
+                    else if (UserContext.CurrentRole == UserRole.Instructor)
+                    {
+                        <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
+                        <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ HLV</NavLink>
+                        <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
+                    }
+                    else if (UserContext.CurrentRole == UserRole.Staff)
+                    {
+                        <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói</NavLink>
+                        <NavLink href="accounts" @onclick="CloseMobileMenu">Tài khoản</NavLink>
+                        <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
+                            <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Khác ▾</button>
+                            @if (IsMoreMenuOpen)
+                            {
+                                <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
+                                <div class="nav-more-menu">
+                                    <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Quản lý gói tập</NavLink>
+                                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
+                                    <NavLink href="ratings" @onclick="CloseMobileMenu">Chăm sóc Đánh giá</NavLink>
+                                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else if (UserContext.CurrentRole == UserRole.Manager)
+                    {
+                        <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
+                        <NavLink href="vouchers" @onclick="CloseMobileMenu">Voucher</NavLink>
+                        <NavLink href="accounts" @onclick="CloseMobileMenu">Tài khoản</NavLink>
+                        <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
+                            <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Thêm ▾</button>
+                            @if (IsMoreMenuOpen)
+                            {
+                                <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
+                                <div class="nav-more-menu">
+                                    <NavLink href="packages/catalog" @onclick="CloseMobileMenu">Danh mục gói tập</NavLink>
+                                    <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Gói tập học viên</NavLink>
+                                    <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói mới</NavLink>
+                                    <NavLink href="booking/classes" @onclick="CloseMobileMenu">Danh sách lớp học</NavLink>
+                                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ Giảng viên</NavLink>
+                                    <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá chất lượng</NavLink>
+                                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
+                                    <NavLink href="reports" @onclick="CloseMobileMenu">Báo cáo tổng hợp</NavLink>
+                                    <NavLink href="admin/notifications" @onclick="CloseMobileMenu">Quản lý Thông báo</NavLink>
+                                    <NavLink href="audit" @onclick="CloseMobileMenu">Nhật ký &amp; Duyệt xóa</NavLink>
+                                </div>
+                            }
+                        </div>
+                    }
                 }
             </nav>
         </div>
     </header>
 
     <main class="content-body">
-        @if (UserContext.IsAuthenticated && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
-        {
-            var pendingAlerts = StudioStore.StaffAlerts.Where(a => a.Status == "Pending").Take(3).ToList();
-            if (pendingAlerts.Count > 0)
-            {
-                <div class="card card-accent" style="margin-bottom:18px;">
-                    <h3 style="margin-top:0; font-size:15px;">Thông báo mới dành cho Nhân viên &amp; Quản lý (@pendingAlerts.Count)</h3>
-                    <div class="task-list">
-                        @foreach (var alert in pendingAlerts)
-                        {
-                            <div class="task-item urgent">
-                                <div>
-                                    <strong>@alert.Title</strong>
-                                    <div style="font-size:12px; color:var(--text-muted);">@alert.Detail</div>
-                                </div>
-                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                                    @if (alert.Type == "Consult")
-                                    {
-                                        <button type="button" class="btn btn-primary btn-sm" @onclick='() => CrmService.ResolveStaffAlert(alert.Id, "Consulted")'>Đã tư vấn</button>
-                                        <button type="button" class="btn btn-outline btn-sm" @onclick='() => CrmService.ResolveStaffAlert(alert.Id, "NoAnswer")'>Không nghe máy</button>
-                                    }
-                                    else
-                                    {
-                                        <button type="button" class="btn btn-primary btn-sm" @onclick='() => CrmService.ResolveStaffAlert(alert.Id, "Acknowledged")'>Đã tiếp nhận</button>
-                                    }
-                                </div>
-                            </div>
-                        }
-                    </div>
-                </div>
-            }
-        }
 
         @if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Member)
         {
@@ -358,8 +323,8 @@
 
     @if (!UserContext.IsAuthenticated)
     {
-        <div class="mobile-sticky-cta" role="region" aria-label="Đặt lịch tập thử nhanh">
-            <a href="register" class="btn btn-primary" style="width:100%;">Đặt lịch tập thử</a>
+        <div class="mobile-sticky-cta" role="region" aria-label="Đăng ký tài khoản nhanh">
+            <a href="register" class="btn btn-primary" style="width:100%;">Đăng ký tài khoản</a>
         </div>
     }
 </div>
@@ -488,7 +453,7 @@
     private bool IsPublicGuestRoute()
     {
         var rel = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/').ToLowerInvariant();
-        return rel == "" || rel == "packages/catalog" || rel == "news" || rel.StartsWith("news/")
+        return rel == "" || rel == "home" || rel == "packages/catalog" || rel == "news" || rel.StartsWith("news/")
             || rel == "login" || rel == "register" || rel == "forgot-password";
     }
 

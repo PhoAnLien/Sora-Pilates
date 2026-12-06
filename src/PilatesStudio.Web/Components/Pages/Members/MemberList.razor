@@ -22,12 +22,6 @@ else
             {
                 <a class="btn btn-primary" href="accounts">Tạo tài khoản học viên mới</a>
             }
-            @if (UserContext.CurrentRole == UserRole.Manager)
-            {
-                <button type="button" class="btn btn-outline" @onclick="() => ShowMergeTool = !ShowMergeTool">
-                    Gộp hồ sơ trùng
-                </button>
-            }
         </div>
     </div>
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
@@ -35,66 +29,7 @@ else
         <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
     }
 
-    @if (ShowMergeTool && UserContext.CurrentRole == UserRole.Manager)
-    {
-        var allMembers = CrmService.GetMemberSummaries(UserContext.CurrentBranchId);
-        <div class="card" style="background:var(--surface-alt);">
-            <h3 style="margin-top:0;">Gộp hồ sơ học viên trùng</h3>
-            <p style="font-size:12.5px; color:var(--text-muted);">
-                Chuyển toàn bộ gói tập và lịch sử buổi tập từ hồ sơ bị trùng sang hồ sơ chính.
-            </p>
-            <div class="filter-bar">
-                <div class="form-group">
-                    <label>Hồ sơ chính (Giữ lại)</label>
-                    <select class="form-control" @bind="PrimaryMemberId">
-                        @foreach (var m in allMembers)
-                        {
-                            <option value="@m.Member.Id">@m.Member.FullName (@m.Member.Phone)</option>
-                        }
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Hồ sơ trùng (Vô hiệu hóa)</label>
-                    <select class="form-control" @bind="DuplicateMemberId">
-                        @foreach (var m in allMembers)
-                        {
-                            <option value="@m.Member.Id">@m.Member.FullName (@m.Member.Phone)</option>
-                        }
-                    </select>
-                </div>
-                <div class="form-group" style="min-width:240px;">
-                    <label>Lý do gộp hồ sơ *</label>
-                    <input class="form-control" @bind="MergeReason" />
-                </div>
-                <button type="button" class="btn btn-accent" @onclick="HandleMerge">Thực hiện gộp hồ sơ</button>
-            </div>
-        </div>
-    }
-
     var allSummaries = CrmService.GetMemberSummaries(UserContext.CurrentBranchId);
-
-    <div class="stat-grid">
-        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "All"'>
-            <div class="stat-label">Tổng số học viên</div>
-            <div class="stat-value">@allSummaries.Count</div>
-            <div class="stat-note">Bấm để xem tất cả</div>
-        </div>
-        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "ExpiringSoon"'>
-            <div class="stat-label">Sắp hết hạn / Còn ≤ 2 buổi</div>
-            <div class="stat-value" style="color:var(--warning);">@allSummaries.Count(x => x.IsExpiringWithin7Days)</div>
-            <div class="stat-note">Cần nhắc gia hạn gói tập</div>
-        </div>
-        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "Dormant30Days"'>
-            <div class="stat-label">Vắng mặt trên 30 ngày</div>
-            <div class="stat-value" style="color:var(--danger);">@allSummaries.Count(x => x.IsDormantOver30Days)</div>
-            <div class="stat-note">Cần liên hệ hỏi thăm học viên</div>
-        </div>
-        <div class="stat-card" style="cursor:pointer;" @onclick='() => SegmentFilter = "HealthWarning"'>
-            <div class="stat-label">Có lưu ý sức khỏe / Thai kỳ</div>
-            <div class="stat-value" style="color:var(--info);">@allSummaries.Count(x => x.Member.HasHealthWarning)</div>
-            <div class="stat-note">Chỉ hiện chi tiết cho Quản lý &amp; HLV</div>
-        </div>
-    </div>
 
     <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
@@ -206,10 +141,6 @@ else
     private string SelectedSource { get; set; } = "";
     private int CurrentPage { get; set; } = 1;
     private int PageSize { get; set; } = 8;
-    private bool ShowMergeTool { get; set; }
-    private string PrimaryMemberId { get; set; } = "mem-01";
-    private string DuplicateMemberId { get; set; } = "mem-12";
-    private string MergeReason { get; set; } = "Khách tạo 2 hồ sơ bằng 2 số điện thoại cũ và mới.";
     private string? StatusMessage { get; set; }
     private bool StatusSuccess { get; set; }
 
@@ -231,13 +162,6 @@ else
             statusFilter: st,
             sourceFilter: SelectedSource,
             segmentFilter: SegmentFilter);
-    }
-
-    private void HandleMerge()
-    {
-        var res = CrmService.MergeDuplicateMembers(PrimaryMemberId, DuplicateMemberId, MergeReason);
-        StatusSuccess = res.Success;
-        StatusMessage = res.Message;
     }
 
     private void HandleSoftDelete(string memberId, string fullName)

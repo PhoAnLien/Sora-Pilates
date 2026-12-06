@@ -530,11 +530,13 @@ public sealed class StudioOperationsService : IStudioOperationsService
 
                     var picked = available.Take(count).ToList();
                     var nowUtc = _user.SimulatedNow.ToUniversalTime();
+                    var batchId = $"PHIEN-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
                     foreach (var p in picked)
                     {
                         p.IsDispensed = true;
                         p.DispensedAtUtc = nowUtc;
                         p.DispensedBy = _user.CurrentActorName;
+                        p.DispenseBatchId = batchId;
                     }
 
                     RecordAudit(
@@ -568,6 +570,15 @@ public sealed class StudioOperationsService : IStudioOperationsService
                         return ServiceResult<DispenseVoucherResultDto>.Fail($"Chương trình dùng nhiều lần chỉ có {available.Count} mã dùng chung khả dụng (còn {available.Sum(v => v.RemainingUses)} lượt chưa dùng).");
 
                     var picked = available.Take(count).ToList();
+                    var nowUtc = _user.SimulatedNow.ToUniversalTime();
+                    var batchId = $"PHIEN-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+                    foreach (var p in picked)
+                    {
+                        p.IsDispensed = true;
+                        p.DispensedAtUtc = nowUtc;
+                        p.DispensedBy = _user.CurrentActorName;
+                        p.DispenseBatchId = batchId;
+                    }
                     RecordAudit(
                         "DISPENSE_VOUCHER_CODES",
                         "Voucher",
@@ -576,7 +587,7 @@ public sealed class StudioOperationsService : IStudioOperationsService
                         $"Còn {available.Sum(v => v.RemainingUses)} lượt",
                         $"Đã lấy mã hiển thị cho Quản lý");
 
-                    _store.MarkChanged("auditLogs");
+                    _store.MarkChanged("vouchers", "auditLogs");
 
                     var result = new DispenseVoucherResultDto(
                         campaignKey,
@@ -594,6 +605,45 @@ public sealed class StudioOperationsService : IStudioOperationsService
         catch (SecurityAccessDeniedException ex)
         {
             return ServiceResult<DispenseVoucherResultDto>.Fail(ex.Message);
+        }
+    }
+
+    public IReadOnlyList<VoucherDispenseSessionDto> GetVoucherDispenseSessions()
+    {
+        PermissionMatrix.EnforceRead(_user.CurrentRole, AppFeature.VoucherManagement, "Danh sách phiên lấy mã Voucher");
+        lock (_store.SyncLock)
+        {
+            return _store.Vouchers
+                .Where(v => v.IsDispensed)
+                .GroupBy(v => !string.IsNullOrWhiteSpace(v.DispenseBatchId)
+                    ? v.DispenseBatchId!
+                    : $"{EffectiveCampaignKey(v)}|{(v.DispensedAtUtc ?? v.CreatedAtUtc).ToUnixTimeSeconds()}",
+                    StringComparer.OrdinalIgnoreCase)
+                .Select(grp =>
+                {
+                    var list = grp.OrderBy(v => v.Code, StringComparer.OrdinalIgnoreCase).ToList();
+                    var rep = list[0];
+                    var usedCount = rep.UsageType == VoucherUsageType.SingleUse
+                        ? list.Count(v => v.UsedCount >= 1)
+                        : list.Sum(v => v.UsedCount);
+                    var unusedCount = rep.UsageType == VoucherUsageType.SingleUse
+                        ? list.Count(v => v.UsedCount == 0)
+                        : list.Sum(v => v.RemainingUses);
+
+                    return new VoucherDispenseSessionDto(
+                        SessionId: grp.Key,
+                        CampaignKey: EffectiveCampaignKey(rep),
+                        CampaignName: EffectiveCampaignName(rep),
+                        UsageType: rep.UsageType,
+                        DispensedAtUtc: rep.DispensedAtUtc ?? rep.CreatedAtUtc,
+                        DispensedBy: string.IsNullOrWhiteSpace(rep.DispensedBy) ? "Quản lý" : rep.DispensedBy,
+                        ValidUntil: rep.ValidUntil,
+                        Codes: list.Select(v => v.Code).ToList(),
+                        UsedCount: usedCount,
+                        UnusedCount: unusedCount);
+                })
+                .OrderByDescending(s => s.DispensedAtUtc)
+                .ToList();
         }
     }
 
