@@ -35,11 +35,11 @@ if (!app.Environment.IsDevelopment())
 app.UseStudioSecurityHeaders();
 app.UseRateLimiter();
 app.UseStaticFiles();
-app.MapStaticAssets();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
+app.MapStaticAssets();
 app.MapStudioAuthEndpoints(app.Configuration);
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
