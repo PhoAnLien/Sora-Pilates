@@ -280,9 +280,15 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))
             return explicitPath;
 
+        var envPath = Environment.GetEnvironmentVariable("GOOGLE_APPLICATION_CREDENTIALS");
+        if (!string.IsNullOrWhiteSpace(envPath) && File.Exists(envPath))
+            return envPath;
+
         var fileName = "sora-pilates-1d050-firebase-adminsdk-fbsvc-c5284170cd.json";
         var candidates = new[]
         {
+            "/etc/secrets/firebase-adminsdk.json",
+            Path.Combine(Directory.GetCurrentDirectory(), "firebase-adminsdk.json"),
             Path.Combine(Directory.GetCurrentDirectory(), fileName),
             Path.Combine(Directory.GetCurrentDirectory(), "..", "..", fileName),
             Path.Combine(AppContext.BaseDirectory, fileName)
