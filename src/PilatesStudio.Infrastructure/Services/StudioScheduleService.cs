@@ -118,7 +118,8 @@ public sealed class StudioScheduleService : IStudioScheduleService
             .OrderBy(b => b.BookedAtUtc)
             .Select(b =>
             {
-                var mem = _store.Members.First(m => m.Id == b.MemberId);
+                var mem = _store.Members.FirstOrDefault(m => m.Id == b.MemberId);
+                if (mem is null) return null;
                 var pkg = _store.MemberPackages.FirstOrDefault(p => p.Id == b.MemberPackageId);
 
                 // Bảo mật dữ liệu sức khỏe (Mục 2.2, 3.2 & 5.1.B): chỉ Admin, Manager, HLV dạy lớp đó hoặc chính Hội viên mới thấy chi tiết bệnh án
@@ -134,6 +135,8 @@ public sealed class StudioScheduleService : IStudioScheduleService
                     pkg?.PackageName ?? "Gói tập",
                     pkg?.RemainingSessions ?? 0);
             })
+            .Where(x => x is not null)
+            .Select(x => x!)
             .ToList();
     }
 
@@ -144,11 +147,15 @@ public sealed class StudioScheduleService : IStudioScheduleService
             .OrderBy(w => w.JoinedAtUtc)
             .ToList();
 
-        return list.Select((w, idx) =>
-        {
-            var mem = _store.Members.First(m => m.Id == w.MemberId);
-            return new WaitlistDetailDto(w, mem, idx + 1);
-        }).ToList();
+        return list
+            .Select((w, idx) =>
+            {
+                var mem = _store.Members.FirstOrDefault(m => m.Id == w.MemberId);
+                return mem is null ? null : new WaitlistDetailDto(w, mem, idx + 1);
+            })
+            .Where(x => x is not null)
+            .Select(x => x!)
+            .ToList();
     }
 
     public IReadOnlyList<(Booking Booking, SessionViewDto Session)> GetBookingsForMember(string memberId)
@@ -1057,8 +1064,10 @@ public sealed class StudioScheduleService : IStudioScheduleService
                 if (!conflictCheck.Success)
                     return ServiceResult<string>.Fail(conflictCheck.Message);
 
-                var instructor = _store.Instructors.First(i => i.Id == instructorId);
-                var room = _store.Rooms.First(r => r.Id == roomId);
+                var instructor = _store.Instructors.FirstOrDefault(i => i.Id == instructorId);
+                var room = _store.Rooms.FirstOrDefault(r => r.Id == roomId);
+                if (instructor is null || room is null)
+                    return ServiceResult<string>.Fail("Không tìm thấy thông tin giảng viên hoặc phòng tập đã chọn.");
                 var formatShort = ClassScheduleRules.FormatShort(pkg.Format);
                 var sessionCap = ClassScheduleRules.GetFormatCapacity(pkg.Format);
                 var classType = pkg.Format == ClassFormat.OneToOne ? ClassType.Private : ClassType.SemiPrivate;
@@ -1221,8 +1230,10 @@ public sealed class StudioScheduleService : IStudioScheduleService
                 if (booking.Status != BookingStatus.Confirmed)
                     return ServiceResult<bool>.Fail("Chỉ có thể hủy lượt đặt đang ở trạng thái Đã đặt (Confirmed).");
 
-                var session = _store.Sessions.First(s => s.Id == booking.SessionId);
-                var member = _store.Members.First(m => m.Id == booking.MemberId);
+                var session = _store.Sessions.FirstOrDefault(s => s.Id == booking.SessionId);
+                var member = _store.Members.FirstOrDefault(m => m.Id == booking.MemberId);
+                if (session is null || member is null)
+                    return ServiceResult<bool>.Fail("Dữ liệu buổi học hoặc hội viên không còn tồn tại.");
                 var now = _user.SimulatedNow;
 
                 if (session.IsCancelled)
@@ -1295,7 +1306,8 @@ public sealed class StudioScheduleService : IStudioScheduleService
                 var booking = _store.Bookings.FirstOrDefault(b => b.Id == bookingId);
                 if (booking is null) return ServiceResult<bool>.Fail("Không tìm thấy lượt đặt chỗ.");
 
-                var session = _store.Sessions.First(s => s.Id == booking.SessionId);
+                var session = _store.Sessions.FirstOrDefault(s => s.Id == booking.SessionId);
+                if (session is null) return ServiceResult<bool>.Fail("Không tìm thấy buổi học tương ứng với lượt đặt này.");
 
                 // Bảo mật quyền 'own' cho HLV: HLV chỉ được điểm danh lớp của chính mình
                 if (_user.CurrentRole == UserRole.Instructor && session.InstructorId != _user.CurrentInstructorId && session.AssistantInstructorId != _user.CurrentInstructorId)
@@ -1303,8 +1315,9 @@ public sealed class StudioScheduleService : IStudioScheduleService
                     return ServiceResult<bool>.Fail("Bảo mật: HLV chỉ được phép điểm danh lớp do chính mình phụ trách.");
                 }
 
+                var member = _store.Members.FirstOrDefault(m => m.Id == booking.MemberId);
+                if (member is null) return ServiceResult<bool>.Fail("Không tìm thấy hồ sơ hội viên để điểm danh.");
                 booking.Status = newStatus;
-                var member = _store.Members.First(m => m.Id == booking.MemberId);
                 if (newStatus == BookingStatus.Attended)
                 {
                     booking.CheckedInAtUtc = _user.SimulatedNow.ToUniversalTime();
@@ -1378,7 +1391,8 @@ public sealed class StudioScheduleService : IStudioScheduleService
             };
             _store.Bookings.Add(bk);
 
-            var member = _store.Members.First(m => m.Id == candidate.MemberId);
+            var member = _store.Members.FirstOrDefault(m => m.Id == candidate.MemberId);
+            if (member is null) continue;
             _store.SessionLedger.Add(new SessionLedgerEntry
             {
                 MemberId = candidate.MemberId,

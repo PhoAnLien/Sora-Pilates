@@ -1,0 +1,964 @@
+@page "/face-id"
+@inject ICurrentUserContext UserContext
+@inject IFaceIdAttendanceService FaceIdService
+@inject ICrmAndPackageService CrmService
+@inject SoraDialogService Dialog
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (!UserContext.IsAuthenticated)
+{
+    <RoleRedirect Target="login" />
+}
+else if (UserContext.CurrentRole == UserRole.Member)
+{
+    <RoleRedirect Target="workspace" />
+}
+else
+{
+    var devices = FaceIdService.GetDevices(UserContext.CurrentBranchId);
+    var profiles = FaceIdService.GetFaceProfiles(UserContext.CurrentBranchId);
+    var logs = FaceIdService.GetCheckInLogs(UserContext.CurrentBranchId, 60);
+    var members = CrmService.GetMemberSummaries(UserContext.CurrentBranchId).Select(s => s.Member).ToList();
+    var filteredMembers = string.IsNullOrWhiteSpace(MemberSearch)
+        ? members
+        : members.Where(m =>
+            m.FullName.Contains(MemberSearch, StringComparison.OrdinalIgnoreCase) ||
+            m.Phone.Contains(MemberSearch, StringComparison.OrdinalIgnoreCase) ||
+            m.Email.Contains(MemberSearch, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    var webhookUrl = $"{Nav.BaseUri.TrimEnd('/')}/api/face-id/device-checkin";
+    var batchWebhookUrl = $"{Nav.BaseUri.TrimEnd('/')}/api/face-id/device-checkin/batch";
+    var heartbeatUrl = $"{Nav.BaseUri.TrimEnd('/')}/api/face-id/device-heartbeat";
+    var activeDevice = devices.FirstOrDefault(d => d.Id == SelectedDeviceId) ?? devices.FirstOrDefault();
+    var mappedExtCodes = profiles.Select(p => p.ExternalFaceUserId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    var unmappedScans = logs
+        .Where(l => l.ResultStatus == "Unrecognized" && !string.IsNullOrWhiteSpace(l.ExternalFaceUserId) && !mappedExtCodes.Contains(l.ExternalFaceUserId))
+        .Select(l => l.ExternalFaceUserId)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Take(8)
+        .ToList();
+
+    <PageTitle>Điểm danh qua API Thiết bị Face ID – SORA Pilates &amp; Yoga</PageTitle>
+
+    <section class="page-head">
+        <div>
+            <h1>Điểm danh Face ID</h1>
+            <p class="page-subtitle">
+                Nhận diện khuôn mặt trên máy chấm công phần cứng — tự động cập nhật bản tin Webhook mới mỗi 5 giây hoặc đồng bộ REST API (Pull).
+            </p>
+        </div>
+        <div class="btn-row">
+            <a href="booking/schedule" class="btn btn-outline btn-sm">Lịch tập tuần</a>
+            <a href="workspace" class="btn btn-outline btn-sm">Bàn làm việc</a>
+        </div>
+    </section>
+
+    <div class="faceid-tabs" role="tablist" aria-label="Phân mục tích hợp API thiết bị Face ID">
+        <button type="button" class="faceid-tab @(ActiveTab == "sync" ? "active" : "")" @onclick='() => SwitchTab("sync")'>
+            Đồng bộ API &amp; Nhật ký điểm danh
+        </button>
+        <button type="button" class="faceid-tab @(ActiveTab == "mapping" ? "active" : "")" @onclick='() => SwitchTab("mapping")'>
+            Gán Face ID cho khách (@profiles.Count/@members.Count)
+        </button>
+        @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+        {
+            <button type="button" class="faceid-tab @(ActiveTab == "devices" ? "active" : "")" @onclick='() => SwitchTab("devices")'>
+                Thiết bị &amp; Cấu hình API (@devices.Count)
+            </button>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(FeedbackMessage))
+    {
+        <div class="alert @(FeedbackKind == "ok" ? "alert-success" : FeedbackKind == "warn" ? "alert-warning" : "alert-danger")" style="margin-bottom:18px;">
+            @FeedbackMessage
+        </div>
+    }
+
+    @if (ActiveTab == "sync")
+    {
+        <div class="faceid-grid">
+            <div class="card faceid-panel">
+                <div class="card-header-row">
+                    <div>
+                        <h3 style="margin:0;">Kết nối &amp; Lấy dữ liệu từ API Thiết bị</h3>
+                        <p class="text-muted" style="margin:4px 0 0; font-size:13px;">
+                            Chủ động gọi API thiết bị để kéo dữ liệu chấm công mới về hoặc kiểm thử bản tin JSON trước khi liên kết máy thật.
+                        </p>
+                    </div>
+                    @if (activeDevice is not null)
+                    {
+                        <span class="badge @(activeDevice.IsActive ? "badge-open" : "badge-neutral")">
+                            @(activeDevice.IsActive ? "Đang kích hoạt" : "Tạm ngưng")
+                        </span>
+                    }
+                </div>
+
+                <div class="form-group" style="margin-top:14px;">
+                    <label>Thiết bị Face ID đang chọn</label>
+                    <select class="form-control" @bind="SelectedDeviceId">
+                        @if (devices.Count == 0)
+                        {
+                            <option value="">-- Chưa có thiết bị (Thêm ở tab Thiết bị &amp; Cấu hình API) --</option>
+                        }
+                        @foreach (var d in devices)
+                        {
+                            <option value="@d.Id">@d.DeviceName (@d.DeviceCode · @d.VendorType)</option>
+                        }
+                    </select>
+                </div>
+
+                @if (activeDevice is not null)
+                {
+                    <div class="faceid-code-box" style="margin-top:10px;">
+                        <div style="font-size:12.5px;">
+                            <strong>Chế độ:</strong> @GetConnectionModeVi(activeDevice.ConnectionMode)
+                        </div>
+                        <div style="font-size:12.5px; color:var(--text-muted); word-break:break-all;">
+                            <strong>API Thiết bị (Pull GET):</strong>
+                            @(string.IsNullOrWhiteSpace(activeDevice.DeviceApiUrl) ? "Chưa điền URL (Đang dùng chế độ nhận Webhook từ thiết bị)" : activeDevice.DeviceApiUrl)
+                        </div>
+                        <div style="font-size:12px; color:var(--text-muted);">
+                            Đồng bộ gần nhất:
+                            <strong>@(activeDevice.LastSyncedAtUtc.HasValue ? activeDevice.LastSyncedAtUtc.Value.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm:ss dd/MM/yyyy") : "Chưa có lượt đồng bộ")</strong>
+                        </div>
+                    </div>
+
+                    <div class="btn-row" style="margin-top:12px;">
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="HandlePullFromDeviceApiAsync" disabled="@IsBusy">
+                            @(IsBusy ? "Đang gọi API thiết bị..." : "Đồng bộ từ API thiết bị ngay")
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="HandleTestDeviceConnectionAsync" disabled="@IsBusy">
+                            Kiểm tra kết nối API
+                        </button>
+                    </div>
+                }
+
+                <hr style="border:none; border-top:1px solid var(--border); margin:20px 0;" />
+
+                <h4 style="margin:0 0 6px;">Kiểm thử bản tin API từ thiết bị</h4>
+                <p class="text-muted" style="margin:0 0 12px; font-size:12.5px;">
+                    Giả lập thiết bị gửi mã người dùng (<code>externalFaceUserId</code>) về hệ thống để kiểm tra tự động đối chiếu lớp và điểm danh.
+                </p>
+
+                <div class="form-group">
+                    <label>Chọn nhanh học viên / Mã trên máy</label>
+                    <select class="form-control" value="@TestExternalUserId" @onchange="OnTestMemberSelected">
+                        <option value="">-- Chọn mã học viên để giả lập API --</option>
+                        @foreach (var m in members)
+                        {
+                            var fp = profiles.FirstOrDefault(p => p.MemberId == m.Id);
+                            var codeToSend = fp?.ExternalFaceUserId ?? m.Id;
+                            <option value="@codeToSend">
+                                @m.FullName — Mã gửi từ máy: @codeToSend @(fp is null ? "(Chưa ánh xạ riêng)" : "")
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:10px;">
+                    <div class="form-group">
+                        <label>Mã User ID thiết bị gửi về</label>
+                        <input type="text" class="form-control" placeholder="VD: 1001 hoặc FACE-01" @bind="TestExternalUserId" />
+                    </div>
+                    <div class="form-group">
+                        <label>Độ khớp máy báo (%)</label>
+                        <input type="number" min="50" max="100" step="0.5" class="form-control" @bind="TestConfidence" />
+                    </div>
+                </div>
+
+                <div class="btn-row" style="margin-top:10px;">
+                    <button type="button" class="btn btn-outline" @onclick="HandleSimulateApiEvent" disabled="@string.IsNullOrWhiteSpace(TestExternalUserId)">
+                        Gửi thử bản tin API điểm danh
+                    </button>
+                </div>
+
+                @if (LastCheckInResult is not null)
+                {
+                    <div class="faceid-last-result @(LastCheckInResult.ResultStatus == "CheckedIn" ? "is-ok" : "is-warn")">
+                        <div class="faceid-last-head">
+                            <strong>@LastCheckInResult.MemberName</strong>
+                            <span class="badge @GetResultBadgeClass(LastCheckInResult.ResultStatus)">
+                                @GetResultLabelVi(LastCheckInResult.ResultStatus)
+                            </span>
+                        </div>
+                        <div style="font-size:13px; color:var(--text);">@LastCheckInResult.Message</div>
+                        <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                            Lớp: <strong>@LastCheckInResult.SessionTitle</strong> · Độ khớp: @LastCheckInResult.ConfidencePercent.ToString("F1")% · @LastCheckInResult.CheckedInAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm:ss dd/MM/yyyy")
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="card faceid-panel">
+                <div class="card-header-row" style="margin-bottom:12px;">
+                    <div>
+                        <h3 style="margin:0;">Nhật ký điểm danh nhận từ API Thiết bị</h3>
+                        <p class="text-muted" style="margin:4px 0 0; font-size:13px;">
+                            Mọi bản tin hợp lệ từ thiết bị sẽ tự động chuyển học viên sang trạng thái Có mặt trong Lịch lớp.
+                        </p>
+                    </div>
+                    <span class="badge badge-neutral">@logs.Count lượt</span>
+                </div>
+
+                @if (logs.Count == 0)
+                {
+                    <div class="empty-state" style="padding:36px 16px;">
+                        Chưa có bản tin điểm danh nào từ API thiết bị. Khi liên kết thiết bị hoặc bấm gửi thử bản tin API, dữ liệu sẽ hiển thị tại đây.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Thời gian</th>
+                                    <th>Học viên &amp; Mã trên máy</th>
+                                    <th>Nguồn API</th>
+                                    <th>Lớp học &amp; Kết quả</th>
+                                    <th>Trạng thái</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var log in logs)
+                                {
+                                    <tr>
+                                        <td style="white-space:nowrap;">
+                                            <strong>@log.CheckedInAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm:ss")</strong>
+                                            <div class="text-muted" style="font-size:12px;">@log.CheckedInAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy")</div>
+                                        </td>
+                                        <td>
+                                            <strong>@log.MemberName</strong>
+                                            <div class="text-muted" style="font-size:12px;">Mã máy: <code>@log.ExternalFaceUserId</code> · @log.ConfidencePercent.ToString("F1")%</div>
+                                        </td>
+                                        <td style="white-space:nowrap;">
+                                            <span class="badge badge-neutral">@GetSourceLabelVi(log.Source)</span>
+                                            <div class="text-muted" style="font-size:11.5px; margin-top:2px;">@log.DeviceName</div>
+                                        </td>
+                                        <td>
+                                            <div><strong>@log.SessionTitle</strong></div>
+                                            <div class="text-muted" style="font-size:12px;">@log.ResultMessage</div>
+                                        </td>
+                                        <td style="white-space:nowrap;">
+                                            <span class="badge @GetResultBadgeClass(log.ResultStatus)">
+                                                @GetResultLabelVi(log.ResultStatus)
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (ActiveTab == "mapping")
+    {
+        <div class="faceid-grid">
+            @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+            {
+                <div class="card faceid-panel">
+                    <h3 style="margin:0 0 6px;">Gán Mã Face ID cho Khách hàng</h3>
+                    <p class="text-muted" style="margin:0 0 14px; font-size:13px;">
+                        Chọn học viên và gán <strong>Mã người dùng trên thiết bị Face ID</strong> (User PIN / EmployeeNo / Person ID) để khi máy gửi API về, hệ thống tự động nhận diện đúng khách và điểm danh lớp.
+                    </p>
+
+                    @if (unmappedScans.Count > 0)
+                    {
+                        <div class="faceid-code-box" style="margin-bottom:12px;">
+                            <div style="font-size:12px; font-weight:600; color:var(--sora-olive);">
+                                Mã mới vừa quét từ thiết bị chưa gán cho khách (bấm để điền nhanh):
+                            </div>
+                            <div class="btn-row">
+                                @foreach (var rawCode in unmappedScans)
+                                {
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => EnrollExternalId = rawCode">
+                                        + Chọn mã @rawCode
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <div class="form-group">
+                        <label>Chọn khách hàng / học viên *</label>
+                        <select class="form-control" value="@EnrollMemberId" @onchange="OnEnrollMemberChanged">
+                            <option value="">-- Chọn học viên cần gán Face ID --</option>
+                            @foreach (var m in members)
+                            {
+                                var hasFp = profiles.FirstOrDefault(p => p.MemberId == m.Id);
+                                <option value="@m.Id">@m.FullName (@m.Phone) @(hasFp is not null ? $"— Đã gán: {hasFp.ExternalFaceUserId}" : "— Chưa gán")</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Mã Face ID của khách trên thiết bị (User PIN / Person ID) *</label>
+                        <div style="display:flex; gap:8px;">
+                            <input type="text" class="form-control" placeholder="VD: 1001, EMP001, FACE-01..." @bind="EnrollExternalId" />
+                            @if (!string.IsNullOrWhiteSpace(EnrollMemberId))
+                            {
+                                var selMem = members.FirstOrDefault(x => x.Id == EnrollMemberId);
+                                if (selMem is not null)
+                                {
+                                    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;" @onclick="() => EnrollExternalId = SuggestCodeForMember(selMem)">
+                                        Gợi ý mã
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Ghi chú đồng bộ thiết bị (Tùy chọn)</label>
+                        <input type="text" class="form-control" placeholder="VD: Đã lấy mẫu khuôn mặt trên máy ZKTeco quầy lễ tân" @bind="EnrollSyncNote" />
+                    </div>
+
+                    <label class="faceid-consent-row" style="margin-top:8px;">
+                        <input type="checkbox" @bind="EnrollConsentSigned" />
+                        <span>Xác nhận mã định danh này khớp với khuôn mặt học viên đã đăng ký trên thiết bị.</span>
+                    </label>
+
+                    <div class="btn-row" style="margin-top:14px;">
+                        <button type="button" class="btn btn-primary" @onclick="HandleEnrollSave" disabled="@string.IsNullOrWhiteSpace(EnrollMemberId)">
+                            Gán Face ID cho khách
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <div class="card faceid-panel">
+                <div class="card-header-row" style="margin-bottom:12px;">
+                    <h3 style="margin:0;">Danh sách ánh xạ Học viên ↔ Mã Thiết bị</h3>
+                    <input type="search" class="form-control" placeholder="Tìm theo tên hoặc SĐT..." @bind="MemberSearch" @bind:event="oninput" style="max-width:240px;" />
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Học viên</th>
+                                <th>Mã ID trên máy Face ID</th>
+                                <th>Ghi chú</th>
+                                <th>Trạng thái</th>
+                                @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+                                {
+                                    <th>Thao tác</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in filteredMembers)
+                            {
+                                var fp = profiles.FirstOrDefault(p => p.MemberId == m.Id);
+                                <tr>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:10px;">
+                                            <div class="faceid-avatar faceid-avatar-empty">@GetInitials(m.FullName)</div>
+                                            <div>
+                                                <strong>@m.FullName</strong>
+                                                <div class="text-muted" style="font-size:12px;">@m.Phone</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (fp is not null)
+                                        {
+                                            <code>@fp.ExternalFaceUserId</code>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td style="font-size:12.5px; color:var(--text-muted);">
+                                        @(string.IsNullOrWhiteSpace(fp?.DeviceSyncNote) ? "—" : fp!.DeviceSyncNote)
+                                    </td>
+                                    <td>
+                                        @if (fp is not null)
+                                        {
+                                            <span class="badge badge-open">Đã liên kết mã</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-neutral">Chưa liên kết</span>
+                                        }
+                                    </td>
+                                    @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+                                    {
+                                        <td>
+                                            <div class="btn-row">
+                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => SelectMemberForEnroll(m.Id, fp)">
+                                                    @(fp is null ? "Gán mã" : "Sửa mã")
+                                                </button>
+                                                @if (fp is not null)
+                                                {
+                                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleRemoveFaceProfileAsync(m.Id, m.FullName)">
+                                                        Gỡ
+                                                    </button>
+                                                }
+                                            </div>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+    else if (ActiveTab == "devices" && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+    {
+        <div class="faceid-grid">
+            <div class="card faceid-panel">
+                <h3 style="margin:0 0 6px;">@(string.IsNullOrWhiteSpace(EditingDeviceId) ? "Thêm kết nối Thiết bị Face ID" : "Cập nhật thông số API Thiết bị")</h3>
+                <p class="text-muted" style="margin:0 0 14px; font-size:13px;">
+                    Hỗ trợ cả 2 chiều: <strong>Web gọi API của thiết bị (Pull GET)</strong> và <strong>Thiết bị bắn Webhook về Web (Push POST)</strong>.
+                </p>
+
+                @if (string.IsNullOrWhiteSpace(EditingDeviceId))
+                {
+                    <div class="form-group">
+                        <label>Tên thiết bị / Cổng *</label>
+                        <input type="text" class="form-control" placeholder="VD: Máy Face ID Cổng Lễ tân" @bind="NewDevice.DeviceName" />
+                    </div>
+
+                    <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px;">
+                        <div class="form-group">
+                            <label>Dòng thiết bị / Cloud API</label>
+                            <select class="form-control" @bind="NewDevice.VendorType">
+                                <option value="ZKTeco BioTime / ADMS">ZKTeco BioTime / ADMS</option>
+                                <option value="Hikvision MinMoe ISAPI">Hikvision MinMoe (ISAPI)</option>
+                                <option value="Hanet Cloud API">Hanet AI Camera Cloud API</option>
+                                <option value="Suprema / Dahua REST API">Suprema / Dahua REST API</option>
+                                <option value="Custom Device REST API">Thiết bị REST API tùy chỉnh</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Mã thiết bị (DeviceCode)</label>
+                            <input type="text" class="form-control" placeholder="VD: DEV-SORA-01" @bind="NewDevice.DeviceCode" />
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Phương thức giao tiếp API</label>
+                        <select class="form-control" @bind="NewDevice.ConnectionMode">
+                            <option value="PullAndPush">Cả 2 chiều (Lấy từ API thiết bị + Nhận Webhook đẩy về)</option>
+                            <option value="DevicePullApi">Chỉ Pull API (Web chủ động gọi URL API của thiết bị)</option>
+                            <option value="DevicePushWebhook">Chỉ Push Webhook (Thiết bị bắn POST về Web SORA)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>URL API của thiết bị để lấy dữ liệu (Tùy chọn nếu dùng Pull API)</label>
+                        <input type="url" class="form-control" placeholder="VD: https://device-api.example.com/api/v1/attendance" @bind="NewDevice.DeviceApiUrl" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Bearer Token / API Key gọi vào thiết bị (Tùy chọn)</label>
+                        <input type="password" class="form-control" placeholder="Token do thiết bị hoặc hãng cấp..." @bind="NewDevice.DeviceAuthToken" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Vị trí lắp đặt</label>
+                        <input type="text" class="form-control" placeholder="VD: Cửa vào phòng Reformer" @bind="NewDevice.LocationNote" />
+                    </div>
+
+                    <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:12px;">
+                        <div class="form-group">
+                            <label>Ngưỡng khớp tối thiểu (%)</label>
+                            <input type="number" min="50" max="99.5" step="0.5" class="form-control" @bind="NewDevice.MinConfidencePercent" />
+                        </div>
+                        <div class="form-group">
+                            <label>Chống điểm danh trùng (phút)</label>
+                            <input type="number" min="1" max="120" class="form-control" @bind="NewDevice.CooldownMinutes" />
+                        </div>
+                    </div>
+
+                    <div class="btn-row" style="margin-top:14px;">
+                        <button type="button" class="btn btn-primary" @onclick="HandleCreateDevice">
+                            Thêm thiết bị &amp; Sinh khóa kết nối
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <div class="form-group">
+                        <label>Phương thức giao tiếp API</label>
+                        <select class="form-control" @bind="EditApiForm.ConnectionMode">
+                            <option value="PullAndPush">Cả 2 chiều (Lấy từ API thiết bị + Nhận Webhook đẩy về)</option>
+                            <option value="DevicePullApi">Chỉ Pull API (Web chủ động gọi URL API của thiết bị)</option>
+                            <option value="DevicePushWebhook">Chỉ Push Webhook (Thiết bị bắn POST về Web SORA)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>URL API của thiết bị (GET)</label>
+                        <input type="url" class="form-control" placeholder="https://device-api.example.com/api/v1/attendance" @bind="EditApiForm.DeviceApiUrl" />
+                    </div>
+                    <div class="form-group">
+                        <label>Bearer Token / API Key gọi vào thiết bị</label>
+                        <input type="password" class="form-control" placeholder="Để trống nếu không dùng..." @bind="EditApiForm.DeviceAuthToken" />
+                    </div>
+                    <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:12px;">
+                        <div class="form-group">
+                            <label>Ngưỡng khớp tối thiểu (%)</label>
+                            <input type="number" min="50" max="99.5" step="0.5" class="form-control" @bind="EditApiForm.MinConfidencePercent" />
+                        </div>
+                        <div class="form-group">
+                            <label>Chống điểm danh trùng (phút)</label>
+                            <input type="number" min="1" max="120" class="form-control" @bind="EditApiForm.CooldownMinutes" />
+                        </div>
+                    </div>
+                    <div class="btn-row" style="margin-top:14px;">
+                        <button type="button" class="btn btn-primary" @onclick="HandleSaveDeviceApiConfig">Lưu cấu hình API</button>
+                        <button type="button" class="btn btn-outline" @onclick="() => EditingDeviceId = null">Hủy</button>
+                    </div>
+                }
+
+                <hr style="border:none; border-top:1px solid var(--border); margin:20px 0;" />
+
+                <h4 style="margin:0 0 8px;">Chuẩn API để liên kết thiết bị sau này</h4>
+                <div class="faceid-code-box">
+                    <div class="faceid-code-row">
+                        <span class="faceid-code-label">Webhook đơn lẻ:</span>
+                        <code>POST @webhookUrl</code>
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => CopyTextAsync(webhookUrl)">Copy</button>
+                    </div>
+                    <div class="faceid-code-row">
+                        <span class="faceid-code-label">Webhook theo lô:</span>
+                        <code>POST @batchWebhookUrl</code>
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => CopyTextAsync(batchWebhookUrl)">Copy</button>
+                    </div>
+                    <div class="faceid-code-row">
+                        <span class="faceid-code-label">Heartbeat Online:</span>
+                        <code>POST @heartbeatUrl</code>
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => CopyTextAsync(heartbeatUrl)">Copy</button>
+                    </div>
+                </div>
+
+                <pre class="faceid-pre">@BuildSamplePayload(activeDevice)</pre>
+            </div>
+
+            <div class="card faceid-panel">
+                <h3 style="margin:0 0 12px;">Danh sách Thiết bị Face ID (@devices.Count)</h3>
+
+                @if (devices.Count == 0)
+                {
+                    <div class="empty-state">Chưa có thiết bị nào được cấu hình. Hãy tạo thiết bị mới ở khung bên trái.</div>
+                }
+                else
+                {
+                    <div class="faceid-device-list">
+                        @foreach (var d in devices)
+                        {
+                            <div class="faceid-device-card">
+                                <div class="card-header-row">
+                                    <div>
+                                        <strong>@d.DeviceName</strong>
+                                        <div class="text-muted" style="font-size:12.5px;">
+                                            @d.VendorType · Mã: <code>@d.DeviceCode</code> · @GetConnectionModeVi(d.ConnectionMode)
+                                        </div>
+                                    </div>
+                                    <span class="badge @(d.IsActive ? "badge-open" : "badge-neutral")">
+                                        @(d.IsActive ? "Đang bật" : "Tạm ngưng")
+                                    </span>
+                                </div>
+
+                                <div class="faceid-device-meta">
+                                    <span>URL API máy: <strong>@(string.IsNullOrWhiteSpace(d.DeviceApiUrl) ? "Chưa gắn URL Pull" : d.DeviceApiUrl)</strong></span>
+                                    <span>Ngưỡng khớp: <strong>@d.MinConfidencePercent.ToString("F1")%</strong></span>
+                                    <span>Cooldown: <strong>@d.CooldownMinutes phút</strong></span>
+                                    <span>
+                                        Tín hiệu cuối:
+                                        <strong>@(d.LastHeartbeatUtc.HasValue ? d.LastHeartbeatUtc.Value.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM") : "Chờ liên kết thiết bị")</strong>
+                                    </span>
+                                </div>
+
+                                <div class="faceid-key-row">
+                                    <code class="faceid-key-text">X-Device-Key: @d.ApiKey</code>
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => CopyTextAsync(d.ApiKey)">
+                                        Copy Key
+                                    </button>
+                                </div>
+
+                                <div class="btn-row" style="margin-top:10px;">
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => StartEditDeviceApi(d)">
+                                        Sửa URL / API
+                                    </button>
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleToggleDevice(d.Id)">
+                                        @(d.IsActive ? "Tạm ngưng" : "Kích hoạt")
+                                    </button>
+                                    @if (UserContext.CurrentRole == UserRole.Manager)
+                                    {
+                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleRegenKeyAsync(d)">
+                                            Đổi Key Webhook
+                                        </button>
+                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleDeleteDeviceAsync(d)">
+                                            Xóa
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "memberId")] public string? QueryMemberId { get; set; }
+    private string ActiveTab { get; set; } = "sync";
+    private bool IsBusy { get; set; }
+
+    private string SelectedDeviceId { get; set; } = "";
+    private string TestExternalUserId { get; set; } = "";
+    private double TestConfidence { get; set; } = 96.5;
+    private FaceIdCheckInResultDto? LastCheckInResult { get; set; }
+
+    private string MemberSearch { get; set; } = "";
+    private string EnrollMemberId { get; set; } = "";
+    private string EnrollExternalId { get; set; } = "";
+    private string EnrollSyncNote { get; set; } = "";
+    private bool EnrollConsentSigned { get; set; } = true;
+
+    private CreateFaceIdDeviceRequest NewDevice { get; set; } = new();
+    private string? EditingDeviceId { get; set; }
+    private UpdateFaceIdDeviceApiRequest EditApiForm { get; set; } = new();
+
+    private string? FeedbackMessage { get; set; }
+    private string FeedbackKind { get; set; } = "ok";
+    private System.Threading.Timer? _liveRefreshTimer;
+    private volatile bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += RefreshFromContext;
+        var devices = FaceIdService.GetDevices(UserContext.CurrentBranchId);
+        SelectedDeviceId = devices.FirstOrDefault()?.Id ?? "";
+        NewDevice.BranchId = UserContext.CurrentBranchId;
+
+        _liveRefreshTimer = new System.Threading.Timer(_ =>
+        {
+            if (!_disposed && ActiveTab == "sync" && !IsBusy)
+            {
+                _ = InvokeAsync(StateHasChanged);
+            }
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    private void RefreshFromContext()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(QueryMemberId))
+        {
+            ActiveTab = "mapping";
+            var fp = FaceIdService.GetFaceProfiles(UserContext.CurrentBranchId).FirstOrDefault(p => p.MemberId == QueryMemberId);
+            SelectMemberForEnroll(QueryMemberId, fp);
+        }
+    }
+
+    private static string SuggestCodeForMember(Member m)
+    {
+        var digits = new string((m.Phone ?? "").Where(char.IsDigit).ToArray());
+        var tail = digits.Length >= 4 ? digits[^4..] : m.Id.ToUpperInvariant();
+        return $"FACE-{tail}";
+    }
+
+    private void SwitchTab(string tab)
+    {
+        ActiveTab = tab;
+        FeedbackMessage = null;
+    }
+
+    private void OnTestMemberSelected(ChangeEventArgs e)
+    {
+        TestExternalUserId = e.Value?.ToString() ?? "";
+    }
+
+    private async Task HandlePullFromDeviceApiAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedDeviceId)) return;
+        IsBusy = true;
+        FeedbackMessage = null;
+        try
+        {
+            var res = await FaceIdService.PullAttendanceFromDeviceApiAsync(SelectedDeviceId);
+            FeedbackKind = res.Success ? "ok" : "warn";
+            FeedbackMessage = res.Message;
+            if (res.Success) Dialog.Notify(res.Message, true);
+            else Dialog.NotifyWarning(res.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task HandleTestDeviceConnectionAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedDeviceId)) return;
+        IsBusy = true;
+        FeedbackMessage = null;
+        try
+        {
+            var res = await FaceIdService.TestDeviceApiConnectionAsync(SelectedDeviceId);
+            FeedbackKind = res.Success ? "ok" : "warn";
+            FeedbackMessage = res.Message;
+            if (res.Success) Dialog.Notify(res.Message, true);
+            else Dialog.NotifyWarning(res.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void HandleSimulateApiEvent()
+    {
+        var res = FaceIdService.SimulateDeviceApiEvent(SelectedDeviceId, TestExternalUserId, TestConfidence);
+        if (!res.Success || res.Data is null)
+        {
+            FeedbackKind = "err";
+            FeedbackMessage = res.Message;
+            Dialog.Notify(res.Message, false);
+            return;
+        }
+
+        LastCheckInResult = res.Data;
+        FeedbackKind = res.Data.ResultStatus == "CheckedIn" ? "ok" : "warn";
+        FeedbackMessage = res.Message;
+        if (res.Data.ResultStatus == "CheckedIn") Dialog.Notify(res.Message, true);
+        else Dialog.NotifyWarning(res.Message);
+    }
+
+    private void OnEnrollMemberChanged(ChangeEventArgs e)
+    {
+        var memberId = e.Value?.ToString() ?? "";
+        var fp = FaceIdService.GetFaceProfiles(UserContext.CurrentBranchId).FirstOrDefault(p => p.MemberId == memberId);
+        SelectMemberForEnroll(memberId, fp);
+    }
+
+    private void SelectMemberForEnroll(string memberId, MemberFaceProfile? fp)
+    {
+        EnrollMemberId = memberId;
+        EnrollExternalId = fp?.ExternalFaceUserId ?? (string.IsNullOrWhiteSpace(memberId) ? "" : $"FACE-{memberId.ToUpperInvariant()}");
+        EnrollSyncNote = fp?.DeviceSyncNote ?? "";
+        EnrollConsentSigned = fp?.ConsentSigned ?? true;
+    }
+
+    private void HandleEnrollSave()
+    {
+        var res = FaceIdService.EnrollMemberFace(new EnrollMemberFaceRequest
+        {
+            MemberId = EnrollMemberId,
+            ExternalFaceUserId = EnrollExternalId,
+            DeviceSyncNote = EnrollSyncNote,
+            ConsentSigned = EnrollConsentSigned
+        });
+        FeedbackKind = res.Success ? "ok" : "err";
+        FeedbackMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private async Task HandleRemoveFaceProfileAsync(string memberId, string memberName)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận gỡ mã Face ID",
+            $"Bạn có chắc chắn muốn gỡ liên kết mã Face ID của khách '{memberName}'?",
+            "Gỡ mã Face ID",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = FaceIdService.RemoveMemberFace(memberId);
+        FeedbackKind = res.Success ? "ok" : "err";
+        FeedbackMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private void HandleCreateDevice()
+    {
+        NewDevice.BranchId = UserContext.CurrentBranchId;
+        var res = FaceIdService.CreateDevice(NewDevice);
+        FeedbackKind = res.Success ? "ok" : "err";
+        FeedbackMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success)
+        {
+            NewDevice = new CreateFaceIdDeviceRequest { BranchId = UserContext.CurrentBranchId };
+            if (res.Data is not null) SelectedDeviceId = res.Data.Id;
+        }
+    }
+
+    private void StartEditDeviceApi(FaceIdDevice d)
+    {
+        EditingDeviceId = d.Id;
+        EditApiForm = new UpdateFaceIdDeviceApiRequest
+        {
+            DeviceId = d.Id,
+            ConnectionMode = d.ConnectionMode,
+            DeviceApiUrl = d.DeviceApiUrl,
+            DeviceAuthToken = d.DeviceAuthToken,
+            MinConfidencePercent = d.MinConfidencePercent,
+            CooldownMinutes = d.CooldownMinutes
+        };
+    }
+
+    private void HandleSaveDeviceApiConfig()
+    {
+        var res = FaceIdService.UpdateDeviceApiConfig(EditApiForm);
+        FeedbackKind = res.Success ? "ok" : "err";
+        FeedbackMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success) EditingDeviceId = null;
+    }
+
+    private void HandleToggleDevice(string deviceId)
+    {
+        var res = FaceIdService.ToggleDeviceStatus(deviceId);
+        FeedbackKind = res.Success ? "ok" : "err";
+        FeedbackMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private async Task HandleRegenKeyAsync(FaceIdDevice d)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Đổi khóa X-Device-Key",
+            $"Cấp lại khóa Webhook mới cho thiết bị '{d.DeviceName}'? (Khóa cũ sẽ hết hiệu lực ngay lập tức).",
+            "Cấp khóa mới",
+            "Hủy"))
+        {
+            return;
+        }
+
+        var res = FaceIdService.RegenerateDeviceApiKey(d.Id);
+        FeedbackKind = res.Success ? "ok" : "err";
+        FeedbackMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private async Task HandleDeleteDeviceAsync(FaceIdDevice d)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa thiết bị Face ID",
+            $"Bạn có chắc chắn muốn xóa thiết bị '{d.DeviceName}' ({d.DeviceCode}) khỏi hệ thống?",
+            "Xóa thiết bị",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = FaceIdService.DeleteDevice(d.Id);
+        FeedbackKind = res.Success ? "ok" : "err";
+        FeedbackMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private async Task CopyTextAsync(string text)
+    {
+        try
+        {
+            await JS.InvokeAsync<bool>("soraStudio.copyText", text);
+            FeedbackKind = "ok";
+            FeedbackMessage = "Đã sao chép vào bộ nhớ tạm.";
+        }
+        catch
+        {
+            FeedbackKind = "warn";
+            FeedbackMessage = "Vui lòng bôi đen và sao chép thủ công.";
+        }
+    }
+
+    private static string BuildSamplePayload(FaceIdDevice? device)
+    {
+        var code = device?.DeviceCode ?? "DEV-SORA-01";
+        var key = device?.ApiKey ?? "YOUR_DEVICE_API_KEY";
+        return $$"""
+1) Chiều Thiết bị đẩy Webhook về SORA (POST /api/face-id/device-checkin):
+Headers:
+  Content-Type: application/json
+  X-Device-Key: {{key}}
+Body:
+{
+  "deviceCode": "{{code}}",
+  "externalFaceUserId": "1001",
+  "confidencePercent": 96.4,
+  "capturedAtUtc": "2026-12-22T09:00:00Z"
+}
+
+2) Chiều SORA gọi lấy dữ liệu từ API Thiết bị (GET DeviceApiUrl):
+Hỗ trợ đọc tự động JSON từ ZKTeco (data/emp_code), Hikvision (AcsEvent.InfoList/employeeNoString), Hanet (records/personId) hoặc mảng chuẩn:
+{
+  "events": [
+    { "externalFaceUserId": "1001", "confidencePercent": 96.4, "capturedAtUtc": "2026-12-22T09:00:00Z" }
+  ]
+}
+""";
+    }
+
+    private static string GetConnectionModeVi(string mode) => mode switch
+    {
+        "DevicePullApi" => "Pull API (Lấy từ thiết bị)",
+        "DevicePushWebhook" => "Push Webhook (Thiết bị bắn về)",
+        _ => "2 chiều (Pull API & Webhook)"
+    };
+
+    private static string GetSourceLabelVi(string source) => source switch
+    {
+        "DevicePullApi" => "Pull API máy",
+        "DeviceWebhook" => "Webhook máy",
+        "ApiSimulation" => "Test bản tin API",
+        _ => source
+    };
+
+    private static string GetResultLabelVi(string status) => status switch
+    {
+        "CheckedIn" => "Đã điểm danh",
+        "DuplicateCooldown" => "Quét trùng",
+        "NoUpcomingBooking" => "Chưa đặt lớp",
+        "LowConfidence" => "Độ khớp thấp",
+        "Unrecognized" => "Chưa ánh xạ mã",
+        _ => status
+    };
+
+    private static string GetResultBadgeClass(string status) => status switch
+    {
+        "CheckedIn" => "badge-open",
+        "DuplicateCooldown" or "NoUpcomingBooking" => "badge-warning",
+        _ => "badge-danger"
+    };
+
+    private static string GetInitials(string name)
+    {
+        var parts = (name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return "S";
+        return parts.Length == 1
+            ? parts[0][..1].ToUpperInvariant()
+            : $"{parts[0][..1]}{parts[^1][..1]}".ToUpperInvariant();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        UserContext.OnContextChanged -= RefreshFromContext;
+        _liveRefreshTimer?.Dispose();
+    }
+}

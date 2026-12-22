@@ -1,9 +1,12 @@
 @page "/reports"
+@using System.Text
 @inject ICurrentUserContext UserContext
 @inject IStudioOperationsService OpsService
 @inject IStudioScheduleService ScheduleService
 @inject IRatingService RatingService
 @inject ICrmAndPackageService CrmService
+@inject SoraDialogService Dialog
+@inject IJSRuntime JS
 @implements IDisposable
 
 @{
@@ -18,10 +21,38 @@
 else
 {
     var metrics = OpsService.GetDashboardMetrics(UserContext.CurrentBranchId);
+    var (periodFrom, periodTo, periodLabel) = ResolvePeriodRange();
+    var periodSessions = ScheduleService.GetSessions(UserContext.CurrentBranchId, fromDate: periodFrom, toDate: periodTo)
+        .Where(s => !s.Session.IsCancelled)
+        .ToList();
+    var periodCapSum = periodSessions.Sum(s => s.Session.MaxCapacity);
+    var periodBookedSum = periodSessions.Sum(s => s.ActiveBookingCount);
+    var periodOccupancyPct = ReportPeriod == "all"
+        ? metrics.OverallOccupancyPercent
+        : (periodCapSum > 0 ? Math.Min(100, (int)Math.Round(100.0 * periodBookedSum / periodCapSum)) : 0);
+
+    long periodCollectedVnd = metrics.CollectedRevenueVnd;
+    int periodOrdersCount = 0;
+    if (canSeeRevenue)
+    {
+        var allOrders = OpsService.GetRegistrationOrders(UserContext.CurrentBranchId);
+        var filteredOrders = allOrders
+            .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
+            .ToList();
+        periodOrdersCount = filteredOrders.Count;
+        if (ReportPeriod != "all")
+        {
+            var filteredRefunds = OpsService.GetRefundRequests(UserContext.CurrentBranchId)
+                .Where(x => x.Refund.Status == RefundApprovalStatus.ApprovedAndRefunded
+                    && IsWithinPeriod(DateOnly.FromDateTime(x.Refund.RequestedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
+                .Sum(x => x.Refund.RefundAmountVnd);
+            periodCollectedVnd = filteredOrders.Sum(x => x.Order.PaidAmountVnd) - filteredRefunds;
+        }
+    }
 
     <div class="page-header">
         <div>
-            <h1>@(canSeeRevenue ? "Báo cáo Doanh thu, Vận hành & Chất lượng Lớp học" : "Báo cáo Vận hành & Chất lượng Lớp học")</h1>
+            <h1>@(canSeeRevenue ? "Báo cáo doanh thu & Vận hành" : "Báo cáo Vận hành")</h1>
             <p class="page-subtitle">
                 @(canSeeRevenue
                     ? "Tổng hợp doanh thu thực nhận, doanh thu theo buổi đã tập, tỷ lệ lấp đầy, điểm đánh giá 1–5 sao và hiệu quả Voucher"
@@ -29,34 +60,38 @@ else
             </p>
         </div>
         <div class="action-row">
-            <a class="btn btn-outline" href="ratings">Quản lý Đánh giá</a>
+            <a class="btn btn-outline" href="ratings">Đánh giá lớp học</a>
             @if (PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.AuditLog))
             {
-                <a class="btn btn-outline" href="security/audit-logs">Nhật ký hệ thống</a>
+                <a class="btn btn-outline" href="audit">Duyệt xóa &amp; Nhật ký</a>
             }
-            <button class="btn btn-primary" @onclick="HandleExportCsv">Xuất báo cáo CSV</button>
+            <button type="button" class="btn btn-primary" @onclick="HandleExportCsvAsync">Tải báo cáo Excel (.csv)</button>
         </div>
     </div>
 
-    @if (!string.IsNullOrWhiteSpace(ExportedCsvPreview))
-    {
-        <div class="card" style="background:var(--surface-alt);">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong>📄 Dữ liệu CSV xuất ra (Sẵn sàng mở bằng Excel):</strong>
-                <button class="btn btn-outline btn-sm" @onclick="() => ExportedCsvPreview = null">Đóng</button>
+    <div class="card" style="padding:12px 16px; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div style="font-size:13px; color:var(--text-muted);">
+                Kỳ dữ liệu đang xem: <strong style="color:var(--primary);">@periodLabel</strong>
+                <span>(@periodSessions.Count buổi lớp@(canSeeRevenue ? $" · {periodOrdersCount} phiếu thu" : ""))</span>
             </div>
-            <pre style="margin:8px 0 0; padding:10px; background:#fff; border:1px solid var(--border); border-radius:6px; font-size:12px;">@ExportedCsvPreview</pre>
+            <div class="chip-group">
+                <button type="button" class="btn @(ReportPeriod == "this_month" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "this_month"'>Tháng này</button>
+                <button type="button" class="btn @(ReportPeriod == "last_month" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "last_month"'>Tháng trước</button>
+                <button type="button" class="btn @(ReportPeriod == "last_30d" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "last_30d"'>30 ngày qua</button>
+                <button type="button" class="btn @(ReportPeriod == "all" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "all"'>Tất cả thời gian</button>
+            </div>
         </div>
-    }
+    </div>
 
     @if (canSeeRevenue)
     {
         <h3>1. Tổng quan Doanh thu &amp; Số buổi tập</h3>
         <div class="stat-grid">
             <div class="stat-card">
-                <div class="stat-label">Doanh thu thực nhận</div>
-                <div class="stat-value">@metrics.CollectedRevenueVnd.ToString("N0") đ</div>
-                <div class="stat-note">Thực thu học phí trừ hoàn tiền</div>
+                <div class="stat-label">Doanh thu thực nhận (@periodLabel)</div>
+                <div class="stat-value">@periodCollectedVnd.ToString("N0") đ</div>
+                <div class="stat-note">Thực thu học phí trừ hoàn tiền (@periodOrdersCount phiếu)</div>
             </div>
             <div class="stat-card">
                 <div class="stat-label">Doanh thu theo buổi đã tập</div>
@@ -82,8 +117,8 @@ else
     <h3>@(canSeeRevenue ? "2. Vận hành Lớp học, Giữ chân Học viên & Hiệu suất Giảng viên" : "Vận hành Lớp học & Hiệu suất Giảng viên")</h3>
     <div class="stat-grid">
         <div class="stat-card">
-            <div class="stat-label">Tỷ lệ lấp đầy lớp</div>
-            <div class="stat-value">@metrics.OverallOccupancyPercent%</div>
+            <div class="stat-label">Tỷ lệ lấp đầy lớp (@periodLabel)</div>
+            <div class="stat-value">@periodOccupancyPct%</div>
             <div class="stat-note">Học viên tham dự ÷ Tổng sức chứa</div>
         </div>
         <div class="stat-card">
@@ -126,16 +161,37 @@ else
                 </div>
             </div>
 
-            <h4>Tỷ lệ lấp đầy theo khung giờ trong ngày</h4>
-            @foreach (var slot in new (string Label, int Percent)[] { ("Ca Sáng (07:00 – 10:00)", 82), ("Ca Trưa (11:30 – 13:30)", 64), ("Ca Chiều (14:30 – 17:00)", 58), ("Khung Giờ Vàng Tối (17:30 – 20:15)", 91) })
+            <h4>Tỷ lệ lấp đầy theo khung giờ (@periodLabel)</h4>
+            @{
+                var allBranchSessions = periodSessions;
+                var timeSlots = new (string Label, int StartHour, int EndHour)[]
+                {
+                    ("Ca Sáng (06:00 – 11:00)", 6, 11),
+                    ("Ca Trưa (11:00 – 14:00)", 11, 14),
+                    ("Ca Chiều (14:00 – 17:00)", 14, 17),
+                    ("Ca Tối (17:00 – 21:00)", 17, 22)
+                };
+            }
+            @foreach (var slot in timeSlots)
             {
+                var matched = allBranchSessions
+                    .Where(s =>
+                    {
+                        var hr = s.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).Hour;
+                        return hr >= slot.StartHour && hr < slot.EndHour;
+                    })
+                    .ToList();
+                var capSum = matched.Sum(s => s.Session.MaxCapacity);
+                var bookedSum = matched.Sum(s => s.ActiveBookingCount);
+                var pct = capSum > 0 ? Math.Min(100, (int)Math.Round(100.0 * bookedSum / capSum)) : 0;
+
                 <div style="margin-bottom:10px;">
                     <div style="display:flex; justify-content:space-between; font-size:12.5px;">
-                        <span>@slot.Label</span>
-                        <strong>@slot.Percent%</strong>
+                        <span>@slot.Label <span style="color:var(--text-muted);">(@matched.Count lớp · @bookedSum/@capSum chỗ)</span></span>
+                        <strong>@pct%</strong>
                     </div>
                     <div style="height:10px; background:var(--surface-alt); border-radius:99px; overflow:hidden; margin-top:3px;">
-                        <div style="width:@(slot.Percent)%; height:100%; background:@(slot.Percent >= 80 ? "var(--success)" : "var(--primary)");"></div>
+                        <div style="width:@(pct)%; height:100%; background:@(pct >= 80 ? "var(--success)" : "var(--primary)");"></div>
                     </div>
                 </div>
             }
@@ -157,7 +213,9 @@ else
                     <tbody>
                         @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
                         {
-                            var sessions = ScheduleService.GetSessions(UserContext.CurrentBranchId, instructorId: ins.Id);
+                            var sessions = ScheduleService.GetSessions(UserContext.CurrentBranchId, fromDate: periodFrom, toDate: periodTo, instructorId: ins.Id)
+                                .Where(s => !s.Session.IsCancelled)
+                                .ToList();
                             var students = sessions.Sum(s => s.ActiveBookingCount);
                             var cap = sessions.Sum(s => s.Session.MaxCapacity);
                             var occ = cap > 0 ? (int)Math.Round(100.0 * students / cap) : 0;
@@ -215,7 +273,9 @@ else
 
         @if (UserContext.CurrentRole == UserRole.Manager)
         {
-            var redemptions = OpsService.GetVoucherRedemptions();
+            var redemptions = OpsService.GetVoucherRedemptions()
+                .Where(r => IsWithinPeriod(DateOnly.FromDateTime(r.RedeemedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
+                .ToList();
             <div class="card">
                 <h3 style="margin-top:0;">Hiệu quả Mã ưu đãi (Voucher)</h3>
                 <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
@@ -325,7 +385,7 @@ else
 
 @code {
     private bool CompareByQuarter { get; set; }
-    private string? ExportedCsvPreview { get; set; }
+    private string ReportPeriod { get; set; } = "all";
 
     protected override void OnInitialized()
     {
@@ -334,9 +394,55 @@ else
 
     private void Refresh() => InvokeAsync(StateHasChanged);
 
-    private void HandleExportCsv()
+    private (DateOnly? From, DateOnly? To, string Label) ResolvePeriodRange()
     {
-        ExportedCsvPreview = OpsService.ExportReportCsv(UserContext.CurrentBranchId, "Summary");
+        var today = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+        return ReportPeriod switch
+        {
+            "this_month" => (
+                new DateOnly(today.Year, today.Month, 1),
+                new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month)),
+                $"Tháng {today:MM/yyyy}"),
+            "last_month" => ResolveLastMonth(today),
+            "last_30d" => (today.AddDays(-29), today, "30 ngày qua"),
+            _ => (null, null, "Tất cả thời gian")
+        };
+    }
+
+    private static (DateOnly? From, DateOnly? To, string Label) ResolveLastMonth(DateOnly today)
+    {
+        var prev = today.AddMonths(-1);
+        return (
+            new DateOnly(prev.Year, prev.Month, 1),
+            new DateOnly(prev.Year, prev.Month, DateTime.DaysInMonth(prev.Year, prev.Month)),
+            $"Tháng {prev:MM/yyyy}");
+    }
+
+    private static bool IsWithinPeriod(DateOnly date, DateOnly? from, DateOnly? to)
+        => (!from.HasValue || date >= from.Value) && (!to.HasValue || date <= to.Value);
+
+    private async Task HandleExportCsvAsync()
+    {
+        var csv = OpsService.ExportReportCsv(UserContext.CurrentBranchId, "Summary");
+        try
+        {
+            var utf8Bom = new byte[] { 0xEF, 0xBB, 0xBF };
+            var contentBytes = Encoding.UTF8.GetBytes(csv);
+            var fullBytes = new byte[utf8Bom.Length + contentBytes.Length];
+            Buffer.BlockCopy(utf8Bom, 0, fullBytes, 0, utf8Bom.Length);
+            Buffer.BlockCopy(contentBytes, 0, fullBytes, utf8Bom.Length, contentBytes.Length);
+            var stamp = UserContext.SimulatedNow.ToString("yyyyMMdd_HHmm");
+            await JS.InvokeVoidAsync(
+                "soraStudio.downloadBase64File",
+                $"sora-bao-cao-{stamp}.csv",
+                "text/csv;charset=utf-8",
+                Convert.ToBase64String(fullBytes));
+            Dialog.Notify("Đã tải xuống tệp báo cáo Excel (.csv).", true);
+        }
+        catch
+        {
+            Dialog.NotifyWarning("Trình duyệt không thể tải tệp tự động. Vui lòng thử lại.");
+        }
     }
 
     public void Dispose()

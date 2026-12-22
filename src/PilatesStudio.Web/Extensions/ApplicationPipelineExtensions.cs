@@ -19,7 +19,7 @@ public static class ApplicationPipelineExtensions
                 "default-src 'self'; " +
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
                 "font-src 'self' https://fonts.gstatic.com; " +
-                "img-src 'self' data:; " +
+                "img-src 'self' data: blob:; " +
                 "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.googletagmanager.com; " +
                 "connect-src 'self' ws: wss: https://*.googleapis.com https://www.gstatic.com https://www.google-analytics.com https://analytics.google.com https://*.google-analytics.com; " +
                 "frame-ancestors 'self';";
@@ -29,12 +29,19 @@ public static class ApplicationPipelineExtensions
 
     public static void TriggerFirestoreStartupSync(this WebApplication app)
     {
-        _ = Task.Run(async () =>
+        var store = app.Services.GetRequiredService<InMemoryStudioStore>();
+        var firestore = app.Services.GetRequiredService<FirestoreSyncService>();
+        if (!firestore.IsConnected)
+        {
+            Console.WriteLine("[Firestore] Không tìm thấy file chứng thực Service Account – đang chạy với dữ liệu In-Memory.");
+            return;
+        }
+
+        // Đợi đồng bộ ban đầu tối đa 12 giây trước khi nhận request đầu tiên (tránh tình trạng cold-start Render trả về dữ liệu mẫu)
+        var syncTask = Task.Run(async () =>
         {
             try
             {
-                var store = app.Services.GetRequiredService<InMemoryStudioStore>();
-                var firestore = app.Services.GetRequiredService<FirestoreSyncService>();
                 await firestore.SyncInitialDataAsync(store);
                 Console.WriteLine("[Firestore] Đồng bộ dữ liệu thành công!");
             }
@@ -42,7 +49,17 @@ public static class ApplicationPipelineExtensions
             {
                 Console.WriteLine($"[Firestore] Lỗi đồng bộ: {ex.Message}");
             }
+            finally
+            {
+                // Chỉ mở Realtime Listener sau khi đồng bộ ban đầu xong để không tranh chấp băng thông gRPC lúc khởi động
+                firestore.StartRealtimeSync(store);
+            }
         });
+
+        if (!syncTask.Wait(TimeSpan.FromSeconds(18)))
+        {
+            Console.WriteLine("[Firestore] Đồng bộ ban đầu vượt quá 18 giây, tiếp tục hoàn tất ở nền...");
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 @inject ICrmAndPackageService CrmService
 @inject IRatingService RatingService
 @inject IAccountService AccountService
+@inject SoraDialogService Dialog
 
 <div class="page-header">
     <div>
@@ -307,6 +308,7 @@ else
         var res = AccountService.UpdateMyDisplayName(StaffDisplayName);
         InfoSuccess = res.Success;
         InfoMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     private void StartEditInfo(Member m)
@@ -326,6 +328,7 @@ else
         {
             InfoSuccess = false;
             InfoMessage = "Vui lòng chọn Ngày sinh.";
+            Dialog.Notify(InfoMessage, false);
             return;
         }
         var res = CrmService.CreateOrUpdateMember(new CreateOrUpdateMemberRequest
@@ -345,6 +348,7 @@ else
         });
         InfoSuccess = res.Success;
         InfoMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
         {
             AccountService.UpdateMyDisplayName(EditFullName);
@@ -357,6 +361,7 @@ else
         var res = AccountService.ChangePassword(CurrentPwd, NewPwd);
         PwdSuccess = res.Success;
         PwdMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
         {
             CurrentPwd = "";

@@ -1,6 +1,7 @@
 @page "/vouchers"
 @inject ICurrentUserContext UserContext
 @inject IStudioOperationsService OpsService
+@inject SoraDialogService Dialog
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -19,9 +20,9 @@ else
 
     <div class="page-header">
         <div>
-            <h1>Quản lý Voucher Ưu đãi</h1>
+            <h1>Mã ưu đãi (Voucher)</h1>
             <p class="page-subtitle">
-                Quy trình phát hành chương trình · Cấp phát mã theo phiên có kiểm soát · Đối soát lịch sử sử dụng &amp; xuất Excel (.xlsx)
+                Phát hành chương trình ưu đãi · Cấp phát mã theo phiên có kiểm soát · Đối soát lịch sử &amp; xuất Excel (.xlsx)
             </p>
         </div>
         <div class="action-row">
@@ -31,7 +32,7 @@ else
             <button type="button" class="btn btn-outline" @onclick="() => DownloadExcelAsync(null, null, null)">
                 Xuất Excel tổng (.xlsx)
             </button>
-            <a class="btn btn-outline" href="payments/register">Đăng ký gói →</a>
+            <a class="btn btn-outline" href="payments/register">Bán gói &amp; Thu phí →</a>
         </div>
     </div>
 
@@ -199,23 +200,32 @@ else
                                                     @(g.UsageType == VoucherUsageType.SingleUse ? "Lấy mã" : "Xem mã chung")
                                                 </button>
                                             }
-                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenEditModal(g)">
-                                                Sửa
-                                            </button>
                                             <button type="button" class="btn btn-outline btn-sm" @onclick="() => DownloadExcelAsync(g.CampaignKey, null, g.CampaignName)">
                                                 Excel
                                             </button>
-                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => ViewRedemptionsForCampaign(g.CampaignKey)">
-                                                Lịch sử (@g.UsedCount)
-                                            </button>
-                                            @if (!g.IsLocked)
-                                            {
-                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ToggleGroupLock(g, true)">Khóa</button>
-                                            }
-                                            else
-                                            {
-                                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => ToggleGroupLock(g, false)">Mở</button>
-                                            }
+                                            <details class="row-more-menu">
+                                                <summary class="btn btn-outline btn-sm">Quản lý ▾</summary>
+                                                <div class="row-more-popover">
+                                                    <button type="button" class="row-more-item" @onclick="() => OpenEditModal(g)">
+                                                        Chỉnh sửa chương trình
+                                                    </button>
+                                                    <button type="button" class="row-more-item" @onclick="() => ViewRedemptionsForCampaign(g.CampaignKey)">
+                                                        Lịch sử sử dụng (@g.UsedCount)
+                                                    </button>
+                                                    @if (!g.IsLocked)
+                                                    {
+                                                        <button type="button" class="row-more-item is-danger" @onclick="() => ToggleGroupLockAsync(g, true)">
+                                                            Khóa chương trình
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button type="button" class="row-more-item" @onclick="() => ToggleGroupLockAsync(g, false)">
+                                                            Mở khóa chương trình
+                                                        </button>
+                                                    }
+                                                </div>
+                                            </details>
                                         </div>
                                     </td>
                                 </tr>
@@ -786,6 +796,7 @@ else
             var res = OpsService.CreateOrUpdateVoucher(Form);
             StatusSuccess = res.Success;
             StatusMessage = res.Message;
+            Dialog.Notify(res.Message, res.Success);
             if (res.Success)
             {
                 ShowEditorModal = false;
@@ -814,6 +825,7 @@ else
 
             StatusSuccess = batchRes.Success;
             StatusMessage = batchRes.Message;
+            Dialog.Notify(batchRes.Message, batchRes.Success);
             if (batchRes.Success)
             {
                 ShowEditorModal = false;
@@ -825,6 +837,7 @@ else
         var singleRes = OpsService.CreateOrUpdateVoucher(Form);
         StatusSuccess = singleRes.Success;
         StatusMessage = singleRes.Message;
+        Dialog.Notify(singleRes.Message, singleRes.Success);
         if (singleRes.Success)
         {
             ShowEditorModal = false;
@@ -845,14 +858,27 @@ else
         };
     }
 
-    private void ToggleGroupLock(VoucherGroupSummaryDto g, bool lockIt)
+    private async Task ToggleGroupLockAsync(VoucherGroupSummaryDto g, bool lockIt)
     {
+        if (!await Dialog.ConfirmAsync(
+            lockIt ? "Tạm khóa chương trình Voucher" : "Mở khóa chương trình Voucher",
+            lockIt
+                ? $"Bạn có chắc chắn muốn tạm khóa chương trình '{g.CampaignName}' (khách sẽ tạm thời không áp dụng được mã của chương trình này)?"
+                : $"Mở khóa chương trình '{g.CampaignName}' để khách hàng tiếp tục sử dụng mã ưu đãi?",
+            lockIt ? "Khóa chương trình" : "Mở khóa",
+            "Hủy",
+            isDanger: lockIt))
+        {
+            return;
+        }
+
         var res = OpsService.ToggleVoucherGroupLock(
             g.CampaignKey,
             lockIt,
             lockIt ? "Quản lý tạm khóa chương trình voucher" : "Quản lý mở khóa lại chương trình voucher");
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     private void ViewRedemptionsForCampaign(string campaignKey)

@@ -8,6 +8,7 @@
 @inject INewsService NewsService
 @inject InMemoryStudioStore StudioStore
 @inject PilatesStudio.Web.Extensions.JwtTokenService JwtService
+@inject SoraDialogService Dialog
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @implements IDisposable
@@ -49,7 +50,7 @@
                                 @onclick="ToggleNotifInbox"
                                 title="Mở hộp thư thông báo">
                             <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                            <span>Thông báo</span>
+                            <span>Hộp thư</span>
                             @if (unreadCount > 0)
                             {
                                 <span class="utility-bell-count">@unreadCount</span>
@@ -211,64 +212,43 @@
                 {
                     <NavLink href="" Match="NavLinkMatch.All" @onclick="CloseMobileMenu">Trang chủ</NavLink>
                     <NavLink href="workspace" @onclick="CloseMobileMenu">Bàn làm việc</NavLink>
-                    <NavLink href="booking/schedule" @onclick="CloseMobileMenu">Lịch lớp</NavLink>
+                    <NavLink href="booking/schedule" @onclick="CloseMobileMenu">Lịch tập tuần</NavLink>
 
                     @if (UserContext.CurrentRole == UserRole.Member)
                     {
-                        <NavLink href="booking/my-bookings" @onclick="CloseMobileMenu">Gói của tôi</NavLink>
-                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói</NavLink>
-                        <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
+                        <NavLink href="booking/my-bookings" @onclick="CloseMobileMenu">Gói &amp; Lịch của tôi</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Mua gói tập</NavLink>
+                        <NavLink href="ratings" @onclick="CloseMobileMenu">Phản hồi</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Instructor)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
+                        <NavLink href="members" @onclick="CloseMobileMenu">Khách hàng</NavLink>
                         <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ HLV</NavLink>
-                        <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá</NavLink>
+                        <NavLink href="ratings" @onclick="CloseMobileMenu">Phản hồi</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Staff)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
-                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói</NavLink>
-                        <NavLink href="accounts" @onclick="CloseMobileMenu">Tài khoản</NavLink>
-                        <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
-                            <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Khác ▾</button>
-                            @if (IsMoreMenuOpen)
-                            {
-                                <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
-                                <div class="nav-more-menu">
-                                    <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Quản lý gói tập</NavLink>
-                                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
-                                    <NavLink href="ratings" @onclick="CloseMobileMenu">Chăm sóc Đánh giá</NavLink>
-                                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
-                                </div>
-                            }
-                        </div>
+                        <NavLink href="members" @onclick="CloseMobileMenu">Khách hàng</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Bán gói &amp; Thu phí</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Manager)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Học viên</NavLink>
-                        <NavLink href="vouchers" @onclick="CloseMobileMenu">Voucher</NavLink>
-                        <NavLink href="accounts" @onclick="CloseMobileMenu">Tài khoản</NavLink>
-                        <div class="nav-more @(IsMoreMenuOpen ? "open" : "")">
-                            <button type="button" class="nav-more-trigger" @onclick="ToggleMoreMenu" aria-expanded="@IsMoreMenuOpen">Thêm ▾</button>
-                            @if (IsMoreMenuOpen)
-                            {
-                                <div class="nav-more-backdrop" @onclick="CloseMoreMenu"></div>
-                                <div class="nav-more-menu">
-                                    <NavLink href="packages/catalog" @onclick="CloseMobileMenu">Danh mục gói tập</NavLink>
-                                    <NavLink href="packages/member-packages" @onclick="CloseMobileMenu">Gói tập học viên</NavLink>
-                                    <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói mới</NavLink>
-                                    <NavLink href="booking/classes" @onclick="CloseMobileMenu">Danh sách lớp học</NavLink>
-                                    <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ Giảng viên</NavLink>
-                                    <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá chất lượng</NavLink>
-                                    <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
-                                    <NavLink href="reports" @onclick="CloseMobileMenu">Báo cáo tổng hợp</NavLink>
-                                    <NavLink href="admin/notifications" @onclick="CloseMobileMenu">Quản lý Thông báo</NavLink>
-                                    <NavLink href="audit" @onclick="CloseMobileMenu">Nhật ký &amp; Duyệt xóa</NavLink>
-                                </div>
-                            }
-                        </div>
+                        <NavLink href="members" @onclick="CloseMobileMenu">Khách hàng</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Bán gói &amp; Thu phí</NavLink>
+                        <NavLink href="reports" @onclick="CloseMobileMenu">Báo cáo</NavLink>
                     }
+
+                    <button type="button"
+                            class="nav-cmd-trigger"
+                            @onclick="OpenCommandPalette"
+                            title="Tìm nhanh bất kỳ chức năng nào (Ctrl + K)">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="11" cy="11" r="7" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <span>Tìm chức năng</span>
+                        <kbd>Ctrl K</kbd>
+                    </button>
                 }
             </nav>
         </div>
@@ -320,6 +300,8 @@
     </main>
 
     <StudioFooter />
+    <SoraPopupHost />
+    <SoraCommandPalette @bind-IsOpen="IsCommandOpen" />
 
     @if (!UserContext.IsAuthenticated)
     {
@@ -332,6 +314,8 @@
 @code {
     private bool IsMobileMenuOpen { get; set; }
     private bool IsNotifOpen { get; set; }
+    private bool IsCommandOpen { get; set; }
+    private DotNetObjectReference<MainLayout>? _selfRef;
     private string InboxTab { get; set; } = "all";
     private bool _inboxShowAll { get; set; }
     private readonly HashSet<string> _readNotifIds = new(StringComparer.OrdinalIgnoreCase);
@@ -345,6 +329,7 @@
     }
 
     private System.Threading.Timer? _refreshTimer;
+    private volatile bool _disposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -372,24 +357,36 @@
             _authChecked = true;
             StateHasChanged();
 
+            try
+            {
+                _selfRef = DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("soraStudio.registerCommandShortcut", _selfRef);
+            }
+            catch { }
+
             // Refresh JWT mỗi 1 phút khi người dùng đang hoạt động
             _refreshTimer = new System.Threading.Timer(async _ =>
             {
-                if (!UserContext.IsAuthenticated) return;
-                await InvokeAsync(async () =>
+                if (_disposed || !UserContext.IsAuthenticated) return;
+                try
                 {
-                    try
+                    await InvokeAsync(async () =>
                     {
-                        var currentAcc = StudioStore.UserAccounts.FirstOrDefault(a =>
-                            a.FullName == UserContext.CurrentActorName && a.Role == UserContext.CurrentRole && !a.IsLocked);
-                        if (currentAcc is not null)
+                        if (_disposed || !UserContext.IsAuthenticated) return;
+                        try
                         {
-                            var newJwt = JwtService.GenerateToken(currentAcc);
-                            await JS.InvokeVoidAsync("localStorage.setItem", "sora_jwt", newJwt);
+                            var currentAcc = StudioStore.UserAccounts.FirstOrDefault(a =>
+                                a.FullName == UserContext.CurrentActorName && a.Role == UserContext.CurrentRole && !a.IsLocked);
+                            if (currentAcc is not null)
+                            {
+                                var newJwt = JwtService.GenerateToken(currentAcc);
+                                await JS.InvokeVoidAsync("localStorage.setItem", "sora_jwt", newJwt);
+                            }
                         }
-                    }
-                    catch { }
-                });
+                        catch { }
+                    });
+                }
+                catch { }
             }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         }
     }
@@ -400,7 +397,23 @@
         IsMobileMenuOpen = false;
         IsNotifOpen = false;
         IsMoreMenuOpen = false;
+        IsCommandOpen = false;
         InvokeAsync(StateHasChanged);
+    }
+
+    private void OpenCommandPalette()
+    {
+        IsMobileMenuOpen = false;
+        IsNotifOpen = false;
+        IsCommandOpen = true;
+    }
+
+    [JSInvokable]
+    public void ToggleCommandPaletteFromShortcut()
+    {
+        if (!UserContext.IsAuthenticated) return;
+        IsCommandOpen = !IsCommandOpen;
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private bool IsMoreMenuOpen { get; set; }
@@ -426,11 +439,22 @@
 
     private void HandleDeleteLogFromInbox(string id)
     {
-        OpsService.DeleteNotificationLog(id);
+        var res = OpsService.DeleteNotificationLog(id);
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void HandleDeletePastFromInbox()
+    private async Task HandleDeletePastFromInbox()
     {
+        if (!await Dialog.ConfirmAsync(
+            "Xóa các thông báo cũ",
+            "Bạn có chắc chắn muốn xóa toàn bộ các thông báo đã diễn ra khỏi hộp thư của bạn?",
+            "Xóa tin cũ",
+            "Giữ lại",
+            isDanger: true))
+        {
+            return;
+        }
+
         var nowUtc = UserContext.SimulatedNow.ToUniversalTime();
         var myPastIds = OpsService.GetNotificationLogs(UserContext.CurrentBranchId)
             .Where(l => l.RecipientName.Equals(UserContext.CurrentActorName, StringComparison.OrdinalIgnoreCase)
@@ -441,6 +465,7 @@
         {
             OpsService.DeleteNotificationLog(id);
         }
+        Dialog.Notify($"Đã dọn sạch {myPastIds.Count} thông báo cũ trong hộp thư.", true);
     }
 
     private async Task HandleLogout()
@@ -478,7 +503,9 @@
 
     public void Dispose()
     {
+        _disposed = true;
         _refreshTimer?.Dispose();
+        _selfRef?.Dispose();
         UserContext.OnContextChanged -= HandleContextChanged;
         Nav.LocationChanged -= HandleLocationChanged;
     }

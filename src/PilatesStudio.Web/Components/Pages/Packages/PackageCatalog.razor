@@ -1,6 +1,7 @@
 @page "/packages/catalog"
 @inject ICurrentUserContext UserContext
 @inject ICrmAndPackageService CrmService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
 @if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.PackageConfiguration))
@@ -12,7 +13,7 @@ else
     <div class="page-header">
         <div>
             <span class="sora-script-kicker" style="font-size:1.7rem; display:block; margin-bottom:2px;">Lựa chọn hành trình</span>
-            <h1>Danh mục Gói tập</h1>
+            <h1>Bảng giá gói tập</h1>
             <p class="page-subtitle">
                 Các gói tập theo hình thức lớp 1-1, 1-2 và 1-4 · Gói 1-2 và 1-4 có thời hạn 1 tháng (30 ngày)
             </p>
@@ -21,11 +22,11 @@ else
             @if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Manager)
             {
                 <button type="button" class="btn btn-primary" @onclick="StartCreatePackage">+ Tạo gói tập mới</button>
-                <a class="btn btn-outline" href="packages/member-packages">Gói của học viên</a>
+                <a class="btn btn-outline" href="packages/member-packages">Theo dõi &amp; Bảo lưu gói</a>
             }
             else if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Staff)
             {
-                <a class="btn btn-outline" href="packages/member-packages">Gói của học viên</a>
+                <a class="btn btn-outline" href="packages/member-packages">Theo dõi &amp; Bảo lưu gói</a>
             }
             else if (!UserContext.IsAuthenticated)
             {
@@ -147,15 +148,7 @@ else
                     @if (canEdit && UserContext.CurrentRole == UserRole.Manager)
                     {
                         <button type="button" class="btn btn-outline btn-sm" @onclick="() => LoadForEdit(pkg)">Chỉnh sửa</button>
-                        @if (ConfirmDeleteId == pkg.Id)
-                        {
-                            <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleDeletePackageDef(pkg.Id)">Xác nhận xóa</button>
-                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => ConfirmDeleteId = null">Hủy</button>
-                        }
-                        else
-                        {
-                            <button type="button" class="btn btn-danger btn-sm" @onclick="() => ConfirmDeleteId = pkg.Id">Xóa gói</button>
-                        }
+                        <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleDeletePackageDefAsync(pkg)">Xóa gói</button>
                     }
                 </div>
             </div>
@@ -211,10 +204,12 @@ else
         var res = CrmService.SubmitConsultationRequest(UserContext.CurrentBranchId, ConsultPackageName ?? "", ConsultName, ConsultContact);
         ConsultSuccess = res.Success;
         ConsultFeedback = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
         {
             ConsultName = "";
             ConsultContact = "";
+            ConsultPackageName = null;
         }
     }
     private PackageDefinition EditModel { get; set; } = new()
@@ -301,6 +296,7 @@ else
         var res = CrmService.SavePackageDefinition(EditModel, ChangeReason);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
         {
             ShowPackageForm = false;
@@ -308,12 +304,23 @@ else
         }
     }
 
-    private void HandleDeletePackageDef(string packageId)
+    private async Task HandleDeletePackageDefAsync(PackageDefinition pkg)
     {
-        var res = CrmService.DeletePackageDefinition(packageId, "Xóa gói khỏi danh mục");
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa gói tập",
+            $"Bạn có chắc chắn muốn xóa gói '{pkg.Name}' ({pkg.PriceVnd:N0} VNĐ) khỏi danh mục gói tập?",
+            "Xóa gói tập",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = CrmService.DeletePackageDefinition(pkg.Id, "Xóa gói khỏi danh mục");
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
         ConfirmDeleteId = null;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     public void Dispose()

@@ -1,0 +1,106 @@
+@using PilatesStudio.Web.Extensions
+@inject SoraDialogService Dialog
+@implements IDisposable
+
+@if (Dialog.CurrentConfirm is { } confirm)
+{
+    <div class="sora-modal-backdrop sora-confirm-backdrop"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="sora-confirm-title"
+         @onclick="() => Dialog.ResolveConfirm(false)">
+        <div class="sora-modal sora-confirm-dialog @(confirm.IsDanger ? "is-danger" : "")"
+             @onclick:stopPropagation="true">
+            <div class="sora-confirm-head">
+                <div class="sora-confirm-icon @(confirm.IsDanger ? "is-danger" : "")" aria-hidden="true">
+                    @if (confirm.IsDanger)
+                    {
+                        <svg viewBox="0 0 24 24">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                            <line x1="12" y1="9" x2="12" y2="13" />
+                            <line x1="12" y1="17" x2="12.01" y2="17" />
+                        </svg>
+                    }
+                    else
+                    {
+                        <svg viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="10" />
+                            <path d="M9 12l2 2 4-4" />
+                        </svg>
+                    }
+                </div>
+                <div class="sora-confirm-body">
+                    <h3 id="sora-confirm-title">@confirm.Title</h3>
+                    <p>@confirm.Message</p>
+                </div>
+            </div>
+
+            <div class="sora-confirm-actions">
+                <button type="button" class="btn btn-outline" @onclick="() => Dialog.ResolveConfirm(false)">
+                    @confirm.CancelText
+                </button>
+                <button type="button"
+                        class="btn @(confirm.IsDanger ? "btn-danger" : "btn-primary")"
+                        @onclick="() => Dialog.ResolveConfirm(true)">
+                    @confirm.ConfirmText
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@{
+    var toasts = Dialog.Toasts;
+}
+@if (toasts.Count > 0)
+{
+    <div class="sora-popup-toast-stack" role="status" aria-live="polite">
+        @foreach (var t in toasts)
+        {
+            <div class="sora-popup-toast is-@t.Kind" @key="t.Id">
+                <div class="sora-popup-toast-icon" aria-hidden="true">
+                    @if (t.Kind == "ok")
+                    {
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M8.5 12.5l2.3 2.3 4.7-4.8" /></svg>
+                    }
+                    else if (t.Kind == "warn")
+                    {
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+                    }
+                    else
+                    {
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg>
+                    }
+                </div>
+                <div class="sora-popup-toast-content">
+                    <strong>@t.Title</strong>
+                    <div>@t.Message</div>
+                </div>
+                <button type="button"
+                        class="sora-popup-toast-close"
+                        aria-label="Đóng thông báo"
+                        @onclick="() => Dialog.DismissToast(t.Id)">
+                    ✕
+                </button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        Dialog.OnChanged += HandleDialogChanged;
+    }
+
+    private void HandleDialogChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Dialog.OnChanged -= HandleDialogChanged;
+    }
+}
+

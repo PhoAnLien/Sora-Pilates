@@ -1,6 +1,10 @@
 @page "/members"
+@using System.Text
 @inject ICurrentUserContext UserContext
 @inject ICrmAndPackageService CrmService
+@inject IFaceIdAttendanceService FaceIdService
+@inject SoraDialogService Dialog
+@inject IJSRuntime JS
 @implements IDisposable
 
 @if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.MemberProfile))
@@ -11,16 +15,17 @@ else
 {
     <div class="page-header">
         <div>
-            <h1>Hồ sơ Học viên</h1>
+            <h1>Khách hàng</h1>
             <p class="page-subtitle">
-                Tra cứu nhanh học viên, lọc theo trạng thái gói tập và ghi chú chăm sóc
+                Tra cứu nhanh học viên, lọc theo trạng thái gói tập, gán Face ID và ghi chú chăm sóc
             </p>
         </div>
         <div class="action-row">
-            <a class="btn btn-outline" href="members/long-term">Học viên gắn bó lâu dài</a>
+            <a class="btn btn-outline" href="members/long-term">Khách gắn bó lâu dài</a>
             @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
             {
-                <a class="btn btn-primary" href="accounts">Tạo tài khoản học viên mới</a>
+                <button type="button" class="btn btn-outline" @onclick="HandleExportMembersCsvAsync">Xuất Excel (.csv)</button>
+                <a class="btn btn-primary" href="accounts">+ Cấp tài khoản khách mới</a>
             }
         </div>
     </div>
@@ -50,6 +55,8 @@ else
     </div>
 
     var paged = LoadPagedMembers();
+    var faceProfilesByMember = FaceIdService.GetFaceProfiles(UserContext.CurrentBranchId)
+        .ToDictionary(p => p.MemberId, p => p, StringComparer.OrdinalIgnoreCase);
 
     <div class="card">
         <div class="table-wrap">
@@ -68,10 +75,21 @@ else
                     @foreach (var item in paged.Items)
                     {
                         var m = item.Member;
+                        faceProfilesByMember.TryGetValue(m.Id, out var memberFace);
                         <tr>
                             <td>
                                 <strong>@m.FullName</strong>
                                 <div style="font-size:12px; color:var(--text-muted);">@m.Phone · @m.Email</div>
+                                <div style="margin-top:4px;">
+                                    @if (memberFace is not null)
+                                    {
+                                        <span class="badge badge-info">Face ID: @memberFace.ExternalFaceUserId</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-muted">Chưa gán Face ID</span>
+                                    }
+                                </div>
                             </td>
                             <td>
                                 <div class="badge-group">
@@ -113,13 +131,17 @@ else
                             <td>
                                 <div class="action-row">
                                     <a class="btn btn-outline btn-sm" href="members/@m.Id">Chi tiết →</a>
+                                    @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+                                    {
+                                        <a class="btn btn-outline btn-sm" href="face-id?memberId=@m.Id">@(memberFace is null ? "Gán Face ID" : "Sửa Face ID")</a>
+                                    }
                                     @if (UserContext.CurrentRole == UserRole.Manager)
                                     {
                                         <a class="btn btn-primary btn-sm" href="members/@m.Id?edit=1">Chỉnh sửa</a>
                                     }
                                     @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
                                     {
-                                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleSoftDelete(m.Id, m.FullName)">Xóa mềm</button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleSoftDeleteAsync(m.Id, m.FullName)">Xóa mềm</button>
                                     }
                                 </div>
                             </td>
@@ -164,11 +186,82 @@ else
             segmentFilter: SegmentFilter);
     }
 
-    private void HandleSoftDelete(string memberId, string fullName)
+    private async Task HandleExportMembersCsvAsync()
     {
+        MemberStatus? st = Enum.TryParse<MemberStatus>(SelectedStatusString, out var parsed) ? parsed : null;
+        var list = CrmService.GetMemberSummaries(
+            UserContext.CurrentBranchId,
+            searchKeyword: SearchKeyword,
+            statusFilter: st,
+            sourceFilter: SelectedSource,
+            segmentFilter: SegmentFilter);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("HoTen,SoDienThoai,Email,TrangThai,Nguon,SoBuoiConLai,SoGoiHoatDong,HanGanNhat,BuoiDaTap,VangMat,LuuYSucKhoe");
+        foreach (var item in list)
+        {
+            var m = item.Member;
+            sb.AppendLine(string.Join(",",
+                CsvCell(m.FullName),
+                CsvCell(m.Phone),
+                CsvCell(m.Email),
+                CsvCell(StudioDisplayText.GetMemberStatusVi(m.Status)),
+                CsvCell(m.Source),
+                item.TotalRemainingSessions.ToString(),
+                item.ActivePackageCount.ToString(),
+                CsvCell(item.NearestExpiryDate?.ToString("dd/MM/yyyy") ?? ""),
+                item.TotalAttendedCount.ToString(),
+                item.TotalNoShowCount.ToString(),
+                CsvCell(item.MaskedHealthInfo)));
+        }
+
+        try
+        {
+            var bom = new byte[] { 0xEF, 0xBB, 0xBF };
+            var data = Encoding.UTF8.GetBytes(sb.ToString());
+            var all = new byte[bom.Length + data.Length];
+            Buffer.BlockCopy(bom, 0, all, 0, bom.Length);
+            Buffer.BlockCopy(data, 0, all, bom.Length, data.Length);
+            var stamp = UserContext.SimulatedNow.ToString("yyyyMMdd_HHmm");
+            await JS.InvokeVoidAsync(
+                "soraStudio.downloadBase64File",
+                $"sora-hoc-vien-{stamp}.csv",
+                "text/csv;charset=utf-8",
+                Convert.ToBase64String(all));
+            StatusSuccess = true;
+            StatusMessage = $"Đã xuất danh sách {list.Count} học viên ra tệp Excel (.csv).";
+            Dialog.Notify(StatusMessage, true);
+        }
+        catch
+        {
+            StatusSuccess = false;
+            StatusMessage = "Không thể tải tệp CSV lúc này. Vui lòng thử lại.";
+            Dialog.Notify(StatusMessage, false);
+        }
+    }
+
+    private static string CsvCell(string? val)
+    {
+        var safe = (val ?? "").Replace("\"", "\"\"");
+        return $"\"{safe}\"";
+    }
+
+    private async Task HandleSoftDeleteAsync(string memberId, string fullName)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa mềm hồ sơ học viên",
+            $"Bạn có chắc chắn muốn chuyển hồ sơ của '{fullName}' vào danh sách chờ Quản lý duyệt xóa?",
+            "Xóa mềm hồ sơ",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
         var res = CrmService.SoftDeleteMember(memberId, $"Xóa mềm hồ sơ '{fullName}' tại danh sách hội viên");
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     public void Dispose()

@@ -334,6 +334,7 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                         AllowedClassTypes = pkg.AllowedClassTypes
                     };
                     _store.MemberPackages.Remove(pkg);
+                    _store.MarkDeleted("memberPackages", pkg.Id);
                     _store.MemberPackages.Add(movedPkg);
                 }
 
@@ -760,7 +761,8 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                 if (pkg.FreezeUsedCount >= pkg.MaxFreezeCount)
                     return ServiceResult<bool>.Fail($"Gói tập đã hết số lần bảo lưu tối đa ({pkg.MaxFreezeCount} lần).");
 
-                var member = _store.Members.First(m => m.Id == pkg.MemberId);
+                var member = _store.Members.FirstOrDefault(m => m.Id == pkg.MemberId);
+                if (member is null) return ServiceResult<bool>.Fail("Không tìm thấy hồ sơ hội viên của gói tập này.");
                 var today = todayNow;
                 var oldExpiry = pkg.ExpiryDate;
 
@@ -867,8 +869,9 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                     return ServiceResult<bool>.Fail($"Không thể trừ {Math.Abs(req.DeltaSessions)} buổi vì số buổi còn lại hiện tại chỉ còn {pkg.RemainingSessions} buổi.");
 
                 var before = pkg.RemainingSessions;
+                var member = _store.Members.FirstOrDefault(m => m.Id == pkg.MemberId);
+                if (member is null) return ServiceResult<bool>.Fail("Không tìm thấy hồ sơ hội viên của gói tập này.");
                 pkg.RemainingSessions += req.DeltaSessions;
-                var member = _store.Members.First(m => m.Id == pkg.MemberId);
 
                 // Ghi dòng bất biến vào Sổ buổi tập (Số dư = Tổng các dòng trong Ledger)
                 _store.SessionLedger.Add(new SessionLedgerEntry
@@ -922,7 +925,8 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                 if (pkg.MemberId == targetMemberId)
                     return ServiceResult<bool>.Fail("Học viên nhận chuyển nhượng phải khác học viên hiện tại.");
 
-                var fromMember = _store.Members.First(m => m.Id == pkg.MemberId);
+                var fromMember = _store.Members.FirstOrDefault(m => m.Id == pkg.MemberId);
+                if (fromMember is null) return ServiceResult<bool>.Fail("Không tìm thấy hồ sơ học viên chuyển nhượng.");
                 var toMember = _store.Members.FirstOrDefault(m => m.Id == targetMemberId);
                 if (toMember is null) return ServiceResult<bool>.Fail("Không tìm thấy học viên nhận.");
 

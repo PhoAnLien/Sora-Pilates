@@ -71,78 +71,22 @@
             <div class="auth-tab-pane" @key="ActiveTab">
                 @if (ActiveTab == "login")
                 {
-                    <div class="form-group" style="margin-bottom:14px;">
-                        <label>Email đăng nhập *</label>
-                        <div class="input-icon-wrap">
-                            <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                            <input type="email" class="form-control" @bind="LoginEmail" placeholder="VD: email@example.com" autocomplete="email" />
+                    <form @onsubmit="HandleLogin" @onsubmit:preventDefault>
+                        <div class="form-group" style="margin-bottom:14px;">
+                            <label>Email đăng nhập *</label>
+                            <div class="input-icon-wrap">
+                                <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                <input type="email" class="form-control" @bind="LoginEmail" placeholder="VD: email@example.com" autocomplete="email" />
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="form-group" style="margin-bottom:18px;">
-                        <label>Mật khẩu</label>
-                        <div class="input-icon-wrap input-has-action">
-                            <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                            <input type="@(ShowPassword ? "text" : "password")" class="form-control" @bind="LoginPassword" placeholder="Nhập mật khẩu..." autocomplete="current-password" />
-                            <button type="button" class="input-eye-btn" @onclick="() => ShowPassword = !ShowPassword" title="@(ShowPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu")" aria-label="Hiện hoặc ẩn mật khẩu">
-                                @if (ShowPassword)
-                                {
-                                    <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-                                }
-                                else
-                                {
-                                    <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                                }
-                            </button>
-                        </div>
-                    </div>
-
-                    <button type="button" class="btn btn-primary auth-submit-btn" @onclick="HandleLogin">
-                        Đăng nhập
-                    </button>
-
-                    <div class="auth-helper-row">
-                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("forgot")'>Quên mật khẩu?</button>
-                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("register")'>Chưa có tài khoản? Đăng ký ngay</button>
-                    </div>
-                }
-                else if (ActiveTab == "register")
-                {
-                    <div class="form-grid" style="gap:12px;">
-                        <div class="form-group">
-                            <label>Họ và tên *</label>
-                            <input class="form-control" @bind="RegFullName" placeholder="Nguyễn Minh Anh" autocomplete="name" />
-                        </div>
-                        <div class="form-group">
-                            <label>Số điện thoại *</label>
-                            <input class="form-control" @bind="RegPhone" placeholder="09xx xxx xxx" inputmode="tel" autocomplete="tel" />
-                        </div>
-                        <div class="form-group">
-                            <label>Ngày tháng năm sinh *</label>
-                            <input type="date" class="form-control" @bind="RegBirthDate" />
-                        </div>
-                        <div class="form-group">
-                            <label>Giới tính (tùy chọn)</label>
-                            <select class="form-control" @bind="RegGender">
-                                <option value="">-- Chọn giới tính --</option>
-                                <option value="Nữ">Nữ</option>
-                                <option value="Nam">Nam</option>
-                                <option value="Khác">Khác</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-group" style="margin-top:12px;">
-                        <label>Email *</label>
-                        <input type="email" class="form-control" @bind="RegEmail" placeholder="email@example.com" autocomplete="email" />
-                    </div>
-                    <div class="form-grid" style="gap:12px; margin-top:12px; margin-bottom:16px;">
-                        <div class="form-group">
-                            <label>Mật khẩu *</label>
+                        <div class="form-group" style="margin-bottom:18px;">
+                            <label>Mật khẩu</label>
                             <div class="input-icon-wrap input-has-action">
                                 <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                                <input type="@(ShowRegPassword ? "text" : "password")" class="form-control" @bind="RegPassword" placeholder="Tối thiểu 6 ký tự..." autocomplete="new-password" />
-                                <button type="button" class="input-eye-btn" @onclick="() => ShowRegPassword = !ShowRegPassword" title="@(ShowRegPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu")" aria-label="Hiện hoặc ẩn mật khẩu">
-                                    @if (ShowRegPassword)
+                                <input type="@(ShowPassword ? "text" : "password")" class="form-control" @bind="LoginPassword" placeholder="Nhập mật khẩu..." autocomplete="current-password" />
+                                <button type="button" class="input-eye-btn" @onclick="() => ShowPassword = !ShowPassword" title="@(ShowPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu")" aria-label="Hiện hoặc ẩn mật khẩu">
+                                    @if (ShowPassword)
                                     {
                                         <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                                     }
@@ -153,34 +97,96 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="form-group">
-                            <label>Xác nhận mật khẩu *</label>
-                            <input type="@(ShowRegPassword ? "text" : "password")" class="form-control" @bind="RegConfirmPassword" placeholder="Nhập lại mật khẩu..." autocomplete="new-password" />
-                        </div>
-                    </div>
 
-                    <button type="button" class="btn btn-primary auth-submit-btn" @onclick="HandleRegister">
-                        Đăng ký tài khoản
-                    </button>
-                    <div class="auth-helper-row" style="justify-content:center; margin-top:14px;">
-                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("login")'>Đã có tài khoản? Đăng nhập</button>
-                    </div>
+                        <button type="submit" class="btn btn-primary auth-submit-btn">
+                            Đăng nhập
+                        </button>
+
+                        <div class="auth-helper-row">
+                            <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("forgot")'>Quên mật khẩu?</button>
+                            <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("register")'>Chưa có tài khoản? Đăng ký ngay</button>
+                        </div>
+                    </form>
+                }
+                else if (ActiveTab == "register")
+                {
+                    <form @onsubmit="HandleRegister" @onsubmit:preventDefault>
+                        <div class="form-grid" style="gap:12px;">
+                            <div class="form-group">
+                                <label>Họ và tên *</label>
+                                <input class="form-control" @bind="RegFullName" placeholder="Nguyễn Minh Anh" autocomplete="name" />
+                            </div>
+                            <div class="form-group">
+                                <label>Số điện thoại *</label>
+                                <input class="form-control" @bind="RegPhone" placeholder="09xx xxx xxx" inputmode="tel" autocomplete="tel" />
+                            </div>
+                            <div class="form-group">
+                                <label>Ngày tháng năm sinh *</label>
+                                <input type="date" class="form-control" @bind="RegBirthDate" />
+                            </div>
+                            <div class="form-group">
+                                <label>Giới tính (tùy chọn)</label>
+                                <select class="form-control" @bind="RegGender">
+                                    <option value="">-- Chọn giới tính --</option>
+                                    <option value="Nữ">Nữ</option>
+                                    <option value="Nam">Nam</option>
+                                    <option value="Khác">Khác</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-top:12px;">
+                            <label>Email *</label>
+                            <input type="email" class="form-control" @bind="RegEmail" placeholder="email@example.com" autocomplete="email" />
+                        </div>
+                        <div class="form-grid" style="gap:12px; margin-top:12px; margin-bottom:16px;">
+                            <div class="form-group">
+                                <label>Mật khẩu *</label>
+                                <div class="input-icon-wrap input-has-action">
+                                    <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                    <input type="@(ShowRegPassword ? "text" : "password")" class="form-control" @bind="RegPassword" placeholder="Tối thiểu 6 ký tự..." autocomplete="new-password" />
+                                    <button type="button" class="input-eye-btn" @onclick="() => ShowRegPassword = !ShowRegPassword" title="@(ShowRegPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu")" aria-label="Hiện hoặc ẩn mật khẩu">
+                                        @if (ShowRegPassword)
+                                        {
+                                            <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                        }
+                                        else
+                                        {
+                                            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                        }
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>Xác nhận mật khẩu *</label>
+                                <input type="@(ShowRegPassword ? "text" : "password")" class="form-control" @bind="RegConfirmPassword" placeholder="Nhập lại mật khẩu..." autocomplete="new-password" />
+                            </div>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary auth-submit-btn">
+                            Đăng ký tài khoản
+                        </button>
+                        <div class="auth-helper-row" style="justify-content:center; margin-top:14px;">
+                            <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("login")'>Đã có tài khoản? Đăng nhập</button>
+                        </div>
+                    </form>
                 }
                 else if (ActiveTab == "forgot")
                 {
-                    <div class="form-group" style="margin-bottom:16px;">
-                        <label>Email đã đăng ký *</label>
-                        <div class="input-icon-wrap">
-                            <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                            <input type="email" class="form-control" @bind="ForgotKey" placeholder="Nhập email đã đăng ký..." autocomplete="email" />
+                    <form @onsubmit="HandleForgot" @onsubmit:preventDefault>
+                        <div class="form-group" style="margin-bottom:16px;">
+                            <label>Email đã đăng ký *</label>
+                            <div class="input-icon-wrap">
+                                <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                <input type="email" class="form-control" @bind="ForgotKey" placeholder="Nhập email đã đăng ký..." autocomplete="email" />
+                            </div>
                         </div>
-                    </div>
-                    <button type="button" class="btn btn-primary auth-submit-btn" @onclick="HandleForgot">
-                        Gửi mã khôi phục qua Email
-                    </button>
-                    <div class="auth-helper-row" style="justify-content:center; margin-top:14px;">
-                        <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("login")'>Quay lại đăng nhập</button>
-                    </div>
+                        <button type="submit" class="btn btn-primary auth-submit-btn">
+                            Gửi mã khôi phục qua Email
+                        </button>
+                        <div class="auth-helper-row" style="justify-content:center; margin-top:14px;">
+                            <button type="button" class="auth-link-btn" @onclick='() => SwitchTab("login")'>Quay lại đăng nhập</button>
+                        </div>
+                    </form>
                 }
             </div>
         </section>

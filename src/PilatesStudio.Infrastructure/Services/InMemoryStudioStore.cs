@@ -103,6 +103,9 @@ public sealed class InMemoryStudioStore
     public List<NotificationTemplate> NotificationTemplates { get; } = new();
     public List<NotificationLog> NotificationLogs { get; } = new();
     public List<StaffAlertItem> StaffAlerts { get; } = new();
+    public List<FaceIdDevice> FaceIdDevices { get; } = new();
+    public List<MemberFaceProfile> MemberFaceProfiles { get; } = new();
+    public List<FaceIdCheckInLog> FaceIdCheckInLogs { get; } = new();
     public HashSet<string> ProcessedIdempotencyKeys { get; } = new();
     public List<DateOnly> Holidays { get; } = new()
     {
@@ -1082,6 +1085,22 @@ public sealed class InMemoryStudioStore
                 CreatedBy = "Sora1"
             });
         }
+
+        FaceIdDevices.Add(new FaceIdDevice
+        {
+            Id = "dev-sora-01",
+            BranchId = "br-hcm-01",
+            DeviceName = "Máy chấm công Face ID Cổng Studio",
+            VendorType = "ZKTeco BioTime / ADMS",
+            DeviceCode = "DEV-SORA-01",
+            ConnectionMode = "PullAndPush",
+            ApiKey = "sora_face_dev_01_a8f9c2e4b7d14093",
+            LocationNote = "Quầy lễ tân chính – P20 Đường D4, Biên Hòa",
+            MinConfidencePercent = 80.0,
+            CooldownMinutes = 15,
+            IsActive = true,
+            CreatedAtUtc = baseNow.ToUniversalTime()
+        });
     }
 
     private static ClassSession CreateSeedSession(

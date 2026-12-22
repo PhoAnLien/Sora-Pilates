@@ -11,30 +11,38 @@ else
 {
     <div class="page-header">
         <div>
-            <h1>Danh sách Lớp học</h1>
-            <p class="page-subtitle">Tìm kiếm và lọc lớp theo giảng viên, loại lớp và trạng thái</p>
+            <h1>Tra cứu buổi học</h1>
+            <p class="page-subtitle">Tìm kiếm và lọc buổi học theo khoảng ngày, hình thức 1-1 / 1-2 / 1-4, giảng viên và trạng thái</p>
         </div>
-        <div>
+        <div class="action-row">
+            <a class="btn btn-outline" href="booking/schedule">Lịch tập tuần</a>
             @if (PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.ClassAndInstructorSchedule))
             {
-                <a class="btn btn-primary" href="booking/create">Tạo lớp mới</a>
+                <a class="btn btn-primary" href="booking/create">+ Mở lớp mới</a>
             }
         </div>
     </div>
     <div class="card">
         <div class="filter-bar">
-            <div class="form-group" style="min-width:220px;">
-                <label>Tìm theo tên lớp (Việt/Anh)</label>
+            <div class="form-group" style="min-width:200px;">
+                <label>Tìm theo tên lớp</label>
                 <input class="form-control" placeholder="Nhập tên lớp..." @bind="SearchKeyword" @bind:event="oninput" />
             </div>
             <div class="form-group">
-                <label>Loại lớp</label>
-                <select class="form-control" @bind="SelectedType">
-                    <option value="">Tất cả</option>
-                    @foreach (var t in Enum.GetValues<ClassType>())
-                    {
-                        <option value="@t">@t</option>
-                    }
+                <label>Từ ngày</label>
+                <input type="date" class="form-control" @bind="FilterFromDate" />
+            </div>
+            <div class="form-group">
+                <label>Đến ngày</label>
+                <input type="date" class="form-control" @bind="FilterToDate" />
+            </div>
+            <div class="form-group">
+                <label>Hình thức lớp</label>
+                <select class="form-control" @bind="SelectedFormat">
+                    <option value="">Tất cả (1-1, 1-2, 1-4)</option>
+                    <option value="@ClassFormat.OneToOne">Lớp 1-1</option>
+                    <option value="@ClassFormat.OneToTwo">Lớp 1-2</option>
+                    <option value="@ClassFormat.OneToFour">Lớp 1-4</option>
                 </select>
             </div>
             <div class="form-group">
@@ -48,15 +56,22 @@ else
                 </select>
             </div>
             <div class="form-group">
-                <label>Trạng thái vòng đời</label>
+                <label>Trạng thái</label>
                 <select class="form-control" @bind="SelectedStatus">
                     <option value="">Tất cả trạng thái</option>
                     @foreach (var st in Enum.GetValues<SessionStatus>())
                     {
-                        <option value="@st">@st</option>
+                        <option value="@st">@GetLifecycleLabelVi(st)</option>
                     }
                 </select>
             </div>
+            @if (HasAnyFilter)
+            {
+                <div class="form-group">
+                    <label>&nbsp;</label>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="ClearFilters">Xóa lọc</button>
+                </div>
+            }
         </div>
     </div>
 
@@ -71,14 +86,11 @@ else
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th>Mã</th>
-                        <th>Ngày & Giờ</th>
-                        <th>Tên lớp</th>
-                        <th>Loại & Cấp độ</th>
-                        <th>Giảng viên</th>
-                        <th>Phòng</th>
-                        <th>Đăng ký / Sức chứa</th>
-                        <th>Vòng đời</th>
+                        <th>Tên lớp &amp; Thời gian</th>
+                        <th>Hình thức</th>
+                        <th>Giảng viên &amp; Phòng</th>
+                        <th>Sĩ số đăng ký</th>
+                        <th>Trạng thái</th>
                         <th>Thao tác</th>
                     </tr>
                 </thead>
@@ -86,34 +98,29 @@ else
                     @foreach (var item in paged.Items)
                     {
                         <tr>
-                            <td><code>@item.Session.Id</code></td>
-                            <td>
-                                <strong>@item.Session.StartTime.ToString("dd/MM/yyyy")</strong>
-                                <div>@item.Session.StartTime.ToString("HH:mm")–@item.Session.EndTime.ToString("HH:mm")</div>
-                            </td>
                             <td>
                                 <strong>@item.Session.TitleVi</strong>
-                                <div style="font-size:12px; color:var(--text-muted);">@item.Session.TitleEn</div>
-                            </td>
-                            <td>
-                                <div class="badge-group">
-                                    <StatusBadge FormatOfClass="item.Session.Format" />
-                                    <StatusBadge TypeOfClass="item.Session.ClassType" />
+                                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                                    @item.Session.StartTime.ToString("dd/MM/yyyy") · <strong>@item.Session.StartTime.ToString("HH:mm")–@item.Session.EndTime.ToString("HH:mm")</strong>
                                 </div>
-                                <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">@item.Session.Level · 1 buổi</div>
                             </td>
-                            <td>@item.Instructor.FullName</td>
-                            <td><strong style="color:var(--primary);">📍 @item.Room.Name</strong></td>
                             <td>
-                                <strong>@item.ActiveBookingCount / @item.Session.MaxCapacity</strong>
+                                <StatusBadge FormatOfClass="item.Session.Format" />
+                            </td>
+                            <td>
+                                <div><strong>@item.Instructor.FullName</strong></div>
+                                <div style="font-size:12px; color:var(--primary);">@item.Room.Name</div>
+                            </td>
+                            <td>
+                                <strong>@item.ActiveBookingCount / @item.Session.MaxCapacity</strong> học viên
                                 @if (item.IsUnderMinCapacityWarning)
                                 {
-                                    <div style="font-size:11px; color:var(--warning);">⚠️ Dưới tối thiểu (@item.Session.MinCapacity)</div>
+                                    <div style="font-size:11px; color:var(--warning);">Chưa đủ tối thiểu (@item.Session.MinCapacity)</div>
                                 }
                             </td>
                             <td><StatusBadge SessionLifecycle="item.LifecycleStatus" /></td>
                             <td>
-                                <a class="btn btn-outline btn-sm" href="booking/session/@item.Session.Id">Chi tiết</a>
+                                <a class="btn btn-outline btn-sm" href="booking/session/@item.Session.Id">Điểm danh &amp; Chi tiết</a>
                             </td>
                         </tr>
                     }
@@ -128,11 +135,21 @@ else
 
 @code {
     private string SearchKeyword { get; set; } = "";
-    private string SelectedType { get; set; } = "";
+    private DateOnly? FilterFromDate { get; set; }
+    private DateOnly? FilterToDate { get; set; }
+    private string SelectedFormat { get; set; } = "";
     private string SelectedInstructor { get; set; } = "";
     private string SelectedStatus { get; set; } = "";
     private int CurrentPage { get; set; } = 1;
     private int PageSize { get; set; } = 8;
+
+    private bool HasAnyFilter =>
+        !string.IsNullOrWhiteSpace(SearchKeyword)
+        || FilterFromDate.HasValue
+        || FilterToDate.HasValue
+        || !string.IsNullOrWhiteSpace(SelectedFormat)
+        || !string.IsNullOrWhiteSpace(SelectedInstructor)
+        || !string.IsNullOrWhiteSpace(SelectedStatus);
 
     protected override void OnInitialized()
     {
@@ -141,14 +158,27 @@ else
 
     private void Refresh() => InvokeAsync(StateHasChanged);
 
+    private void ClearFilters()
+    {
+        SearchKeyword = "";
+        FilterFromDate = null;
+        FilterToDate = null;
+        SelectedFormat = "";
+        SelectedInstructor = "";
+        SelectedStatus = "";
+        CurrentPage = 1;
+    }
+
     private IReadOnlyList<SessionViewDto> GetFilteredList()
     {
-        ClassType? ct = Enum.TryParse<ClassType>(SelectedType, out var parsedType) ? parsedType : null;
+        ClassFormat? fmt = Enum.TryParse<ClassFormat>(SelectedFormat, out var parsedFmt) ? parsedFmt : null;
         var list = ScheduleService.GetSessions(
             UserContext.CurrentBranchId,
-            classType: ct,
+            fromDate: FilterFromDate,
+            toDate: FilterToDate,
             instructorId: SelectedInstructor,
-            searchKeyword: SearchKeyword);
+            searchKeyword: SearchKeyword,
+            format: fmt);
 
         if (Enum.TryParse<SessionStatus>(SelectedStatus, out var st))
         {
@@ -156,6 +186,19 @@ else
         }
         return list;
     }
+
+    private static string GetLifecycleLabelVi(SessionStatus st) => st switch
+    {
+        SessionStatus.Draft => "Bản nháp",
+        SessionStatus.PublishedNotOpen => "Chưa mở đặt chỗ",
+        SessionStatus.OpenForBooking => "Còn chỗ",
+        SessionStatus.Full => "Đã đầy",
+        SessionStatus.BookingClosed => "Đã khóa đặt chỗ",
+        SessionStatus.InProgress => "Đang diễn ra",
+        SessionStatus.Completed => "Đã hoàn thành",
+        SessionStatus.Cancelled => "Đã hủy",
+        _ => st.ToString()
+    };
 
     public void Dispose()
     {

@@ -21,7 +21,7 @@ public sealed class CreateOrUpdateClassRequest
     public ClassLevel Level { get; set; } = ClassLevel.Beginner;
     public string Description { get; set; } = "Lớp tập trung vào hơi thở, kiểm soát core và căn chỉnh cột sống trên máy Reformer.";
     public string TagsCsv { get; set; } = "Core, Căn chỉnh tư thế";
-    public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTime.Now.AddDays(4));
+    public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime.AddDays(4));
     public TimeOnly StartTimeOfDay { get; set; } = new(18, 0);
     public int DurationMinutes { get; set; } = 55;
     public RecurrencePattern Recurrence { get; set; } = RecurrencePattern.Weekly;

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using PilatesStudio.Web.Components;
 using PilatesStudio.Web.Endpoints;
@@ -13,8 +14,22 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
+builder.Services.AddDataProtection()
+    .SetApplicationName("SoraPilates");
+
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents(options =>
+    {
+        options.DetailedErrors = builder.Environment.IsDevelopment();
+        options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(5);
+    });
+
+builder.Services.AddSignalR(options =>
+{
+    options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    options.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
+    options.MaximumReceiveMessageSize = 2 * 1024 * 1024;
+});
 
 builder.Services
     .AddStudioRateLimiting()
@@ -41,6 +56,8 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapStudioAuthEndpoints(app.Configuration);
+app.MapStudioFaceIdEndpoints();
+app.MapStudioCalendarEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

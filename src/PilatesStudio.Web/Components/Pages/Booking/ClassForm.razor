@@ -2,6 +2,7 @@
 @page "/booking/edit/{SessionId}"
 @inject ICurrentUserContext UserContext
 @inject IStudioScheduleService ScheduleService
+@inject SoraDialogService Dialog
 @inject NavigationManager Nav
 @implements IDisposable
 
@@ -19,20 +20,28 @@ else
 
     <div class="page-header">
         <div>
-            <h1>@(IsEditMode ? $"Điều chỉnh buổi học ({SessionId})" : "Tạo & Xếp lịch lớp học")</h1>
+            <h1>@(IsEditMode ? $"Điều chỉnh buổi học ({SessionId})" : "Mở lớp mới")</h1>
             <p class="page-subtitle">
                 Tự do chọn ngày, giờ bắt đầu và thời lượng tập cho tất cả các hình thức lớp 1-1, 1-2 và 1-4
             </p>
         </div>
         <div>
-            <a class="btn btn-outline" href="booking/schedule">← Quay lại lịch lớp</a>
+            <a class="btn btn-outline" href="booking/schedule">← Lịch tập tuần</a>
         </div>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
     {
         <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">
-            <div><strong>@StatusMessage</strong></div>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <strong>@StatusMessage</strong>
+                @if (!IsEditMode && StatusSuccess && LastCreatedStartDate.HasValue)
+                {
+                    <a class="btn btn-primary btn-sm" href="booking/schedule?date=@LastCreatedStartDate.Value.ToString("yyyy-MM-dd")">
+                        Xem ngay trên Lịch tập tuần (@LastCreatedStartDate.Value.ToString("dd/MM/yyyy")) →
+                    </a>
+                }
+            </div>
             @if (ValidationErrors.Count > 0)
             {
                 <ul style="margin:6px 0 0; padding-left:20px;">
@@ -251,7 +260,7 @@ else
                     }
                     else if (!IsAdminEditingPastSession)
                     {
-                        <button class="btn btn-danger" @onclick="HandleDeleteOrCancelSession">
+                        <button class="btn btn-danger" @onclick="HandleDeleteOrCancelSessionAsync">
                             🗑️ Xóa / Hủy buổi học này
                         </button>
                     }
@@ -376,6 +385,15 @@ else
         IsSessionLocked = false;
         IsAdminEditingPastSession = false;
         Form.BranchId = UserContext.CurrentBranchId;
+        if (!IsEditMode)
+        {
+            var rooms = ScheduleService.GetRooms(UserContext.CurrentBranchId);
+            if (rooms.Count > 0 && rooms.All(r => r.Id != Form.RoomId))
+                Form.RoomId = rooms[0].Id;
+            var instructors = ScheduleService.GetInstructors(UserContext.CurrentBranchId);
+            if (instructors.Count > 0 && instructors.All(i => i.Id != Form.InstructorId))
+                Form.InstructorId = instructors[0].Id;
+        }
         if (IsEditMode)
         {
             var detail = ScheduleService.GetSessionDetail(SessionId!);
@@ -474,15 +492,26 @@ else
         }
     }
 
-    private void HandleDeleteOrCancelSession()
+    private async Task HandleDeleteOrCancelSessionAsync()
     {
         if (string.IsNullOrWhiteSpace(SessionId)) return;
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa / hủy buổi học",
+            $"Bạn có chắc chắn muốn hủy buổi học '{Form.TitleVi}' ({Form.StartDate:dd/MM/yyyy} lúc {Form.StartTimeOfDay:HH:mm})? Hệ thống sẽ tự động hoàn buổi tập cho các học viên đã đăng ký.",
+            "Xóa / Hủy buổi học",
+            "Quay lại",
+            isDanger: true))
+        {
+            return;
+        }
+
         var reason = string.IsNullOrWhiteSpace(Form.ChangeReason)
             ? "Quản lý / Nhân viên xóa hủy buổi học"
             : Form.ChangeReason!;
         var res = ScheduleService.CancelClassSession(SessionId, reason);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
         {
             IsSessionLocked = true;
@@ -496,6 +525,8 @@ else
         else if (!enabled)
             Form.RepeatDays.Remove(day);
     }
+
+    private DateOnly? LastCreatedStartDate { get; set; }
 
     private void SaveAsDraft()
     {
@@ -512,13 +543,20 @@ else
             StatusSuccess = res.Success;
             StatusMessage = res.Message;
             if (res.Errors is not null) ValidationErrors = res.Errors;
+            Dialog.Notify(res.Message, res.Success);
         }
         else
         {
             var res = ScheduleService.CreateClasses(Form);
+            Form.IsDraft = false;
             StatusSuccess = res.Success;
             StatusMessage = res.Message;
             if (res.Errors is not null) ValidationErrors = res.Errors;
+            if (res.Success)
+            {
+                LastCreatedStartDate = Form.StartDate;
+            }
+            Dialog.Notify(res.Message, res.Success);
         }
     }
 

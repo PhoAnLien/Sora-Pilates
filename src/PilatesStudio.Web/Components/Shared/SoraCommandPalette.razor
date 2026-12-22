@@ -1,0 +1,109 @@
+@inject ICurrentUserContext UserContext
+@inject NavigationManager Nav
+
+@if (IsOpen && UserContext.IsAuthenticated)
+{
+    var results = SoraNavigationCatalog.SearchForRole(UserContext.CurrentRole, Query);
+    var grouped = SoraNavigationCatalog.Groups
+        .Select(g => (g.Key, g.Label, Items: results.Where(r => r.GroupKey == g.Key).ToList()))
+        .Where(g => g.Items.Count > 0)
+        .ToList();
+
+    <div class="sora-cmd-backdrop" role="dialog" aria-modal="true" aria-label="Tìm nhanh chức năng" @onclick="CloseAsync">
+        <div class="sora-cmd-dialog" @onclick:stopPropagation="true">
+            <div class="sora-cmd-search-bar">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input type="search"
+                       class="sora-cmd-input"
+                       placeholder="Gõ việc cần làm: mở lớp, bán gói, bảng giá, face id, thông báo..."
+                       value="@Query"
+                       @oninput="OnQueryInput"
+                       @onkeydown="OnKeyDownAsync"
+                       autofocus />
+                <button type="button" class="sora-cmd-esc" @onclick="CloseAsync">ESC</button>
+            </div>
+
+            <div class="sora-cmd-body">
+                @if (grouped.Count == 0)
+                {
+                    <div class="sora-cmd-empty">
+                        Không tìm thấy chức năng khớp với "<strong>@Query</strong>". Thử gõ: <em>lịch tập</em>, <em>bán gói</em>, <em>khách hàng</em>, <em>thông báo</em>...
+                    </div>
+                }
+                else
+                {
+                    @foreach (var grp in grouped)
+                    {
+                        <div class="sora-cmd-group">
+                            <div class="sora-cmd-group-title">@grp.Label</div>
+                            <div class="sora-cmd-list">
+                                @foreach (var item in grp.Items)
+                                {
+                                    <button type="button" class="sora-cmd-item" @onclick="() => NavigateToAsync(item.Href)">
+                                        <div>
+                                            <strong>@item.Title</strong>
+                                            <span>@item.Subtitle</span>
+                                        </div>
+                                        <span class="sora-cmd-arrow" aria-hidden="true">→</span>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+
+    private string Query { get; set; } = "";
+
+    protected override void OnParametersSet()
+    {
+        if (!IsOpen)
+        {
+            Query = "";
+        }
+    }
+
+    private void OnQueryInput(ChangeEventArgs e)
+    {
+        Query = e.Value?.ToString() ?? "";
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            await CloseAsync();
+        }
+        else if (e.Key == "Enter")
+        {
+            var first = SoraNavigationCatalog.SearchForRole(UserContext.CurrentRole, Query).FirstOrDefault();
+            if (first is not null)
+            {
+                await NavigateToAsync(first.Href);
+            }
+        }
+    }
+
+    private async Task NavigateToAsync(string href)
+    {
+        await CloseAsync();
+        Nav.NavigateTo(href);
+    }
+
+    private async Task CloseAsync()
+    {
+        Query = "";
+        await IsOpenChanged.InvokeAsync(false);
+    }
+}
+

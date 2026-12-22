@@ -3,6 +3,7 @@
 @inject ICurrentUserContext UserContext
 @inject IStudioScheduleService ScheduleService
 @inject ICrmAndPackageService CrmService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
 @if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.AuditLog))
@@ -13,9 +14,9 @@ else
 {
     <div class="page-header">
         <div>
-            <h1>Nhật ký Hệ thống &amp; Duyệt xóa hồ sơ</h1>
+            <h1>Duyệt xóa &amp; Nhật ký</h1>
             <p class="page-subtitle">
-                Theo dõi lịch sử thao tác quản trị và phê duyệt xóa cứng các hồ sơ học viên đã xóa mềm
+                Phê duyệt xóa vĩnh viễn hồ sơ khách đã xóa mềm và theo dõi lịch sử thao tác quản trị
             </p>
         </div>
     </div>
@@ -45,8 +46,8 @@ else
                                 <td><strong>@item.FullName</strong> · @item.Phone</td>
                                 <td>@(item.UpdatedBy ?? "Nhân viên")</td>
                                 <td style="display:flex; gap:6px;">
-                                    <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleHardDelete(item.Id, true)">Xóa vĩnh viễn</button>
-                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleHardDelete(item.Id, false)">Khôi phục</button>
+                                    <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleHardDeleteAsync(item.Id, item.FullName, true)">Xóa vĩnh viễn</button>
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleHardDeleteAsync(item.Id, item.FullName, false)">Khôi phục</button>
                                 </td>
                             </tr>
                         }
@@ -103,11 +104,22 @@ else
     private string? ActionFeedback { get; set; }
     private bool ActionSuccess { get; set; }
 
-    private void HandleHardDelete(string memberId, bool approve)
+    private async Task HandleHardDeleteAsync(string memberId, string fullName, bool approve)
     {
+        var ok = await Dialog.ConfirmAsync(
+            approve ? "Xác nhận xóa vĩnh viễn hồ sơ" : "Khôi phục hồ sơ học viên",
+            approve
+                ? $"Hồ sơ của '{fullName}' sẽ bị xóa vĩnh viễn khỏi hệ thống và không thể hoàn tác. Bạn chắc chắn muốn xóa?"
+                : $"Bạn muốn khôi phục hồ sơ của '{fullName}' trở lại danh sách học viên đang hoạt động?",
+            approve ? "Xóa vĩnh viễn" : "Khôi phục",
+            "Hủy",
+            isDanger: approve);
+        if (!ok) return;
+
         var res = CrmService.ApproveHardDeleteMember(memberId, approve);
         ActionSuccess = res.Success;
         ActionFeedback = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     protected override void OnInitialized()

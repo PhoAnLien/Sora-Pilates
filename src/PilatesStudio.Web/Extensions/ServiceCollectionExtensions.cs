@@ -30,6 +30,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IRatingService, RatingService>();
         services.AddScoped<INewsService, NewsService>();
+        services.AddScoped<IFaceIdAttendanceService, FaceIdAttendanceService>();
+        services.AddScoped<SoraDialogService>();
         return services;
     }
 
@@ -44,15 +46,28 @@ public static class ServiceCollectionExtensions
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
-                RateLimitPartition.GetFixedWindowLimiter(
+            {
+                var path = httpContext.Request.Path.Value ?? "";
+                // Không giới hạn SignalR circuit (_blazor), tài nguyên tĩnh và health check để tránh lỗi 429 qua Reverse Proxy (Render)
+                if (path.StartsWith("/_blazor", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/lib/", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/css/", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/images/", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/api/health", StringComparison.OrdinalIgnoreCase))
+                {
+                    return RateLimitPartition.GetNoLimiter("static-and-blazor");
+                }
+
+                return RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 120,
+                        PermitLimit = 180,
                         Window = TimeSpan.FromMinutes(1),
-                        QueueLimit = 10,
+                        QueueLimit = 20,
                         QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-                    }));
+                    });
+            });
         });
 
         return services;

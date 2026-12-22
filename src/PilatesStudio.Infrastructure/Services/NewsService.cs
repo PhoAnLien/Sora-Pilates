@@ -73,7 +73,13 @@ public sealed class NewsService : INewsService
             return null;
 
         if (incrementView && article.IsPublished)
-            article.ViewCount++;
+        {
+            lock (_store.SyncLock)
+            {
+                article.ViewCount++;
+            }
+            _store.MarkChanged("newsArticles");
+        }
 
         return article;
     }

@@ -2,6 +2,8 @@
 @inject ICurrentUserContext UserContext
 @inject IAccountService AccountService
 @inject ICrmAndPackageService CrmService
+@inject IFaceIdAttendanceService FaceIdService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
 @if (UserContext.CurrentRole is not (UserRole.Manager or UserRole.Staff))
@@ -13,7 +15,7 @@ else
     var isManagerAcc = UserContext.CurrentRole == UserRole.Manager;
     <div class="page-header">
         <div>
-            <h1>@(isManagerAcc ? "Cấp Tài khoản Khách hàng & Quản lý Nhân sự" : "Cấp Tài khoản Học viên tại quầy")</h1>
+            <h1>@(isManagerAcc ? "Cấp tài khoản & Nhân sự" : "Cấp tài khoản Khách hàng")</h1>
             <p class="page-subtitle">
                 @(isManagerAcc
                     ? "Tạo nhanh tài khoản học viên, nhân viên và giảng viên · Mật khẩu tạm hiển thị 1 lần"
@@ -21,7 +23,7 @@ else
             </p>
         </div>
         <div>
-            <a class="btn btn-outline" href="members">Mở Hồ sơ Học viên →</a>
+            <a class="btn btn-outline" href="members">Khách hàng →</a>
         </div>
     </div>
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
@@ -46,9 +48,20 @@ else
                         • Mật khẩu tạm (1 lần): <code style="font-size:16px; font-weight:700; color:var(--danger); background:#fff; padding:2px 8px; border-radius:6px;">@LastIssuedCredentials.OneTimePlainPassword</code><br />
                         • Trạng thái gửi: <strong>@LastIssuedCredentials.DeliverySummary</strong> (Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên)
                     </div>
+                    @if (!string.IsNullOrWhiteSpace(LastIssuedCredentials.CreatedMemberId))
+                    {
+                        <div class="action-row" style="margin-top:12px;">
+                            <a class="btn btn-primary btn-sm" href="payments/register?memberId=@LastIssuedCredentials.CreatedMemberId">
+                                → Bán gói tập cho khách này
+                            </a>
+                            <a class="btn btn-outline btn-sm" href="members/@LastIssuedCredentials.CreatedMemberId">
+                                → Mở hồ sơ &amp; Gán Face ID
+                            </a>
+                        </div>
+                    }
                 </div>
                 <div style="display:flex; gap:8px;">
-                    <button class="btn btn-outline btn-sm" @onclick="() => LastIssuedCredentials = null">Đóng thẻ</button>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => LastIssuedCredentials = null">Đóng thẻ</button>
                 </div>
             </div>
         </div>
@@ -73,6 +86,10 @@ else
                 <div class="form-group">
                     <label>Email</label>
                     <input class="form-control" @bind="MemberForm.Email" placeholder="tran.le@gmail.com" />
+                </div>
+                <div class="form-group">
+                    <label>Mã Face ID trên máy (Tùy chọn)</label>
+                    <input class="form-control" @bind="NewMemberFaceIdCode" placeholder="VD: 1001, FACE-01 (có thể gán sau)" />
                 </div>
             </div>
 
@@ -246,14 +263,14 @@ else
                                 <div class="action-row">
                                     @if (UserContext.CurrentRole == UserRole.Manager || acc.Role == UserRole.Member)
                                     {
-                                        <button class="btn btn-outline btn-sm" @onclick="() => HandleResetPassword(acc.Id)">
+                                        <button class="btn btn-outline btn-sm" @onclick="() => HandleResetPasswordAsync(acc)">
                                             Cấp lại mật khẩu tạm
                                         </button>
                                     }
                                     @if (UserContext.CurrentRole == UserRole.Manager && acc.Role != UserRole.Manager)
                                     {
                                         <button class="btn @(acc.IsLocked ? "btn-primary" : "btn-outline-danger") btn-sm"
-                                                @onclick="() => HandleToggleLock(acc.Id, !acc.IsLocked)">
+                                                @onclick="() => HandleToggleLockAsync(acc, !acc.IsLocked)">
                                             @(acc.IsLocked ? "Mở khóa" : "Khóa TK")
                                         </button>
                                     }
@@ -272,6 +289,7 @@ else
 
 @code {
     private CreateMemberAccountRequest MemberForm { get; set; } = new();
+    private string NewMemberFaceIdCode { get; set; } = "";
     private CreateStaffOrInstructorAccountRequest StaffForm { get; set; } = new();
     private IssuedAccountCredentialsDto? LastIssuedCredentials { get; set; }
     private string SearchKeyword { get; set; } = "";
@@ -297,8 +315,23 @@ else
         if (res.Success)
         {
             LastIssuedCredentials = res.Data;
+            if (!string.IsNullOrWhiteSpace(NewMemberFaceIdCode) && !string.IsNullOrWhiteSpace(res.Data?.CreatedMemberId))
+            {
+                var faceRes = FaceIdService.EnrollMemberFace(new EnrollMemberFaceRequest
+                {
+                    MemberId = res.Data.CreatedMemberId,
+                    ExternalFaceUserId = NewMemberFaceIdCode,
+                    DeviceSyncNote = "Gán ngay khi tạo tài khoản tại quầy",
+                    ConsentSigned = true
+                });
+                StatusMessage = faceRes.Success
+                    ? $"{res.Message} Đã gán luôn mã Face ID '{faceRes.Data?.ExternalFaceUserId}'."
+                    : $"{res.Message} (Lưu ý Face ID: {faceRes.Message})";
+            }
             MemberForm = new CreateMemberAccountRequest();
+            NewMemberFaceIdCode = "";
         }
+        Dialog.Notify(StatusMessage, StatusSuccess);
     }
 
     private void HandleCreateStaffAccount()
@@ -307,6 +340,7 @@ else
         var res = AccountService.CreateStaffOrInstructorAccount(StaffForm);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
         {
             LastIssuedCredentials = res.Data;
@@ -314,20 +348,43 @@ else
         }
     }
 
-    private void HandleResetPassword(string accountId)
+    private async Task HandleResetPasswordAsync(UserAccount acc)
     {
-        var res = AccountService.ResetTemporaryPassword(accountId, "Khách/Nhân sự yêu cầu cấp lại mật khẩu tạm tại quầy");
+        if (!await Dialog.ConfirmAsync(
+            "Cấp lại mật khẩu tạm",
+            $"Cấp mật khẩu tạm một lần mới cho tài khoản '{acc.FullName}' ({acc.Email})?",
+            "Cấp mật khẩu mới",
+            "Hủy"))
+        {
+            return;
+        }
+
+        var res = AccountService.ResetTemporaryPassword(acc.Id, "Khách/Nhân sự yêu cầu cấp lại mật khẩu tạm tại quầy");
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
             LastIssuedCredentials = res.Data;
     }
 
-    private void HandleToggleLock(string accountId, bool lockAcc)
+    private async Task HandleToggleLockAsync(UserAccount acc, bool lockAcc)
     {
-        var res = AccountService.ToggleAccountLock(accountId, lockAcc, lockAcc ? "Khóa tài khoản & thu hồi phiên đăng nhập" : "Mở khóa lại tài khoản");
+        if (!await Dialog.ConfirmAsync(
+            lockAcc ? "Xác nhận khóa tài khoản" : "Mở khóa tài khoản",
+            lockAcc
+                ? $"Bạn có chắc chắn muốn khóa tài khoản của '{acc.FullName}'?"
+                : $"Mở khóa cho phép '{acc.FullName}' đăng nhập trở lại?",
+            lockAcc ? "Khóa tài khoản" : "Mở khóa",
+            "Hủy",
+            isDanger: lockAcc))
+        {
+            return;
+        }
+
+        var res = AccountService.ToggleAccountLock(acc.Id, lockAcc, lockAcc ? "Khóa tài khoản & thu hồi phiên đăng nhập" : "Mở khóa lại tài khoản");
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     public void Dispose()

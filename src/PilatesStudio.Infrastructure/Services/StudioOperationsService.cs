@@ -971,7 +971,9 @@ public sealed class StudioOperationsService : IStudioOperationsService
 
         return query
             .OrderByDescending(o => o.CreatedAtUtc)
-            .Select(o => (o, _store.Members.First(m => m.Id == o.MemberId)))
+            .Select(o => (Order: o, Member: _store.Members.FirstOrDefault(m => m.Id == o.MemberId)))
+            .Where(x => x.Member is not null)
+            .Select(x => (x.Order, x.Member!))
             .ToList();
     }
 
@@ -1024,9 +1026,11 @@ public sealed class StudioOperationsService : IStudioOperationsService
             .Where(r => r.BranchId == branchId)
             .OrderByDescending(r => r.RequestedAtUtc)
             .Select(r => (
-                r,
-                _store.Members.First(m => m.Id == r.MemberId),
-                _store.RegistrationOrders.First(o => o.Id == r.RegistrationOrderId)))
+                Refund: r,
+                Member: _store.Members.FirstOrDefault(m => m.Id == r.MemberId),
+                Order: _store.RegistrationOrders.FirstOrDefault(o => o.Id == r.RegistrationOrderId)))
+            .Where(x => x.Member is not null && x.Order is not null)
+            .Select(x => (x.Refund, x.Member!, x.Order!))
             .ToList();
     }
 
@@ -1099,8 +1103,9 @@ public sealed class StudioOperationsService : IStudioOperationsService
                     return ServiceResult<bool>.Ok(true, $"Đã từ chối yêu cầu hoàn tiền {rfd.Id}.");
                 }
 
+                var order = _store.RegistrationOrders.FirstOrDefault(o => o.Id == rfd.RegistrationOrderId);
+                if (order is null) return ServiceResult<bool>.Fail("Không tìm thấy phiếu đăng ký gốc để hoàn tiền.");
                 rfd.Status = RefundApprovalStatus.ApprovedAndRefunded;
-                var order = _store.RegistrationOrders.First(o => o.Id == rfd.RegistrationOrderId);
                 order.Status = RegistrationPaymentStatus.Refunded;
 
                 // PS-04: Tự động thu hồi số buổi tập tương ứng từ gói tập qua sổ buổi tập bất biến
@@ -1249,10 +1254,12 @@ public sealed class StudioOperationsService : IStudioOperationsService
             .Where(r => r.BranchId == branchId)
             .OrderByDescending(r => r.CreatedAtUtc)
             .Select(r => (
-                r,
-                _store.Sessions.First(s => s.Id == r.SessionId),
-                _store.Instructors.First(i => i.Id == r.FromInstructorId),
-                _store.Instructors.First(i => i.Id == r.ToInstructorId)))
+                Request: r,
+                Session: _store.Sessions.FirstOrDefault(s => s.Id == r.SessionId),
+                FromIns: _store.Instructors.FirstOrDefault(i => i.Id == r.FromInstructorId),
+                ToIns: _store.Instructors.FirstOrDefault(i => i.Id == r.ToInstructorId)))
+            .Where(x => x.Session is not null && x.FromIns is not null && x.ToIns is not null)
+            .Select(x => (x.Request, x.Session!, x.FromIns!, x.ToIns!))
             .ToList();
     }
 
@@ -1619,25 +1626,76 @@ public sealed class StudioOperationsService : IStudioOperationsService
         var collectedRevenue = orders.Sum(o => o.PaidAmountVnd) - refunds.Sum(r => r.RefundAmountVnd);
         var debt = orders.Sum(o => o.DebtAmountVnd);
 
-        var totalSold = _store.MemberPackages.Sum(p => p.TotalSessions);
-        var totalRemaining = _store.MemberPackages.Sum(p => p.RemainingSessions);
+        var branchMemberIds = _store.Members
+            .Where(m => m.BranchId == branchId)
+            .Select(m => m.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var branchPackages = _store.MemberPackages
+            .Where(p => branchMemberIds.Contains(p.MemberId))
+            .ToList();
+
+        var totalSold = branchPackages.Sum(p => p.TotalSessions);
+        var totalRemaining = branchPackages.Sum(p => p.RemainingSessions);
         var totalUsed = Math.Max(0, totalSold - totalRemaining);
 
-        // Giá trị trung bình 1 buổi tập ~ 420.000đ -> Doanh thu ghi nhận = số buổi đã sử dụng * 420.000đ (Spec mục 3.4 & 3.7)
-        var recognizedRevenue = totalUsed * 420_000L;
+        // Tính doanh thu ghi nhận thực tế từ đơn giá từng buổi theo gói tập / phiếu đăng ký trong database
+        var pkgPricePerSessionByDef = _store.PackageDefinitions
+            .Where(d => d.TotalSessions > 0)
+            .ToDictionary(d => d.Id, d => (double)d.PriceVnd / d.TotalSessions);
+        var orderPricePerSessionByPkg = orders
+            .Where(o => !string.IsNullOrWhiteSpace(o.CreatedMemberPackageId) && o.SessionsGranted > 0)
+            .GroupBy(o => o.CreatedMemberPackageId!)
+            .ToDictionary(g => g.Key, g => (double)g.First().FinalAmountVnd / g.First().SessionsGranted);
+
+        long recognizedRevenue = 0;
+        foreach (var pkg in branchPackages)
+        {
+            var used = Math.Max(0, pkg.TotalSessions - pkg.RemainingSessions);
+            if (used <= 0) continue;
+
+            double unitPrice = 0;
+            if (orderPricePerSessionByPkg.TryGetValue(pkg.Id, out var fromOrder))
+                unitPrice = fromOrder;
+            else if (pkgPricePerSessionByDef.TryGetValue(pkg.PackageDefinitionId, out var fromDef))
+                unitPrice = fromDef;
+
+            recognizedRevenue += (long)Math.Round(used * unitPrice);
+        }
 
         var activeSessions = _store.Sessions.Where(s => s.BranchId == branchId && !s.IsCancelled && !s.IsDraft).ToList();
+        var activeSessionIds = activeSessions.Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var totalCap = activeSessions.Sum(s => s.MaxCapacity);
-        var totalBooked = _store.Bookings.Count(b => b.Status is BookingStatus.Confirmed or BookingStatus.Attended);
-        var occupancy = totalCap > 0 ? (int)Math.Round(100.0 * totalBooked / totalCap) : 0;
+        var branchBookings = _store.Bookings.Where(b => activeSessionIds.Contains(b.SessionId)).ToList();
+        var totalBooked = branchBookings.Count(b => b.Status is BookingStatus.Confirmed or BookingStatus.Attended);
+        var occupancy = totalCap > 0 ? Math.Min(100, (int)Math.Round(100.0 * totalBooked / totalCap)) : 0;
 
-        var allBookings = _store.Bookings.Count;
-        var noShowOrLate = _store.Bookings.Count(b => b.Status is BookingStatus.NoShow or BookingStatus.LateCancelled);
+        var allBookings = branchBookings.Count;
+        var noShowOrLate = branchBookings.Count(b => b.Status is BookingStatus.NoShow or BookingStatus.LateCancelled);
         var noShowRate = allBookings > 0 ? (int)Math.Round(100.0 * noShowOrLate / allBookings) : 0;
 
         var totalLeads = _store.Leads.Count(l => l.BranchId == branchId);
         var convertedLeads = _store.Leads.Count(l => l.BranchId == branchId && l.Stage == LeadStage.ConvertedToMember);
-        var trialConv = totalLeads > 0 ? Math.Max(65, (int)Math.Round(100.0 * convertedLeads / totalLeads)) : 68;
+        var trialConv = totalLeads > 0 ? (int)Math.Round(100.0 * convertedLeads / totalLeads) : 0;
+
+        // Tỷ lệ khách quay lại tính 100% từ dữ liệu CustomerCohorts hoặc số học viên gia hạn >= 2 gói trong database
+        var latestCohort = _store.CustomerCohorts
+            .Where(c => c.BranchId == branchId)
+            .OrderByDescending(c => c.Year)
+            .ThenByDescending(c => c.Month)
+            .FirstOrDefault();
+        int retentionRate;
+        if (latestCohort is not null)
+        {
+            retentionRate = latestCohort.RetentionRatePercent;
+        }
+        else
+        {
+            var membersWithPackages = branchPackages.GroupBy(p => p.MemberId).ToList();
+            var renewedMembers = membersWithPackages.Count(g => g.Count() >= 2);
+            retentionRate = membersWithPackages.Count > 0
+                ? (int)Math.Round(100.0 * renewedMembers / membersWithPackages.Count)
+                : 0;
+        }
 
         var notifyCost = _store.NotificationLogs.Where(n => n.BranchId == branchId).Sum(n => n.CostVnd);
 
@@ -1645,12 +1703,12 @@ public sealed class StudioOperationsService : IStudioOperationsService
             CollectedRevenueVnd: Math.Max(0, collectedRevenue),
             RecognizedRevenueVnd: recognizedRevenue,
             OutstandingDebtVnd: debt,
-            NewMembersCount: _store.Members.Count(m => m.BranchId == branchId),
+            NewMembersCount: branchMemberIds.Count,
             OverallOccupancyPercent: occupancy,
             TotalSessionsSold: totalSold,
             TotalSessionsUsed: totalUsed,
             TotalSessionsRemainingLiability: totalRemaining,
-            RetentionRatePercent: 78,
+            RetentionRatePercent: retentionRate,
             NoShowAndLateCancelPercent: noShowRate,
             TrialConversionPercent: trialConv,
             TotalNotificationCostVnd: notifyCost);

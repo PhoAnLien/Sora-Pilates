@@ -2,6 +2,7 @@
 @inject ICurrentUserContext UserContext
 @inject IStudioOperationsService OpsService
 @inject INewsService NewsService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
 <div class="page-header">
@@ -72,7 +73,7 @@
             <h3 style="margin:0;">Thông báo của bạn (@myLogs.Count)</h3>
             @if (canDeleteLogs && occurredLogsCount > 0)
             {
-                <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:#E5B8B8;" @onclick="HandleDeletePast">
+                <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:#E5B8B8;" @onclick="() => HandleDeletePastAsync(occurredLogsCount)">
                     🗑️ Xóa các thông báo đã diễn ra (@occurredLogsCount)
                 </button>
             }
@@ -108,7 +109,7 @@
                         </div>
                         @if (canDeleteItem)
                         {
-                            <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:#E5B8B8;" @onclick="() => HandleDeleteSingle(log.Id)">
+                            <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:#E5B8B8;" @onclick="() => HandleDeleteSingleAsync(log.Id)">
                                 Xóa
                             </button>
                         }
@@ -130,17 +131,39 @@
     private static bool IsOccurred(NotificationLog log, DateTimeOffset nowUtc)
         => log.SentAtUtc <= nowUtc || string.Equals(log.DeliveryStatus, "Delivered", StringComparison.OrdinalIgnoreCase);
 
-    private void HandleDeleteSingle(string id)
+    private async Task HandleDeleteSingleAsync(string id)
     {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa thông báo",
+            "Bạn có chắc chắn muốn xóa thông báo này khỏi danh sách?",
+            "Xóa thông báo",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
         var res = OpsService.DeleteNotificationLog(id);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void HandleDeletePast()
+    private async Task HandleDeletePastAsync(int count)
     {
+        if (!await Dialog.ConfirmAsync(
+            "Xóa các thông báo đã diễn ra",
+            $"Bạn có chắc chắn muốn xóa {count} thông báo cũ đã diễn ra?",
+            "Xóa tất cả",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
         var res = OpsService.DeletePastNotificationLogs(UserContext.CurrentBranchId);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 }

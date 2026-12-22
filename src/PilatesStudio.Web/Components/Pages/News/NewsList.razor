@@ -1,6 +1,7 @@
 @page "/news"
 @inject ICurrentUserContext UserContext
 @inject INewsService NewsService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
 <div class="page-header">
@@ -145,7 +146,7 @@
                     @if (isManager)
                     {
                         <button class="btn btn-outline btn-sm" @onclick="() => TogglePin(art)">@(art.IsPinned ? "Bỏ ghim" : "Ghim")</button>
-                        <button class="btn btn-outline btn-sm" @onclick="() => DeleteArticle(art)">Ẩn</button>
+                        <button class="btn btn-outline btn-sm" @onclick="() => DeleteArticleAsync(art)">Ẩn</button>
                     }
                 </div>
             </div>
@@ -182,6 +183,7 @@
         var res = NewsService.CreateOrUpdateArticle(EditorForm);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
         if (res.Success)
         {
             ShowEditor = false;
@@ -216,13 +218,25 @@
         var res = NewsService.TogglePinArticle(art.Id, !art.IsPinned);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void DeleteArticle(NewsArticle art)
+    private async Task DeleteArticleAsync(NewsArticle art)
     {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận ẩn / xóa bài viết",
+            $"Bạn có chắc chắn muốn ẩn bài viết '{art.Title}' khỏi trang Tin tức?",
+            "Ẩn bài viết",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
         var res = NewsService.SoftDeleteArticle(art.Id, "Quản lý ẩn bài viết");
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     public void Dispose()

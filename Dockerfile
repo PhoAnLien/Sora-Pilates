@@ -17,5 +17,6 @@ WORKDIR /app
 COPY --from=build /app/publish .
 
 ENV ASPNETCORE_ENVIRONMENT=Production
+ENV TZ=Asia/Ho_Chi_Minh
 ENTRYPOINT ["sh", "-c", "dotnet PilatesStudio.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]
 

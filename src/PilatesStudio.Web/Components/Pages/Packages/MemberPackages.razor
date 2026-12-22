@@ -2,6 +2,7 @@
 @inject ICurrentUserContext UserContext
 @inject ICrmAndPackageService CrmService
 @inject IStudioScheduleService ScheduleService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
 @if (UserContext.CurrentRole is not (UserRole.Manager or UserRole.Staff))
@@ -12,13 +13,13 @@ else
 {
     <div class="page-header">
         <div>
-            <h1>Gói tập Học viên &amp; Bảo lưu</h1>
+            <h1>Theo dõi &amp; Bảo lưu gói</h1>
             <p class="page-subtitle">
-                Theo dõi số buổi tập còn lại, hạn 1 tháng cho gói 1-2 / 1-4 và bảo lưu quyền lợi cho học viên
+                Theo dõi số buổi tập còn lại, thời hạn gói và bảo lưu linh hoạt theo số ngày thực tế
             </p>
         </div>
         <div>
-            <a class="btn btn-outline" href="packages/catalog">Danh mục Gói tập →</a>
+            <a class="btn btn-outline" href="packages/catalog">Bảng giá gói tập →</a>
         </div>
     </div>
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
@@ -98,7 +99,7 @@ else
                 <input class="form-control" @bind="TransferReason" />
             </div>
             <div style="margin-top:10px;">
-                <button type="button" class="btn btn-accent btn-sm" @onclick="HandleTransfer">Xác nhận chuyển nhượng</button>
+                <button type="button" class="btn btn-accent btn-sm" @onclick="HandleTransferAsync">Xác nhận chuyển nhượng</button>
             </div>
         </div>
     </div>
@@ -177,11 +178,11 @@ else
                                     {
                                         @if (!p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= todayLocal)
                                         {
-                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => Freeze14Days(p.Id)">Bảo lưu 14 ngày</button>
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenFreezeModal(p.Id, m.FullName, p.PackageName)">Bảo lưu gói</button>
                                         }
                                         else if (p.IsFrozen)
                                         {
-                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => Unfreeze(p.Id)">Mở lại gói</button>
+                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => UnfreezeAsync(p.Id, m.FullName, p.PackageName)">Mở lại gói</button>
                                         }
                                     }
                                 </div>
@@ -195,6 +196,46 @@ else
                PageChanged="p => CurrentPage = p"
                PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
     </div>
+
+    @if (!string.IsNullOrWhiteSpace(FreezeTargetPackageId))
+    {
+        <div class="sora-modal-backdrop" @onclick="CloseFreezeModal">
+            <div class="sora-modal" @onclick:stopPropagation="true" style="max-width:460px; width:92%;">
+                <h3 style="margin-top:0;">Bảo lưu gói tập</h3>
+                <p style="font-size:13px; color:var(--text-muted); margin-top:0;">
+                    Học viên: <strong>@FreezeTargetMemberName</strong> · Gói: <strong>@FreezeTargetPackageName</strong>
+                </p>
+
+                <div class="form-group">
+                    <label>Chọn nhanh số ngày bảo lưu</label>
+                    <div class="chip-group" style="margin-bottom:8px;">
+                        @foreach (var preset in new[] { 7, 14, 21, 30 })
+                        {
+                            <button type="button"
+                                    class="btn @(FreezeDaysInput == preset ? "btn-primary" : "btn-outline") btn-sm"
+                                    @onclick="() => FreezeDaysInput = preset">
+                                @preset ngày
+                            </button>
+                        }
+                    </div>
+                    <label>Hoặc nhập số ngày tùy chỉnh (1 – 60 ngày) *</label>
+                    <input type="number" min="1" max="60" class="form-control" @bind="FreezeDaysInput" />
+                </div>
+
+                <div class="form-group" style="margin-top:10px;">
+                    <label>Lý do bảo lưu *</label>
+                    <input class="form-control" @bind="FreezeReasonInput" placeholder="VD: Học viên đi công tác / nghỉ ốm..." />
+                </div>
+
+                <div class="action-row" style="justify-content:flex-end; margin-top:16px;">
+                    <button type="button" class="btn btn-outline" @onclick="CloseFreezeModal">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="HandleConfirmFreeze">
+                        Xác nhận bảo lưu @FreezeDaysInput ngày
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -203,12 +244,12 @@ else
     private int PageSize { get; set; } = 8;
     private ManualSessionAdjustRequest AdjustForm { get; set; } = new()
     {
-        MemberPackageId = "mp-mem-01-a",
+        MemberPackageId = "",
         DeltaSessions = 1,
-        Reason = "Cộng bù 1 buổi tập theo chính sách chăm sóc học viên VIP"
+        Reason = "Cộng bù 1 buổi tập theo chính sách chăm sóc học viên"
     };
-    private string TransferPackageId { get; set; } = "mp-mem-03-a";
-    private string TransferTargetMemberId { get; set; } = "mem-05";
+    private string TransferPackageId { get; set; } = "";
+    private string TransferTargetMemberId { get; set; } = "";
     private string TransferReason { get; set; } = "Học viên chuyển nhượng gói cho người thân (Quản lý đã duyệt)";
     private string? StatusMessage { get; set; }
     private bool StatusSuccess { get; set; }
@@ -216,6 +257,17 @@ else
     protected override void OnInitialized()
     {
         UserContext.OnContextChanged += Refresh;
+        var allPkgs = CrmService.GetAllMemberPackages(UserContext.CurrentBranchId);
+        if (allPkgs.Count > 0)
+        {
+            AdjustForm.MemberPackageId = allPkgs[0].Package.Id;
+            TransferPackageId = allPkgs[0].Package.Id;
+        }
+        var members = ScheduleService.GetMembers(UserContext.CurrentBranchId);
+        if (members.Count > 0)
+        {
+            TransferTargetMemberId = members.Count > 1 ? members[1].Id : members[0].Id;
+        }
     }
 
     private void Refresh() => InvokeAsync(StateHasChanged);
@@ -225,32 +277,84 @@ else
         var res = CrmService.AdjustSessionsManually(AdjustForm);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void HandleTransfer()
+    private async Task HandleTransferAsync()
     {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận chuyển nhượng gói tập",
+            "Bạn có chắc chắn muốn chuyển toàn bộ số buổi tập còn lại của gói đã chọn sang học viên nhận chuyển nhượng?",
+            "Chuyển nhượng gói",
+            "Hủy"))
+        {
+            return;
+        }
+
         var res = CrmService.TransferPackage(TransferPackageId, TransferTargetMemberId, TransferReason);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void Freeze14Days(string pkgId)
+    private string? FreezeTargetPackageId { get; set; }
+    private string FreezeTargetMemberName { get; set; } = "";
+    private string FreezeTargetPackageName { get; set; } = "";
+    private int FreezeDaysInput { get; set; } = 14;
+    private string FreezeReasonInput { get; set; } = "Bảo lưu theo yêu cầu học viên";
+
+    private void OpenFreezeModal(string pkgId, string memberName, string pkgName)
     {
+        FreezeTargetPackageId = pkgId;
+        FreezeTargetMemberName = memberName;
+        FreezeTargetPackageName = pkgName;
+        FreezeDaysInput = 14;
+        FreezeReasonInput = "Bảo lưu theo yêu cầu học viên";
+    }
+
+    private void CloseFreezeModal()
+    {
+        FreezeTargetPackageId = null;
+    }
+
+    private void HandleConfirmFreeze()
+    {
+        if (string.IsNullOrWhiteSpace(FreezeTargetPackageId)) return;
+        var days = Math.Clamp(FreezeDaysInput, 1, 60);
+        var reason = string.IsNullOrWhiteSpace(FreezeReasonInput)
+            ? $"Bảo lưu {days} ngày theo yêu cầu học viên"
+            : FreezeReasonInput.Trim();
+
         var res = CrmService.FreezeMemberPackage(new FreezePackageRequest
         {
-            MemberPackageId = pkgId,
-            FreezeDays = 14,
-            Reason = "Bảo lưu 14 ngày theo yêu cầu hội viên"
+            MemberPackageId = FreezeTargetPackageId,
+            FreezeDays = days,
+            Reason = reason
         });
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success)
+        {
+            CloseFreezeModal();
+        }
     }
 
-    private void Unfreeze(string pkgId)
+    private async Task UnfreezeAsync(string pkgId, string memberName, string pkgName)
     {
+        if (!await Dialog.ConfirmAsync(
+            "Mở lại gói tập đang bảo lưu",
+            $"Mở lại gói '{pkgName}' cho khách '{memberName}' để tiếp tục đặt lịch tập ngay hôm nay?",
+            "Mở lại gói",
+            "Hủy"))
+        {
+            return;
+        }
+
         var res = CrmService.UnfreezeMemberPackage(pkgId, "Mở lại gói tập trước hạn bảo lưu");
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     public void Dispose()

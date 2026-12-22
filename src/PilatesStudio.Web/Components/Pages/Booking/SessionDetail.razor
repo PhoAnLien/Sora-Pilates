@@ -1,6 +1,8 @@
 @page "/booking/session/{SessionId}"
+@using PilatesStudio.Web.Endpoints
 @inject ICurrentUserContext UserContext
 @inject IStudioScheduleService ScheduleService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
 @{
@@ -38,6 +40,8 @@ else
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <a class="btn btn-outline" href="booking/schedule">← Quay lại lịch</a>
+            <a class="btn btn-outline" href="/api/calendar/session/@(s.Id).ics" target="_blank">Lưu lịch (.ics)</a>
+            <a class="btn btn-outline" href="@CalendarEndpoints.BuildGoogleCalendarUrl(s, detail.Room.Name, detail.Instructor.FullName)" target="_blank" rel="noopener noreferrer">Google Calendar</a>
             @if (canEditClassInfo)
             {
                 <a class="btn btn-outline" href="booking/edit/@s.Id">
@@ -108,7 +112,20 @@ else
             @* Bảng danh sách học viên đã đặt chỗ & Điểm danh *@
             <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-                    <h3 style="margin:0;">👥 Danh sách học viên đăng ký (@bookings.Count)</h3>
+                    <h3 style="margin:0;">Danh sách học viên đăng ký (@bookings.Count)</h3>
+                    @if (UserContext.CurrentRole != UserRole.Member && canManageBooking)
+                    {
+                        var pendingCount = bookings.Count(b => b.Booking.Status == BookingStatus.Confirmed);
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            @if (pendingCount > 0)
+                            {
+                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleBulkAttendAllAsync(bookings)">
+                                    ✓ Điểm danh tất cả có mặt (@pendingCount)
+                                </button>
+                            }
+                            <a class="btn btn-outline btn-sm" href="face-id">Face ID Thiết bị</a>
+                        </div>
+                    }
                 </div>
 
                 @* Đăng ký lớp cho học viên (Nhân viên & Admin có thanh tìm kiếm) hoặc Tự đặt chỗ (Học viên) *@
@@ -198,19 +215,39 @@ else
                                             <div style="display:flex; gap:4px; flex-wrap:wrap;">
                                                 @if (UserContext.CurrentRole != UserRole.Member && canManageBooking)
                                                 {
-                                                    <button class="btn btn-primary btn-sm" @onclick="() => HandleAttendance(b.Booking.Id, BookingStatus.Attended)">
+                                                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Attended)">
                                                         ✓ Có mặt
                                                     </button>
-                                                    <button class="btn btn-outline btn-sm" @onclick="() => HandleAttendance(b.Booking.Id, BookingStatus.NoShow)">
-                                                        No-show
+                                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.NoShow)">
+                                                        Vắng mặt
                                                     </button>
                                                 }
                                                 @if (canModifySession && UserContext.CurrentRole != UserRole.Instructor && (UserContext.CurrentRole != UserRole.Member || b.Member.Id == UserContext.CurrentMemberId))
                                                 {
-                                                    <button class="btn btn-danger btn-sm" @onclick="() => HandleCancelBooking(b.Booking.Id)">
+                                                    <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleCancelBookingAsync(b.Booking.Id, b.Member.FullName)">
                                                         Hủy chỗ
                                                     </button>
                                                 }
+                                            </div>
+                                        }
+                                        else if (b.Booking.Status is BookingStatus.Attended or BookingStatus.NoShow && UserContext.CurrentRole != UserRole.Member && canManageBooking)
+                                        {
+                                            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                                @if (b.Booking.Status == BookingStatus.Attended)
+                                                {
+                                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.NoShow)">
+                                                        Đổi → Vắng
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Attended)">
+                                                        Đổi → Có mặt
+                                                    </button>
+                                                }
+                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Confirmed)">
+                                                    Hoàn tác
+                                                </button>
                                             </div>
                                         }
                                         else
@@ -287,7 +324,7 @@ else
                             <label>Lý do hủy lớp (Bắt buộc) *</label>
                             <input class="form-control" placeholder="VD: Bảo trì phòng tập / Không đủ học viên tối thiểu..." @bind="CancelClassReason" />
                         </div>
-                        <button class="btn btn-danger btn-sm" @onclick="HandleCancelClass">
+                        <button class="btn btn-danger btn-sm" @onclick="() => HandleCancelClassAsync(s.TitleVi, detail.ActiveBookingCount)">
                             Xác nhận hủy lớp &amp; Hoàn buổi tập
                         </button>
                     </details>
@@ -314,8 +351,8 @@ else
 
 @code {
     [Parameter] public string SessionId { get; set; } = "";
-    private string SelectedMemberForBooking { get; set; } = "mem-01";
-    private string NewInstructorId { get; set; } = "ins-02";
+    private string SelectedMemberForBooking { get; set; } = "";
+    private string NewInstructorId { get; set; } = "";
     private string SubstituteReason { get; set; } = "HLV chính bận lịch đột xuất, đã bàn giao giáo án.";
     private string CancelClassReason { get; set; } = "HLV nghỉ đột xuất & đổi lịch phòng tập.";
     private string? ActionMessage { get; set; }
@@ -324,6 +361,12 @@ else
     protected override void OnInitialized()
     {
         UserContext.OnContextChanged += Refresh;
+        var members = ScheduleService.GetMembers(UserContext.CurrentBranchId);
+        if (members.Count > 0 && members.All(m => m.Id != SelectedMemberForBooking))
+            SelectedMemberForBooking = members[0].Id;
+        var instructors = ScheduleService.GetInstructors(UserContext.CurrentBranchId);
+        if (instructors.Count > 0 && instructors.All(i => i.Id != NewInstructorId))
+            NewInstructorId = instructors[0].Id;
     }
 
     private void Refresh() => InvokeAsync(StateHasChanged);
@@ -335,20 +378,82 @@ else
         var res = ScheduleService.BookOrJoinWaitlist(SessionId, memberId);
         ActionSuccess = res.Success;
         ActionMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void HandleCancelBooking(string bookingId)
+    private async Task HandleCancelBookingAsync(string bookingId, string memberName)
     {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận hủy chỗ học viên",
+            $"Bạn có chắc chắn muốn hủy chỗ của '{memberName}' khỏi buổi học này?",
+            "Hủy chỗ",
+            "Giữ lại",
+            isDanger: true))
+        {
+            return;
+        }
+
         var res = ScheduleService.CancelBooking(bookingId, "Hủy đặt chỗ từ màn hình chi tiết buổi học");
         ActionSuccess = res.Success;
         ActionMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void HandleAttendance(string bookingId, BookingStatus status)
+    private async Task HandleAttendanceAsync(string bookingId, string memberName, BookingStatus status)
     {
+        if (status == BookingStatus.NoShow)
+        {
+            if (!await Dialog.ConfirmAsync(
+                "Xác nhận đánh dấu Vắng mặt",
+                $"Xác nhận học viên '{memberName}' vắng mặt tại buổi học này?",
+                "Đánh dấu Vắng mặt",
+                "Hủy",
+                isDanger: true))
+            {
+                return;
+            }
+        }
+
         var res = ScheduleService.MarkAttendance(bookingId, status);
         ActionSuccess = res.Success;
         ActionMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private async Task HandleBulkAttendAllAsync(IReadOnlyList<BookingDetailDto> bookings)
+    {
+        var pending = bookings.Where(b => b.Booking.Status == BookingStatus.Confirmed).ToList();
+        if (pending.Count == 0)
+        {
+            ActionSuccess = false;
+            ActionMessage = "Không có học viên nào đang chờ điểm danh.";
+            Dialog.NotifyWarning(ActionMessage);
+            return;
+        }
+
+        if (!await Dialog.ConfirmAsync(
+            "Điểm danh hàng loạt",
+            $"Xác nhận đánh dấu Có mặt cho toàn bộ {pending.Count} học viên đang chờ trong lớp?",
+            "Điểm danh tất cả",
+            "Hủy"))
+        {
+            return;
+        }
+
+        var okCount = 0;
+        string? lastErr = null;
+        foreach (var b in pending)
+        {
+            var res = ScheduleService.MarkAttendance(b.Booking.Id, BookingStatus.Attended);
+            if (res.Success) okCount++;
+            else lastErr = res.Message;
+        }
+
+        ActionSuccess = okCount > 0;
+        ActionMessage = okCount == pending.Count
+            ? $"Đã điểm danh Có mặt hàng loạt cho {okCount}/{pending.Count} học viên."
+            : $"Đã điểm danh {okCount}/{pending.Count} học viên. {(string.IsNullOrWhiteSpace(lastErr) ? "" : $"Lưu ý: {lastErr}")}";
+        Dialog.Notify(ActionMessage, ActionSuccess);
     }
 
     private void HandleSubstituteInstructor()
@@ -356,13 +461,25 @@ else
         var res = ScheduleService.SubstituteInstructor(SessionId, NewInstructorId, SubstituteReason);
         ActionSuccess = res.Success;
         ActionMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
-    private void HandleCancelClass()
+    private async Task HandleCancelClassAsync(string classTitle, int activeCount)
     {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận hủy buổi học",
+            $"Bạn có chắc chắn muốn hủy buổi học '{classTitle}'? Toàn bộ {activeCount} học viên đã đặt chỗ sẽ được hoàn lại 100% buổi tập tự động.",
+            "Hủy buổi học",
+            "Quay lại",
+            isDanger: true))
+        {
+            return;
+        }
+
         var res = ScheduleService.CancelClassSession(SessionId, CancelClassReason);
         ActionSuccess = res.Success;
         ActionMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     private void HandleInstructorResponse(bool accepted)
@@ -370,6 +487,7 @@ else
         var res = ScheduleService.RespondToInstructorAssignment(SessionId, accepted, accepted ? "HLV xác nhận" : "HLV bận lịch cá nhân");
         ActionSuccess = res.Success;
         ActionMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
     }
 
     public void Dispose()
