@@ -42,15 +42,15 @@ Nguồn: yêu cầu 7 module của chủ studio + các bản cập nhật vận 
 > 2. **Footer thương hiệu & Liên kết mạng xã hội ngoài**: thêm chân trang chung toàn hệ thống hiển thị địa chỉ, hotline, giờ mở cửa và các liên kết mạng xã hội chính thức ngoài trang (Facebook, Instagram, TikTok, Zalo OA, Google Maps – mở tab mới an toàn `rel="noopener noreferrer"`).
 > 3. **Mã Voucher tự động sinh**: khi tạo voucher (cả đơn lẻ lẫn tạo lô hàng loạt), hệ thống **tự động sinh mã ngẫu nhiên duy nhất, dễ đọc** (loại bỏ ký tự dễ nhầm `O/0`, `I/1`, có thể kèm tiền tố như `SORA-...`) mà không bắt Quản lý tự nghĩ mã thủ công (vẫn cho phép tạo lại mã khác bằng 1 nút bấm).
 > 4. **So sánh tỷ lệ & tăng trưởng khách hàng giữa các Tháng và Quý**: bổ sung báo cáo đối chiếu học viên mới, học viên hoạt động, tỷ lệ quay lại, chuyển đổi tập thử và tỷ lệ rời bỏ theo **Tháng (MoM – Month-over-Month)** và **Quý (QoQ – Quarter-over-Quarter)** kèm phần trăm tăng/giảm trực quan.
-> 5. **Xem đầy đủ Hồ sơ 360° của cả Giảng viên (HLV) lẫn Học viên**: bổ sung trang hồ sơ chi tiết cho từng HLV (`/instructors/{id}`) tương tự hồ sơ 360° của học viên (tiểu sử, chứng chỉ, hình thức lớp phụ trách, điểm đánh giá TB, lịch dạy sắp tới & **lịch sử dạy**), phân quyền ẩn thông tin lương/hợp đồng đối với Học viên & Nhân viên.
-> 6. **Xem rõ Lịch sử Dạy (HLV) và Lịch sử Tập (Học viên)**: trang/tab chuyên biệt tra cứu lịch sử các buổi đã dạy của HLV và các buổi đã tập của Học viên (lọc theo khoảng ngày, hình thức lớp `1-1/1-2/1-4`, trạng thái điểm danh, phân trang `PageSize`).
+> 5. **Xem đầy đủ Hồ sơ 360° của cả Giảng viên (HLV) lẫn Học viên**: bổ sung trang hồ sơ chi tiết cho từng HLV (`/instructors/{id}`) tương tự hồ sơ 360° của học viên (tiểu sử, chứng chỉ, Loại lớp phụ trách, điểm đánh giá TB, lịch dạy sắp tới & **lịch sử dạy**), phân quyền ẩn thông tin lương/hợp đồng đối với Học viên & Nhân viên.
+> 6. **Xem rõ Lịch sử Dạy (HLV) và Lịch sử Tập (Học viên)**: trang/tab chuyên biệt tra cứu lịch sử các buổi đã dạy của HLV và các buổi đã tập của Học viên (lọc theo khoảng ngày, Loại lớp `1-1/1-2/1-4`, trạng thái điểm danh, phân trang `PageSize`).
 > 7. **Trang Tin tức & Thông báo Studio (mục 3.9)**: chuyên mục bài viết (tin tức, kiến thức Pilates & sức khỏe, ưu đãi, lịch nghỉ lễ) do **Quản lý hoặc Nhân viên** đăng/chỉnh sửa/ghim nổi bật; Học viên và HLV xem danh sách & đọc chi tiết bài viết.
 >
 > **Thay đổi v1.2 so với v1.1:**
 > 1. Chỉ còn **4 vai trò**: Quản lý, Nhân viên, HLV, Học viên. **Bỏ vai trò Admin** (và Kế toán).
 > 2. **Nhân viên tạo tài khoản cho khách** (học viên không tự đăng ký).
 > 3. Bỏ khái niệm *credit*, thay bằng **số buổi tập** (số buổi mua theo gói).
-> 4. Gói tập theo **hình thức lớp 1-1, 1-2, 1-4, …**; học viên đăng ký gói nào thì **chỉ tập được lớp thuộc hình thức đó**.
+> 4. Gói tập theo **Loại lớp 1-1, 1-2, 1-4, …**; học viên đăng ký gói nào thì **chỉ tập được lớp thuộc hình thức đó**.
 > 5. Quản lý có **trang quản lý Voucher**: mã dùng 1 lần hoặc mã dùng nhiều lần (có thời hạn).
 > 6. **Học viên đánh giá lớp đã học** (sao + nhận xét); kết quả hiển thị trên dashboard theo từng vai trò (mục 3.8).
 > 7. **Lịch lớp hiện sẵn cố định & quy tắc đăng ký trước 3 ngày**: hệ thống hiển thị sẵn lịch các lớp cố định theo tuần; **học viên phải chọn đăng ký lớp trước tối thiểu 3 ngày (72 giờ trước giờ học)**; khi tới ngày tập hệ thống gửi **thông báo nhắc lịch tập kèm tên phòng tập** (và trên lịch/chi tiết/thông báo của học viên luôn hiển thị rõ **Phòng tập**).
@@ -142,7 +142,7 @@ R xem · W tạo/sửa · A duyệt · own chỉ dữ liệu của mình · — 
 
 ### 3.1 Booking & Class Schedule (BK)
 
-**Hình thức lớp theo tỷ lệ HLV : học viên** – thay cho cách chia Private/Semi-private/Group cũ:
+**Loại lớp theo tỷ lệ HLV : học viên** – thay cho cách chia Private/Semi-private/Group cũ:
 
 | Hình thức | Ý nghĩa | Sức chứa tối đa của lớp |
 | --- | --- | --- |
@@ -156,11 +156,11 @@ R xem · W tạo/sửa · A duyệt · own chỉ dữ liệu của mình · — 
 **Chức năng**
 | Mã | Mô tả |
 | --- | --- |
-| BK-01 | Hình thức lớp (1-1, 1-2, 1-4…), bộ môn (Reformer/Mat/Yoga – chỉ để hiển thị), thời lượng, cấp độ, sức chứa |
+| BK-01 | Loại lớp (1-1, 1-2, 1-4…), bộ môn (Reformer/Mat/Yoga – chỉ để hiển thị), thời lượng, cấp độ, sức chứa |
 | BK-02 | Sức chứa lớp = N của hình thức, không vượt số Reformer của phòng; không quản lý từng máy; Quản lý hạ sức chứa theo buổi khi cần |
 | BK-03 | Lịch các lớp cố định hiển thị sẵn theo tuần (lớp lẻ hoặc lặp hàng tuần); sửa một buổi hoặc cả chuỗi; hủy lớp; sao chép lịch tuần |
 | BK-04 | Lịch HLV: giờ rảnh, ngày nghỉ; cảnh báo trùng giờ HLV/phòng |
-| BK-05 | Đặt chỗ (học viên hoặc nhân viên đặt hộ): kiểm tra **có gói đúng hình thức lớp**, còn số buổi, còn hạn, không trùng giờ; **học viên tự đặt phải đăng ký trước tối thiểu 3 ngày (72 giờ trước giờ học)** |
+| BK-05 | Đặt chỗ (học viên hoặc nhân viên đặt hộ): kiểm tra **có gói đúng Loại lớp**, còn số buổi, còn hạn, không trùng giờ; **học viên tự đặt phải đăng ký trước tối thiểu 3 ngày (72 giờ trước giờ học)** |
 | BK-06 | **Đăng ký tập tự kiểm tra gói (trừ gói 1-4):** Với các gói không phải `1-4` (`1-1`, `1-2`), hệ thống tự kiểm tra gói đang có của học viên và cho chọn lớp/khung giờ & HLV phù hợp. **Nếu HLV đã có lớp hoặc đã có lớp trùng trong thời gian đó thì không thể đăng ký** |
 | BK-07 | *(Đã gỡ bỏ theo v1.5)* Không sử dụng danh sách chờ (Waitlist); lớp đạt sĩ số tối đa chuyển trạng thái **Đầy (Full)** và khóa nhận thêm |
 | BK-08 | Hủy/đổi lịch theo chính sách; hoàn/trừ buổi tự động. **Buổi tập đã hoàn thành / đã diễn ra không thể đổi hay hủy bất kỳ thông tin nào** |
@@ -193,7 +193,7 @@ Mỗi lần tạo lớp sinh một hoặc nhiều **buổi học (session)**; h�
 | Nhóm | Trường | Bắt buộc | Ghi chú |
 | --- | --- | --- | --- |
 | Chung | Tên lớp (Việt/Anh) | Có | ≤ 100 ký tự |
-| | **Hình thức lớp (1-1, 1-2, 1-4…)** | Có | Quyết định sức chứa tối đa và **gói nào được đặt lớp này** |
+| | **Loại lớp (1-1, 1-2, 1-4…)** | Có | Quyết định sức chứa tối đa và **gói nào được đặt lớp này** |
 | | Bộ môn, Cấp độ | Không | Reformer/Mat/Yoga; Beginner/Intermediate/Advanced/All levels |
 | | Mô tả, ảnh bìa, thẻ | Không | Hiển thị cho học viên |
 | Thời gian | Ngày bắt đầu | Có | Không ở quá khứ |
@@ -206,7 +206,7 @@ Mỗi lần tạo lớp sinh một hoặc nhiều **buổi học (session)**; h�
 | | Tối thiểu để mở lớp | Không | ≤ tối đa |
 | | Chỗ giữ cho nhân viên/vãng lai | Không | Học viên không thấy |
 | Đăng ký | Thời điểm mở / đóng | Có | Mặc định mở trước 14 ngày, **đóng đăng ký online trước 3 ngày (72 giờ)** đối với học viên tự đặt |
-| | Hạn hủy miễn phí | Có | Theo hình thức lớp, ghi đè được |
+| | Hạn hủy miễn phí | Có | Theo Loại lớp, ghi đè được |
 | Hiển thị | Trạng thái | Có | Nháp / Công khai / Ẩn |
 | | Hiện số chỗ còn lại | Không | Bật/tắt |
 | | Ghi chú học viên / nội bộ | Không | |
@@ -284,7 +284,7 @@ Mỗi lần tạo lớp sinh một hoặc nhiều **buổi học (session)**; h�
 **Quy tắc cốt lõi**
 - Số buổi quản lý bằng **sổ buổi tập bất biến (ledger)**: +đăng ký, −sử dụng, +hoàn, −hết hạn, ±điều chỉnh; số dư = tổng các dòng; không sửa trực tiếp số dư.
 - **Gói nào dùng cho hình thức đó:** nhiều gói cùng hình thức → trừ gói **sắp hết hạn trước** (FIFO theo hạn); gói khác hình thức không bị đụng tới.
-- Mỗi lượt đặt = 1 buổi (đồng nhất cho mọi hình thức lớp).
+- Mỗi lượt đặt = 1 buổi (đồng nhất cho mọi Loại lớp).
 - Điều chỉnh thủ công chỉ Quản lý, bắt buộc lý do, người thực hiện, hiển thị trong lịch sử gói.
 
 ### 3.4 Payment & Registration – Đăng ký gói & Thu học phí (PS)
@@ -355,12 +355,12 @@ Trang **Voucher** (chỉ Quản lý truy cập) để tạo và quản lý mã g
 
 | Mã | Mô tả |
 | --- | --- |
-| IM-01 | **Hồ sơ 360° của HLV (`/instructors/{id}`)**: ảnh đại diện, tiểu sử, chứng chỉ (BASI, Polestar, Balanced Body…), chuyên môn, hình thức lớp được dạy (`1-1/1-2/1-4`), điểm đánh giá trung bình & nhận xét tiêu biểu; **Quản lý** xem thêm hợp đồng & mức lương, **Nhân viên & Học viên** xem hồ sơ giới thiệu chuyên môn (ẩn lương & thông tin nội bộ) |
+| IM-01 | **Hồ sơ 360° của HLV (`/instructors/{id}`)**: ảnh đại diện, tiểu sử, chứng chỉ (BASI, Polestar, Balanced Body…), chuyên môn, Loại lớp được dạy (`1-1/1-2/1-4`), điểm đánh giá trung bình & nhận xét tiêu biểu; **Quản lý** xem thêm hợp đồng & mức lương, **Nhân viên & Học viên** xem hồ sơ giới thiệu chuyên môn (ẩn lương & thông tin nội bộ) |
 | IM-02 | Lịch làm việc: ca cố định, giờ rảnh, ngày nghỉ; xin nghỉ/duyệt nghỉ |
 | IM-03 | Chấm công tự động theo lớp đã dạy (HLV check-in, Quản lý xác nhận); bổ sung ca trực/họp |
 | IM-04 | Thay HLV: HLV nhờ đồng nghiệp → người nhận xác nhận → Quản lý duyệt; tính cho người dạy thực tế |
-| IM-05 | **Lịch sử dạy & Thống kê**: tra cứu toàn bộ các buổi đã đứng lớp/trợ giảng (lọc theo thời gian, hình thức lớp, sĩ số thực tế Có mặt/Vắng mặt, phân trang `PageSize`), tổng giờ dạy, tỷ lệ lấp đầy, **điểm đánh giá trung bình từ học viên (mục 3.8)** |
-| IM-06 | Lương/hoa hồng: theo buổi (khác nhau theo **hình thức lớp 1-1/1-2/1-4**), theo số học viên (bậc thang), lớp 1-1 theo % hoặc cố định, thưởng/phạt; chốt kỳ tháng; xuất phiếu lương |
+| IM-05 | **Lịch sử dạy & Thống kê**: tra cứu toàn bộ các buổi đã đứng lớp/trợ giảng (lọc theo thời gian, Loại lớp, sĩ số thực tế Có mặt/Vắng mặt, phân trang `PageSize`), tổng giờ dạy, tỷ lệ lấp đầy, **điểm đánh giá trung bình từ học viên (mục 3.8)** |
+| IM-06 | Lương/hoa hồng: theo buổi (khác nhau theo **Loại lớp 1-1/1-2/1-4**), theo số học viên (bậc thang), lớp 1-1 theo % hoặc cố định, thưởng/phạt; chốt kỳ tháng; xuất phiếu lương |
 
 **Quy tắc:** chốt kỳ lương thì khóa dữ liệu, chỉ sửa qua dòng điều chỉnh có lý do; **lương chỉ Quản lý và chính HLV xem**; mặc định lớp hủy trước 24 giờ không trả công; HLV phụ tính công theo mức trợ giảng.
 
@@ -436,7 +436,7 @@ Trang **Voucher** (chỉ Quản lý truy cập) để tạo và quản lý mã g
 - Gửi 1–2 sao → Quản lý & Nhân viên thấy cảnh báo; HLV xem nhận xét ẩn danh, không lộ tên.
 - Quá 7 ngày → không đánh giá được.
 
-**Yêu cầu:** lọc theo thời gian, HLV, hình thức lớp, gói, nguồn khách; xuất Excel/PDF; gửi báo cáo định kỳ qua email; báo cáo nặng chạy trên dữ liệu tổng hợp riêng.
+**Yêu cầu:** lọc theo thời gian, HLV, Loại lớp, gói, nguồn khách; xuất Excel/PDF; gửi báo cáo định kỳ qua email; báo cáo nặng chạy trên dữ liệu tổng hợp riêng.
 
 ### 3.9 Tin tức & Kiến thức Studio (NW – News & Announcements)
 
@@ -478,7 +478,7 @@ Trang **Voucher** (chỉ Quản lý truy cập) để tạo và quản lý mã g
 | Bảo mật | HTTPS; mã hóa dữ liệu sức khỏe; rate limit, chống brute-force; OWASP Top 10; audit log không sửa được; mật khẩu tạm buộc đổi lần đầu |
 | Quyền riêng tư | Đồng ý rõ ràng; xuất/xóa dữ liệu theo yêu cầu; vị trí lưu trữ đã thống nhất |
 | Trải nghiệm | Web responsive (desktop/tablet/điện thoại); Việt/Anh; UTC+7; **khi chuyển trang hoặc thao tác điều hướng có thanh tiến trình mượt và hoạt ảnh chuyển trang sinh động (tôn trọng `prefers-reduced-motion`)** |
-| Mở rộng | Thêm chi nhánh, hình thức lớp 1-N, loại gói, cổng thanh toán không sửa lõi |
+| Mở rộng | Thêm chi nhánh, Loại lớp 1-N, loại gói, cổng thanh toán không sửa lõi |
 | Vận hành | dev/staging/production; log tập trung; cảnh báo lỗi; dữ liệu mẫu đào tạo |
 | Di trú dữ liệu | Import học viên, gói còn hạn, số buổi còn lại từ Excel, có bước đối chiếu |
 
@@ -541,11 +541,11 @@ Các tầng độc lập trong `src/`, chiều phụ thuộc hướng vào tâm 
 
 | Module | MVP | Giai đoạn 2–3 |
 | --- | --- | --- |
-| Booking | Hình thức lớp 1-1/1-2/1-4 & khớp gói; check-in QR; chính sách hủy/đổi tự động; cảnh báo thiếu học viên; **học viên đánh giá lớp sau buổi học (3.8)** | Đặt cố định hằng tuần; đồng bộ calendar; kéo thả đổi giờ; khóa cố định; đánh giá có ảnh/phân tích cảm xúc |
+| Booking | Loại lớp 1-1/1-2/1-4 & khớp gói; check-in QR; chính sách hủy/đổi tự động; cảnh báo thiếu học viên; **học viên đánh giá lớp sau buổi học (3.8)** | Đặt cố định hằng tuần; đồng bộ calendar; kéo thả đổi giờ; khóa cố định; đánh giá có ảnh/phân tích cảm xúc |
 | CRM | Nhân viên tạo tài khoản khách; form tập thử tạo lead + nguồn; cam kết & khảo sát sức khỏe điện tử | Chiến dịch chăm sóc theo phân khúc; giới thiệu bạn bè; cảnh báo nguy cơ rời bỏ |
 | Membership | Gói theo hình thức & số buổi cấu hình được; cảnh báo gói sắp hết | Tặng gói/quà tặng; tự gia hạn; tích điểm/hạng |
 | Payment & Voucher | VietQR đối soát; chốt ca; biên lai; **trang Voucher (1 lần / nhiều lần có hạn)** | Thanh toán online nâng cao; hóa đơn điện tử; trả góp có lịch nhắc; voucher theo chiến dịch tự động |
-| Instructor | Lịch, học viên, điểm danh; tổng hợp số lớp; lương theo hình thức lớp | Xin nghỉ/dạy thay trong app; đánh giá HLV |
+| Instructor | Lịch, học viên, điểm danh; tổng hợp số lớp; lương theo Loại lớp | Xin nghỉ/dạy thay trong app; đánh giá HLV |
 | Notifications | Push + email: nhắc lịch, hủy lớp, waitlist, hết hạn, gửi tài khoản | Zalo ZNS/SMS dự phòng; kịch bản tự động; thống kê đọc và chi phí |
 | Dashboard | Dashboard theo vai trò; báo cáo doanh thu, lấp đầy theo hình thức, buổi bán/dùng, hiệu quả voucher | Giờ vàng, lớp ít người; báo cáo định kỳ; dự báo nhu cầu |
 | Dùng chung | Audit log; sandbox đào tạo; import Excel | Đa chi nhánh, báo cáo hợp nhất |
@@ -584,7 +584,7 @@ Các tầng độc lập trong `src/`, chiều phụ thuộc hướng vào tâm 
 | 6 | Chọn vị trí/máy cụ thể? | Không, chỉ đặt theo số lượng |
 | 7 | Cổng thanh toán online, ai chịu phí? | VietQR/chuyển khoản tự động đối soát + một cổng thẻ/ví |
 | 8 | Trả góp, kích hoạt khi chưa trả đủ? | Kích hoạt khi đã trả tối thiểu 50%, còn lại có lịch thu |
-| 9 | Cách tính lương HLV, lớp hủy có trả không? | Cấu hình theo HLV và hình thức lớp; hủy trước 24 giờ không trả công |
+| 9 | Cách tính lương HLV, lớp hủy có trả không? | Cấu hình theo HLV và Loại lớp; hủy trước 24 giờ không trả công |
 | 10 | Hóa đơn điện tử cho mọi giao dịch? | Theo yêu cầu khách; dùng nhà cung cấp kế toán đang dùng |
 | 11 | Kênh nhắc lịch chính? | Push chính; Zalo/SMS cho thông báo quan trọng |
 | 12 | Một hay nhiều chi nhánh trong 12 tháng? | Thiết kế sẵn đa chi nhánh, bật khi cần |
@@ -593,7 +593,7 @@ Các tầng độc lập trong `src/`, chiều phụ thuộc hướng vào tâm 
 | 15 | Yêu cầu vị trí lưu trữ dữ liệu trong nước? | Xác nhận với pháp chế trước khi chọn hạ tầng |
 | 16 | Có lớp dạng khóa cố định không? | Giai đoạn 2 |
 | 17 | Giới hạn lớp/ngày của HLV? | Cảnh báo (không chặn) khi > 6 lớp/ngày |
-| **18** | **Danh sách hình thức lớp ban đầu?** | **1-1, 1-2, 1-4 (thêm 1-6/1-8 khi cần); mỗi gói đúng 1 hình thức** |
+| **18** | **Danh sách Loại lớp ban đầu?** | **1-1, 1-2, 1-4 (thêm 1-6/1-8 khi cần); mỗi gói đúng 1 hình thức** |
 | **19** | **Một học viên có thể giữ nhiều gói khác hình thức cùng lúc?** | **Có; buổi chỉ trừ vào gói đúng hình thức của lớp** |
 | **20** | **Mỗi phiếu đăng ký dùng được mấy voucher?** | **Tối đa 1 voucher/phiếu** |
 | **21** | **Voucher 1 lần có cần hạn dùng?** | **Tùy chọn (khuyến nghị đặt hạn); voucher nhiều lần bắt buộc có hạn** |

@@ -1,4 +1,5 @@
 @page "/payments/register"
+@using System.Text
 @inject ICurrentUserContext UserContext
 @inject IStudioOperationsService OpsService
 @inject ICrmAndPackageService CrmService
@@ -13,25 +14,6 @@
 }
 else
 {
-    <div class="page-header">
-        <div>
-            <h1>
-                @(UserContext.CurrentRole == UserRole.Member
-                    ? "Mua gói tập"
-                    : "Bán gói & Thu phí")
-            </h1>
-            <p class="page-subtitle">
-                Chọn gói tập theo hình thức (1-1, 1-2, 1-4) · Áp mã ưu đãi Voucher · Thu đủ hoặc thu theo đợt &amp; quản lý công nợ
-            </p>
-        </div>
-        <div>
-        </div>
-    </div>
-    @if (!string.IsNullOrWhiteSpace(StatusMessage))
-    {
-        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
-    }
-
     var catalog = CrmService.GetPackageCatalog();
     var availableVouchers = OpsService.GetAvailableVouchersForRegistration();
     var members = ScheduleService.GetMembers(UserContext.CurrentBranchId);
@@ -46,15 +28,50 @@ else
     var selectedMember = members.FirstOrDefault(m => m.Id == Form.MemberId);
     var canWrite = PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.SalesAndPayment);
 
-    <div class="two-col">
+    var allOrders = OpsService.GetRegistrationOrders(UserContext.CurrentBranchId);
+    var filteredOrders = allOrders
+        .Where(x => string.IsNullOrWhiteSpace(OrderSearchKeyword)
+            || x.Member.FullName.Contains(OrderSearchKeyword, StringComparison.OrdinalIgnoreCase)
+            || x.Member.Phone.Contains(OrderSearchKeyword, StringComparison.OrdinalIgnoreCase)
+            || x.Order.Id.Contains(OrderSearchKeyword, StringComparison.OrdinalIgnoreCase)
+            || x.Order.PackageName.Contains(OrderSearchKeyword, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    var pagedOrders = filteredOrders.ToPaged(OrderPage, OrderPageSize);
+
+    <div class="page-header">
+        <div>
+            <h1>
+                @(UserContext.CurrentRole == UserRole.Member
+                    ? "Mua gói tập mới"
+                    : "Đăng ký gói & Thu học phí")
+            </h1>
+            <p class="page-subtitle">
+                Chọn gói tập theo hình thức (1-1, 1-2, 1-4) · Áp mã ưu đãi Voucher · Thanh toán đủ 100% tại quầy hoặc chuyển khoản
+            </p>
+        </div>
+        <div class="action-row">
+            @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+            {
+                <a class="btn btn-outline btn-sm" href="packages/member-packages">Quản lý gói khách đang dùng →</a>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    <div class="reg-checkout-grid">
+        @* CỘT TRÁI: CHỌN KHÁCH HÀNG, GÓI TẬP & THANH TOÁN *@
         <div class="card">
-            <h3 style="margin-top:0;">1. Chọn Hội viên & Gói tập đăng ký (Không dùng giỏ hàng)</h3>
+            <h3 style="margin-top:0; margin-bottom:12px;">1. Chọn Khách hàng &amp; Gói tập</h3>
 
             <div class="form-grid">
                 @if (UserContext.CurrentRole == UserRole.Member)
                 {
                     <div class="form-group" style="grid-column: 1 / -1;">
-                        <label>Hội viên đăng ký tập</label>
+                        <label>Hội viên đăng ký</label>
                         <div style="padding:10px 14px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-alt); font-weight:600; color:var(--primary);">
                             @UserContext.CurrentActorName
                         </div>
@@ -63,84 +80,91 @@ else
                 else
                 {
                     <div class="form-group" style="grid-column: 1 / -1;">
-                        <label>Hội viên đăng ký tập *</label>
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:2px;">
+                            <label style="margin:0;">Khách hàng đăng ký *</label>
+                            @if (selectedMember is not null)
+                            {
+                                <span class="badge badge-open">Đang chọn: @selectedMember.FullName · @selectedMember.Phone</span>
+                            }
+                        </div>
                         <MemberSearchPicker Members="@members"
                                             @bind-SelectedMemberId="Form.MemberId"
                                             @bind-SelectedMemberId:after="RecalcPaidNow"
-                                            ShowOnlyEligibleToggle="false" />
+                                            ShowOnlyEligibleToggle="false"
+                                            Placeholder="Gõ tên, SĐT hoặc Email khách hàng..." />
                     </div>
                 }
-                <div class="form-group">
-                    <label>Chế độ kích hoạt gói</label>
-                    <select class="form-control" @bind="Form.ActivationMode">
-                        <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay sau khi đóng học phí</option>
-                        <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên (Hiệu lực 1 tháng / 30 ngày)</option>
-                    </select>
-                </div>
             </div>
 
-            <div style="margin-top:12px;">
-                <label style="font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">
-                    Chọn 1 Gói tập muốn đăng ký:
+            <div style="margin-top:14px;">
+                <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--sora-gold-deep); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:8px;">
+                    Chọn gói tập (@catalog.Count gói hiện hành)
                 </label>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap:10px; margin-top:6px;">
+                <div class="reg-pkg-grid">
                     @foreach (var pkg in catalog)
                     {
                         var isSelected = Form.PackageDefinitionId == pkg.Id;
-                        <div class="session-card"
-                             style="cursor:pointer; border-width:2px; border-color:@(isSelected ? "var(--primary)" : "var(--border)"); background:@(isSelected ? "var(--primary-soft)" : "#fff");"
-                             @onclick="() => SelectPackage(pkg)">
-                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                        <button type="button"
+                                class="reg-pkg-option @(isSelected ? "is-selected" : "")"
+                                @onclick="() => SelectPackage(pkg)">
+                            <div class="reg-pkg-head">
                                 <strong>@pkg.Name</strong>
                                 <StatusBadge FormatOfClass="pkg.Format" />
                             </div>
-                            <div style="font-size:18px; font-weight:700; color:var(--primary); margin:4px 0;">
-                                @pkg.PriceVnd.ToString("N0") đ
+                            <div class="reg-pkg-price">@pkg.PriceVnd.ToString("N0") đ</div>
+                            <div class="reg-pkg-meta">
+                                <span><strong>@pkg.TotalSessions buổi</strong> · Hạn <strong>@pkg.ValidityDays ngày</strong></span>
+                                <span>Áp dụng lớp @ClassScheduleRules.FormatShort(pkg.Format)</span>
                             </div>
-                            <div style="font-size:12px; color:var(--text-muted);">
-                                Cấp <strong>@pkg.TotalSessions buổi tập</strong> · Hạn <strong>@pkg.ValidityDays ngày</strong>
-                                <div>Chỉ tập lớp hình thức <strong>@ClassScheduleRules.FormatShort(pkg.Format)</strong></div>
-                            </div>
-                        </div>
+                        </button>
                     }
                 </div>
             </div>
 
-            <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
-            <h4>2. Áp mã Voucher ưu đãi, Phương thức thanh toán &amp; Hóa đơn</h4>
+            <div class="form-group" style="margin-top:14px;">
+                <label>Chế độ kích hoạt gói</label>
+                <select class="form-control" @bind="Form.ActivationMode">
+                    <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay sau khi đóng học phí</option>
+                    <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên</option>
+                </select>
+            </div>
+
+            <hr style="border:0; border-top:1px solid var(--border); margin:18px 0;" />
+            <h3 style="margin-top:0; margin-bottom:12px;">2. Ưu đãi Voucher &amp; Hình thức thu phí</h3>
 
             <div class="form-grid">
-                    <div class="form-group">
-                        <label>Mã Voucher ưu đãi</label>
-                        <div style="display:flex; gap:6px;">
-                            <input class="form-control" placeholder="Nhập mã voucher được cấp (VD: WELCOME10...)" value="@Form.VoucherCode" @onchange="OnVoucherInputChanged" />
-                            @if (!string.IsNullOrWhiteSpace(Form.VoucherCode))
+                <div class="form-group">
+                    <label>Mã Voucher ưu đãi</label>
+                    <div style="display:flex; gap:6px;">
+                        <input class="form-control" placeholder="Nhập mã ưu đãi (VD: WELCOME10...)" value="@Form.VoucherCode" @onchange="OnVoucherInputChanged" />
+                        @if (!string.IsNullOrWhiteSpace(Form.VoucherCode))
+                        {
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => ApplyVoucherCode(null)">Xóa</button>
+                        }
+                    </div>
+                    @if (availableVouchers.Count > 0)
+                    {
+                        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">
+                            @foreach (var v in availableVouchers.Take(5))
                             {
-                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ApplyVoucherCode(null)">Xóa</button>
+                                <button type="button" class="btn btn-outline btn-xs" @onclick="() => ApplyVoucherCode(v.Code)">
+                                    @v.Code (còn @v.RemainingUses)
+                                </button>
                             }
                         </div>
-                        @if (availableVouchers.Count > 0)
-                        {
-                            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">
-                                @foreach (var v in availableVouchers)
-                                {
-                                    <button type="button" class="btn btn-outline btn-sm" style="font-size:11px; padding:2px 8px;" @onclick="() => ApplyVoucherCode(v.Code)">
-                                        🎟️ @v.Code (Còn @v.RemainingUses lượt)
-                                    </button>
-                                }
-                            </div>
-                        }
+                    }
                     @if (!string.IsNullOrWhiteSpace(Form.VoucherCode))
                     {
                         <div style="margin-top:5px; font-size:12px; font-weight:600; color:@(voucherCheck.IsValid ? "var(--success)" : "var(--danger)");">
-                            @(voucherCheck.IsValid ? "✅ " : "⚠️ ")@voucherCheck.Message
+                            @voucherCheck.Message
                         </div>
                     }
                 </div>
+
                 <div class="form-group">
-                    <label>Phương thức thu học phí</label>
+                    <label>Phương thức thanh toán</label>
                     <select class="form-control" @bind="Form.PaymentMethod">
-                        <option value="@PaymentMethod.VietQrTransfer">Chuyển khoản tự động VietQR</option>
+                        <option value="@PaymentMethod.VietQrTransfer">Chuyển khoản ngân hàng</option>
                         <option value="@PaymentMethod.CardPos">Thẻ ngân hàng / Máy POS</option>
                         <option value="@PaymentMethod.Cash">Tiền mặt tại quầy</option>
                         <option value="@PaymentMethod.VNPay">Ví VNPay</option>
@@ -148,120 +172,96 @@ else
                         <option value="@PaymentMethod.ZaloPay">Ví ZaloPay</option>
                     </select>
                 </div>
-                <div class="form-group">
-                    <label>Thu ngay (Tối thiểu @((priceCalc.FinalVnd / 2).ToString("N0")) đ) *</label>
-                    <input type="number" class="form-control" step="100000" @bind="Form.PaidNowVnd" />
-                </div>
-                @if (Form.PaidNowVnd < priceCalc.FinalVnd)
-                {
-                    <div class="form-group">
-                        <label>Hạn thanh toán phần còn lại (@((priceCalc.FinalVnd - Form.PaidNowVnd).ToString("N0")) đ)</label>
-                        <input type="date" class="form-control" @bind="Form.DebtDueDate" />
-                    </div>
-                }
             </div>
 
-            <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:12px;">
-                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <div class="reg-checkbox-group">
+                <label>
                     <input type="checkbox" @bind="Form.ChainAfterCurrentPackage" />
-                    Tự động nối tiếp hạn dùng nếu hội viên đang còn gói cũ
+                    <span>Tự động nối tiếp hạn dùng nếu khách đang còn gói cũ</span>
                 </label>
-                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <label>
                     <input type="checkbox" checked="@Form.IncludeVat8Percent" @onchange="OnVatChanged" />
-                    Tính thuế VAT 8%
+                    <span>Tính thuế VAT 8%</span>
                 </label>
-                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <label>
                     <input type="checkbox" @bind="Form.RequestElectronicInvoice" />
-                    Yêu cầu xuất Hóa đơn điện tử (NĐ 123/2020/NĐ-CP)
+                    <span>Xuất hóa đơn điện tử</span>
                 </label>
             </div>
 
             @if (Form.RequestElectronicInvoice)
             {
                 <div class="form-group" style="margin-top:10px;">
-                    <label>Thông tin xuất hóa đơn điện tử (Tên đơn vị, Mã số thuế, Địa chỉ, Email nhận HĐ)</label>
+                    <label>Thông tin xuất hóa đơn điện tử (Tên đơn vị, MST, Địa chỉ, Email nhận HĐ)</label>
                     <input class="form-control" @bind="Form.TaxBuyerInfo" placeholder="VD: Công ty TNHH ABC - MST: 0312345678..." />
-                </div>
-            }
-
-            @if (canWrite)
-            {
-                <div style="margin-top:18px; display:flex; gap:10px; flex-wrap:wrap;">
-                    <button class="btn btn-primary" @onclick="() => HandleRegisterPackageAsync(selectedMember?.FullName, selectedPkg?.Name, priceCalc.FinalVnd)">
-                        ✅ Xác nhận Đăng ký học &amp; Cấp @(selectedPkg?.TotalSessions ?? 0) buổi tập ngay
-                    </button>
-                    <button class="btn btn-outline" @onclick="() => Form.PaidNowVnd = priceCalc.FinalVnd">
-                        Đặt thu đủ 100% (@priceCalc.FinalVnd.ToString("N0") đ)
-                    </button>
-                    <button class="btn btn-outline" @onclick="() => Form.PaidNowVnd = priceCalc.FinalVnd / 2">
-                        Đặt trả góp 50% (@((priceCalc.FinalVnd / 2).ToString("N0")) đ)
-                    </button>
                 </div>
             }
         </div>
 
-        <div>
-            @* Phiếu tóm tắt đăng ký học & Mã VietQR tự động đối soát *@
-            <div class="card" style="border:2px solid var(--primary);">
-                <h3 style="margin-top:0;">🧾 Phiếu Đăng ký Gói tập & VietQR</h3>
-                <div style="font-size:13px; display:flex; flex-direction:column; gap:8px;">
-                    <div style="display:flex; justify-content:space-between;">
-                        <span style="color:var(--text-muted);">Hội viên:</span>
-                        <strong>@(selectedMember?.FullName ?? "-") (@(selectedMember?.Phone ?? ""))</strong>
+        @* CỘT PHẢI: TÓM TẮT PHIẾU ĐĂNG KÝ GỌN ĐẸP, BÁM DÍNH KHI CUỘN *@
+        <aside class="reg-summary-sticky">
+            <div class="card reg-summary-card">
+                <h3 style="margin-top:0; margin-bottom:14px;">Tóm tắt Phiếu đăng ký</h3>
+
+                <div class="reg-summary-list">
+                    <div class="reg-summary-row">
+                        <span>Khách hàng</span>
+                        <strong>@(selectedMember?.FullName ?? "Chưa chọn")</strong>
                     </div>
-                    <div style="display:flex; justify-content:space-between;">
-                        <span style="color:var(--text-muted);">Gói tập đăng ký:</span>
-                        <strong>@(selectedPkg?.Name ?? "-") (Hình thức @ClassScheduleRules.FormatShort(selectedPkg?.Format ?? ClassFormat.OneToFour) · +@(selectedPkg?.TotalSessions ?? 0) buổi)</strong>
+                    @if (!string.IsNullOrWhiteSpace(selectedMember?.Phone))
+                    {
+                        <div class="reg-summary-row">
+                            <span>Số điện thoại</span>
+                            <span>@selectedMember.Phone</span>
+                        </div>
+                    }
+                    <div class="reg-summary-row">
+                        <span>Gói tập</span>
+                        <strong>@(selectedPkg?.Name ?? "Chưa chọn")</strong>
                     </div>
-                    <div style="display:flex; justify-content:space-between;">
-                        <span style="color:var(--text-muted);">Học phí niêm yết:</span>
-                        <span>@priceCalc.TuitionVnd.ToString("N0") VNĐ</span>
+                    @if (selectedPkg is not null)
+                    {
+                        <div class="reg-summary-row">
+                            <span>Quyền lợi</span>
+                            <span>+@selectedPkg.TotalSessions buổi · Lớp @ClassScheduleRules.FormatShort(selectedPkg.Format) · @selectedPkg.ValidityDays ngày</span>
+                        </div>
+                    }
+                    <div class="reg-summary-row">
+                        <span>Học phí niêm yết</span>
+                        <span>@priceCalc.TuitionVnd.ToString("N0") đ</span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; color:var(--success);">
-                        <span>Ưu đãi (@priceCalc.PromoNote):</span>
-                        <strong>−@priceCalc.DiscountVnd.ToString("N0") VNĐ</strong>
+                    <div class="reg-summary-row is-discount">
+                        <span>Ưu đãi Voucher</span>
+                        <strong>@(priceCalc.DiscountVnd > 0 ? $"−{priceCalc.DiscountVnd:N0} đ" : "0 đ")</strong>
                     </div>
                     @if (Form.IncludeVat8Percent)
                     {
-                        <div style="display:flex; justify-content:space-between;">
-                            <span style="color:var(--text-muted);">Thuế VAT (8%):</span>
-                            <span>+@priceCalc.VatVnd.ToString("N0") VNĐ</span>
+                        <div class="reg-summary-row">
+                            <span>Thuế VAT (8%)</span>
+                            <span>+@priceCalc.VatVnd.ToString("N0") đ</span>
                         </div>
                     }
-                    <hr style="border:0; border-top:1px dashed var(--border); margin:4px 0;" />
-                    <div style="display:flex; justify-content:space-between; font-size:18px; color:var(--primary);">
-                        <strong>Tổng học phí:</strong>
-                        <strong>@priceCalc.FinalVnd.ToString("N0") VNĐ</strong>
+                </div>
+
+                <div class="reg-summary-total">
+                    <div class="reg-summary-row is-grand">
+                        <span>Tổng thanh toán</span>
+                        <strong>@priceCalc.FinalVnd.ToString("N0") đ</strong>
                     </div>
-                    <div style="display:flex; justify-content:space-between;">
-                        <span>Thanh toán lần này:</span>
-                        <strong style="color:var(--success);">@Form.PaidNowVnd.ToString("N0") VNĐ</strong>
-                    </div>
-                    @if (priceCalc.FinalVnd > Form.PaidNowVnd)
-                    {
-                        <div style="display:flex; justify-content:space-between; color:var(--warning);">
-                            <span>Phần còn lại chưa thu:</span>
-                            <strong>@((priceCalc.FinalVnd - Form.PaidNowVnd).ToString("N0")) VNĐ</strong>
-                        </div>
-                    }
                 </div>
 
                 @if (Form.PaymentMethod == PaymentMethod.VietQrTransfer)
                 {
                     var transferMemo = $"SORA {(selectedMember?.Phone ?? selectedMember?.Id ?? "HV")} {(selectedPkg?.Id ?? "PKG").ToUpperInvariant()}";
-                    var qrAmount = Math.Max(0, Form.PaidNowVnd);
+                    var qrAmount = Math.Max(0, priceCalc.FinalVnd);
 
-                    <div style="margin-top:14px; padding:14px 16px; background:var(--surface-alt); border:1px solid var(--border); border-radius:10px;">
-                        <div style="font-weight:700; color:var(--primary); margin-bottom:6px;">
-                            Thông tin đối soát chuyển khoản ngân hàng
-                        </div>
-                        <div style="font-size:12.5px; color:var(--text); line-height:1.7;">
-                            <div>Số tiền cần chuyển: <strong style="color:var(--primary);">@qrAmount.ToString("N0") VNĐ</strong></div>
-                            <div>Nội dung đối soát: <code>@transferMemo</code></div>
-                        </div>
+                    <div class="reg-transfer-box">
+                        <div class="reg-transfer-title">Thông tin đối soát chuyển khoản</div>
+                        <div class="reg-transfer-line">Số tiền: <strong>@qrAmount.ToString("N0") VNĐ</strong></div>
+                        <div class="reg-transfer-line">Nội dung: <code>@transferMemo</code></div>
                         <div style="margin-top:8px;">
-                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => CopyTransferMemoAsync(transferMemo)">
-                                Copy nội dung đối soát
+                            <button type="button" class="btn btn-outline btn-xs" @onclick="() => CopyTransferMemoAsync(transferMemo)">
+                                Sao chép nội dung chuyển khoản
                             </button>
                         </div>
                         @if (!string.IsNullOrWhiteSpace(CopyNotice))
@@ -270,138 +270,112 @@ else
                         }
                     </div>
                 }
-            </div>
 
-            @* Lịch sử phiếu đăng ký gần đây & Thu nốt công nợ *@
-            @{
-                var allOrders = OpsService.GetRegistrationOrders(UserContext.CurrentBranchId);
-                var debtOrdersCount = allOrders.Count(x => x.Order.DebtAmountVnd > 0 && x.Order.Status != RegistrationPaymentStatus.Refunded);
-                var displayedOrders = OnlyShowDebtOrders
-                    ? allOrders.Where(x => x.Order.DebtAmountVnd > 0 && x.Order.Status != RegistrationPaymentStatus.Refunded).Take(12).ToList()
-                    : allOrders.Take(8).ToList();
-            }
-            <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-                    <h3 style="margin:0;">Phiếu bán gói &amp; Công nợ</h3>
-                    <div class="action-row">
-                        <button type="button" class="btn @(!OnlyShowDebtOrders ? "btn-primary" : "btn-outline") btn-sm" @onclick="() => OnlyShowDebtOrders = false">
-                            Gần đây
-                        </button>
-                        <button type="button" class="btn @(OnlyShowDebtOrders ? "btn-primary" : "btn-outline") btn-sm" @onclick="() => OnlyShowDebtOrders = true">
-                            Còn nợ (@debtOrdersCount)
+                @if (canWrite)
+                {
+                    <div class="reg-submit-stack">
+                        <button type="button"
+                                class="btn btn-primary"
+                                style="width:100%;"
+                                @onclick="() => HandleRegisterPackageAsync(selectedMember?.FullName, selectedPkg?.Name, priceCalc.FinalVnd)">
+                            Xác nhận đăng ký &amp; Cấp @(selectedPkg?.TotalSessions ?? 0) buổi
                         </button>
                     </div>
-                </div>
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Khách hàng &amp; Gói</th>
-                                <th>Đã thu / Tổng</th>
-                                <th>Trạng thái</th>
-                                @if (canWrite && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
-                                {
-                                    <th></th>
-                                }
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @if (displayedOrders.Count == 0)
-                            {
-                                <tr>
-                                    <td colspan="4" style="text-align:center; padding:16px; color:var(--text-muted);">
-                                        @(OnlyShowDebtOrders ? "Hiện không có phiếu nào còn nợ học phí." : "Chưa có phiếu bán gói nào.")
-                                    </td>
-                                </tr>
-                            }
-                            @foreach (var item in displayedOrders)
-                            {
-                                <tr>
-                                    <td>
-                                        <strong>@item.Member.FullName</strong>
-                                        <div style="font-size:11.5px; color:var(--text-muted);">@item.Order.PackageName · <code>@item.Order.Id</code></div>
-                                    </td>
-                                    <td>
-                                        <strong>@item.Order.PaidAmountVnd.ToString("N0") đ</strong>
-                                        <div style="font-size:11px; color:var(--text-muted);">Tổng: @item.Order.FinalAmountVnd.ToString("N0") đ</div>
-                                    </td>
-                                    <td>
-                                        @if (item.Order.DebtAmountVnd > 0 && item.Order.Status != RegistrationPaymentStatus.Refunded)
-                                        {
-                                            <span class="badge badge-warn">Còn nợ @item.Order.DebtAmountVnd.ToString("N0") đ</span>
-                                        }
-                                        else if (item.Order.Status == RegistrationPaymentStatus.Refunded)
-                                        {
-                                            <span class="badge badge-full">Đã hoàn tiền</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge badge-open">Đã thu đủ</span>
-                                        }
-                                    </td>
-                                    @if (canWrite && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
-                                    {
-                                        <td style="white-space:nowrap;">
-                                            @if (item.Order.DebtAmountVnd > 0 && item.Order.Status != RegistrationPaymentStatus.Refunded)
-                                            {
-                                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenDebtCollectModal(item.Order, item.Member.FullName)">
-                                                    Thu nốt nợ
-                                                </button>
-                                            }
-                                        </td>
-                                    }
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
+                }
             </div>
-        </div>
+        </aside>
     </div>
 
-    @if (DebtTargetOrder is not null)
-    {
-        <div class="sora-modal-backdrop" @onclick="() => DebtTargetOrder = null">
-            <div class="sora-modal" style="max-width:460px; width:92%;" @onclick:stopPropagation="true">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:12px;">
-                    <div>
-                        <h3 style="margin:0; color:var(--primary);">Thu công nợ học phí</h3>
-                        <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
-                            Phiếu <code>@DebtTargetOrder.Id</code> · Khách: <strong>@DebtTargetMemberName</strong>
-                        </div>
-                    </div>
-                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => DebtTargetOrder = null">✕</button>
-                </div>
-
-                <div style="padding:10px 12px; background:var(--sora-linen); border-radius:8px; border:1px solid var(--border); font-size:13px; margin-bottom:12px;">
-                    Số tiền còn nợ hiện tại: <strong style="color:var(--danger);">@DebtTargetOrder.DebtAmountVnd.ToString("N0") VNĐ</strong>
-                </div>
-
-                <div class="form-group" style="margin-bottom:10px;">
-                    <label>Số tiền thu lần này (VNĐ) *</label>
-                    <input type="number" class="form-control" min="1000" max="@DebtTargetOrder.DebtAmountVnd" step="50000" @bind="CollectDebtAmountVnd" />
-                </div>
-
-                <div class="form-group" style="margin-bottom:14px;">
-                    <label>Phương thức thanh toán</label>
-                    <select class="form-control" @bind="CollectDebtMethod">
-                        <option value="@PaymentMethod.VietQrTransfer">Chuyển khoản ngân hàng</option>
-                        <option value="@PaymentMethod.CardPos">Thẻ / Máy POS</option>
-                        <option value="@PaymentMethod.Cash">Tiền mặt tại quầy</option>
-                        <option value="@PaymentMethod.VNPay">Ví VNPay</option>
-                        <option value="@PaymentMethod.MoMo">Ví MoMo</option>
-                    </select>
-                </div>
-
-                <div class="action-row" style="justify-content:flex-end;">
-                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => DebtTargetOrder = null">Hủy</button>
-                    <button type="button" class="btn btn-primary btn-sm" @onclick="HandleConfirmCollectDebt">
-                        Xác nhận thu @CollectDebtAmountVnd.ToString("N0") đ
-                    </button>
+    @* KHỐI FULL-WIDTH BÊN DƯỚI: LỊCH SỬ PHIẾU ĐĂNG KÝ GÓI & TẢI EXCEL *@
+    <div class="card" style="margin-top:20px;">
+        <div class="reg-orders-head">
+            <div>
+                <h3 style="margin:0;">Lịch sử Phiếu đăng ký gói (@filteredOrders.Count phiếu)</h3>
+                <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
+                    Tra cứu phiếu đã thu tiền và tải danh sách Excel hoặc biên nhận cho khách hàng
                 </div>
             </div>
+            <div class="action-row">
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ExportOrdersCsvAsync(filteredOrders)" disabled="@(filteredOrders.Count == 0)">
+                    Tải Excel (.csv)
+                </button>
+            </div>
         </div>
-    }
+
+        <div style="margin-bottom:12px; max-width:340px;">
+            <input type="search"
+                   class="form-control"
+                   style="height:38px; font-size:0.86rem;"
+                   placeholder="Tìm theo tên khách, SĐT, mã phiếu hoặc tên gói..."
+                   @bind="OrderSearchKeyword"
+                   @bind:event="oninput" />
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Khách hàng</th>
+                        <th>Mã phiếu &amp; Ngày lập</th>
+                        <th>Gói tập đã đăng ký</th>
+                        <th>Số tiền thanh toán</th>
+                        <th>Trạng thái</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (pagedOrders.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">
+                                Không có phiếu đăng ký nào khớp điều kiện.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var item in pagedOrders.Items)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@item.Member.FullName</strong>
+                                <div style="font-size:12px; color:var(--text-muted);">@item.Member.Phone</div>
+                            </td>
+                            <td>
+                                <code>@item.Order.Id</code>
+                                <div style="font-size:12px; color:var(--text-muted);">
+                                    @item.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+                                </div>
+                            </td>
+                            <td>
+                                <strong>@item.Order.PackageName</strong>
+                                <div style="font-size:12px; color:var(--text-muted);">+@item.Order.SessionsGranted buổi · @GetPaymentMethodLabel(item.Order.PrimaryMethod)</div>
+                            </td>
+                            <td>
+                                <strong>@item.Order.FinalAmountVnd.ToString("N0") đ</strong>
+                            </td>
+                            <td>
+                                @if (item.Order.Status == RegistrationPaymentStatus.Refunded)
+                                {
+                                    <span class="badge badge-full">Đã hoàn tiền</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-open">Đã thanh toán</span>
+                                }
+                            </td>
+                            <td>
+                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => DownloadReceiptAsync(item.Order, item.Member)">
+                                    Tải phiếu
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="OrderPage" PageSize="OrderPageSize" TotalCount="pagedOrders.TotalCount"
+               PageChanged="p => OrderPage = p"
+               PageSizeChanged="s => { OrderPageSize = s; OrderPage = 1; }" />
+    </div>
 }
 
 @code {
@@ -410,17 +384,14 @@ else
     {
         MemberId = "",
         PackageDefinitionId = "",
-        PaidNowVnd = 0,
-        DebtDueDate = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).AddDays(14).DateTime)
+        PaidNowVnd = 0
     };
     private string? StatusMessage { get; set; }
     private bool StatusSuccess { get; set; }
     private string? CopyNotice { get; set; }
-    private bool OnlyShowDebtOrders { get; set; }
-    private PackageRegistrationOrder? DebtTargetOrder { get; set; }
-    private string DebtTargetMemberName { get; set; } = "";
-    private long CollectDebtAmountVnd { get; set; }
-    private PaymentMethod CollectDebtMethod { get; set; } = PaymentMethod.VietQrTransfer;
+    private string OrderSearchKeyword { get; set; } = "";
+    private int OrderPage { get; set; } = 1;
+    private int OrderPageSize { get; set; } = 8;
 
     protected override void OnInitialized()
     {
@@ -444,27 +415,6 @@ else
                 Form.MemberId = QueryMemberId;
                 RecalcPaidNow();
             }
-        }
-    }
-
-    private void OpenDebtCollectModal(PackageRegistrationOrder order, string memberName)
-    {
-        DebtTargetOrder = order;
-        DebtTargetMemberName = memberName;
-        CollectDebtAmountVnd = order.DebtAmountVnd;
-        CollectDebtMethod = order.PrimaryMethod;
-    }
-
-    private void HandleConfirmCollectDebt()
-    {
-        if (DebtTargetOrder is null) return;
-        var res = OpsService.CollectDebtPayment(DebtTargetOrder.Id, CollectDebtAmountVnd, CollectDebtMethod);
-        StatusSuccess = res.Success;
-        StatusMessage = res.Message;
-        Dialog.Notify(res.Message, res.Success);
-        if (res.Success)
-        {
-            DebtTargetOrder = null;
         }
     }
 
@@ -515,9 +465,12 @@ else
 
     private async Task HandleRegisterPackageAsync(string? memberName, string? pkgName, long totalVnd)
     {
+        Form.PaidNowVnd = totalVnd;
+        Form.DebtDueDate = null;
+
         if (!await Dialog.ConfirmAsync(
             "Xác nhận đăng ký gói tập",
-            $"Xác nhận lập phiếu đăng ký gói '{pkgName ?? "Gói tập"}' cho '{memberName ?? "Hội viên"}' (Tổng học phí: {totalVnd:N0} VNĐ · Thu lần này: {Form.PaidNowVnd:N0} VNĐ)?",
+            $"Xác nhận lập phiếu đăng ký gói '{pkgName ?? "Gói tập"}' cho '{memberName ?? "Hội viên"}' với tổng thanh toán {totalVnd:N0} VNĐ?",
             "Xác nhận & Cấp buổi tập",
             "Kiểm tra lại"))
         {
@@ -529,6 +482,114 @@ else
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
         Dialog.Notify(res.Message, res.Success);
+    }
+
+    private async Task ExportOrdersCsvAsync(IReadOnlyList<(PackageRegistrationOrder Order, Member Member)> rows)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("MaPhieu,NgayLap,KhachHang,SoDienThoai,GoiTap,SoBuoi,TongHocPhiVND,DaThuVND,ConNoVND,TrangThai,PhuongThuc");
+        foreach (var item in rows)
+        {
+            var statusVi = item.Order.Status == RegistrationPaymentStatus.Refunded
+                ? "Da hoan tien"
+                : item.Order.DebtAmountVnd > 0 ? "Con no" : "Da thu du";
+            sb.AppendLine(string.Join(",",
+                CsvEscape(item.Order.Id),
+                CsvEscape(item.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")),
+                CsvEscape(item.Member.FullName),
+                CsvEscape(item.Member.Phone),
+                CsvEscape(item.Order.PackageName),
+                item.Order.SessionsGranted,
+                item.Order.FinalAmountVnd,
+                item.Order.PaidAmountVnd,
+                item.Order.DebtAmountVnd,
+                CsvEscape(statusVi),
+                CsvEscape(GetPaymentMethodLabel(item.Order.PrimaryMethod))));
+        }
+
+        try
+        {
+            var utf8Bom = new byte[] { 0xEF, 0xBB, 0xBF };
+            var bodyBytes = Encoding.UTF8.GetBytes(sb.ToString());
+            var bytes = new byte[utf8Bom.Length + bodyBytes.Length];
+            Buffer.BlockCopy(utf8Bom, 0, bytes, 0, utf8Bom.Length);
+            Buffer.BlockCopy(bodyBytes, 0, bytes, utf8Bom.Length, bodyBytes.Length);
+            var stamp = UserContext.SimulatedNow.ToString("yyyyMMdd_HHmm");
+            await JS.InvokeVoidAsync(
+                "soraStudio.downloadBase64File",
+                $"sora-phieu-ban-goi-{stamp}.csv",
+                "text/csv;charset=utf-8",
+                Convert.ToBase64String(bytes));
+            Dialog.Notify($"Đã tải danh sách {rows.Count} phiếu đăng ký (.csv).", true);
+        }
+        catch
+        {
+            Dialog.NotifyWarning("Không thể tải tệp tự động. Vui lòng thử lại.");
+        }
+    }
+
+    private async Task DownloadReceiptAsync(PackageRegistrationOrder order, Member member)
+    {
+        var createdVn = order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm");
+        var statusVi = order.Status == RegistrationPaymentStatus.Refunded
+            ? "Đã hoàn tiền"
+            : order.DebtAmountVnd > 0 ? $"Còn nợ {order.DebtAmountVnd:N0} VNĐ" : "Đã thanh toán đủ";
+
+        var receipt = new StringBuilder();
+        receipt.AppendLine("==========================================");
+        receipt.AppendLine("        SORA PILATES & YOGA STUDIO        ");
+        receipt.AppendLine("      PHIẾU XÁC NHẬN ĐĂNG KÝ GÓI TẬP      ");
+        receipt.AppendLine("==========================================");
+        receipt.AppendLine($"Mã phiếu        : {order.Id}");
+        receipt.AppendLine($"Ngày lập        : {createdVn}");
+        receipt.AppendLine($"Khách hàng      : {member.FullName}");
+        receipt.AppendLine($"Số điện thoại   : {member.Phone}");
+        receipt.AppendLine($"Gói tập         : {order.PackageName}");
+        receipt.AppendLine($"Số buổi cấp     : +{order.SessionsGranted} buổi");
+        receipt.AppendLine("------------------------------------------");
+        receipt.AppendLine($"Tổng học phí    : {order.FinalAmountVnd:N0} VNĐ");
+        receipt.AppendLine($"Đã thanh toán   : {order.PaidAmountVnd:N0} VNĐ");
+        receipt.AppendLine($"Còn nợ          : {order.DebtAmountVnd:N0} VNĐ");
+        receipt.AppendLine($"Trạng thái      : {statusVi}");
+        receipt.AppendLine($"Phương thức     : {GetPaymentMethodLabel(order.PrimaryMethod)}");
+        receipt.AppendLine("==========================================");
+        receipt.AppendLine("Hotline: 0888738519 · P20 Đường D4, Biên Hòa");
+
+        try
+        {
+            var utf8Bom = new byte[] { 0xEF, 0xBB, 0xBF };
+            var bodyBytes = Encoding.UTF8.GetBytes(receipt.ToString());
+            var bytes = new byte[utf8Bom.Length + bodyBytes.Length];
+            Buffer.BlockCopy(utf8Bom, 0, bytes, 0, utf8Bom.Length);
+            Buffer.BlockCopy(bodyBytes, 0, bytes, utf8Bom.Length, bodyBytes.Length);
+            await JS.InvokeVoidAsync(
+                "soraStudio.downloadBase64File",
+                $"phieu-{order.Id}.txt",
+                "text/plain;charset=utf-8",
+                Convert.ToBase64String(bytes));
+            Dialog.Notify($"Đã tải phiếu thu {order.Id}.", true);
+        }
+        catch
+        {
+            Dialog.NotifyWarning("Không thể tải phiếu thu. Vui lòng thử lại.");
+        }
+    }
+
+    private static string GetPaymentMethodLabel(PaymentMethod m) => m switch
+    {
+        PaymentMethod.VietQrTransfer => "Chuyển khoản",
+        PaymentMethod.CardPos => "Thẻ / POS",
+        PaymentMethod.Cash => "Tiền mặt",
+        PaymentMethod.VNPay => "VNPay",
+        PaymentMethod.MoMo => "MoMo",
+        PaymentMethod.ZaloPay => "ZaloPay",
+        _ => m.ToString()
+    };
+
+    private static string CsvEscape(string? val)
+    {
+        var s = (val ?? "").Replace("\"", "\"\"");
+        return $"\"{s}\"";
     }
 
     public void Dispose()

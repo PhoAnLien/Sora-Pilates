@@ -23,15 +23,15 @@ public sealed class CreateOrUpdateClassRequest
     public string TagsCsv { get; set; } = "Core, Căn chỉnh tư thế";
     public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime.AddDays(4));
     public TimeOnly StartTimeOfDay { get; set; } = new(18, 0);
-    public int DurationMinutes { get; set; } = 55;
-    public RecurrencePattern Recurrence { get; set; } = RecurrencePattern.Weekly;
+    public int DurationMinutes { get; set; } = 60;
+    public RecurrencePattern Recurrence { get; set; } = RecurrencePattern.Once;
     public List<DayOfWeek> RepeatDays { get; set; } = new() { DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Friday };
     public int RepeatWeeks { get; set; } = 4;
     public bool SkipHolidays { get; set; } = true;
     public string InstructorId { get; set; } = "ins-01";
     public string? AssistantInstructorId { get; set; }
     public int MaxCapacity { get; set; } = 4;
-    public int MinCapacity { get; set; } = 2;
+    public int MinCapacity { get; set; } = 1;
     public int ReservedWalkInSlots { get; set; } = 0;
     public bool AllowWaitlist { get; set; } = false;
     public int MaxWaitlist { get; set; } = 0;

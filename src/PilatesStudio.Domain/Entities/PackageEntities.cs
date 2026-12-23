@@ -11,7 +11,7 @@ public class PackageDefinition : AuditableEntity
     public string Name { get; set; } = "";
 
     /// <summary>
-    /// Gói gắn với đúng 1 hình thức lớp (1-1, 1-2, 1-4... - Spec v1.2 mục 3.3 & CL-15).
+    /// Gói gắn với đúng 1 Loại lớp (1-1, 1-2, 1-4... - Spec v1.2 mục 3.3 & CL-15).
     /// </summary>
     public ClassFormat Format { get; set; } = ClassFormat.OneToFour;
 

@@ -25,7 +25,29 @@ public sealed class StudioScheduleService : IStudioScheduleService
     public IReadOnlyList<Branch> GetBranches() => _store.Branches.ToList();
 
     public IReadOnlyList<Room> GetRooms(string branchId)
-        => _store.Rooms.Where(r => r.BranchId == branchId).ToList();
+    {
+        var fixedIds = new[] { ("rm-01", "Phòng 1"), ("rm-02", "Phòng 2"), ("rm-03", "Phòng 3"), ("rm-04", "Phòng 4") };
+        lock (_store.SyncLock)
+        {
+            foreach (var (id, name) in fixedIds)
+            {
+                var existing = _store.Rooms.FirstOrDefault(r => r.Id == id && r.BranchId == branchId);
+                if (existing is null)
+                {
+                    _store.Rooms.Add(new Room { Id = id, BranchId = branchId, Name = name, ReformerCapacity = 6, HasMatArea = true });
+                }
+                else
+                {
+                    existing.Name = name;
+                    if (existing.ReformerCapacity < 6) existing.ReformerCapacity = 6;
+                }
+            }
+            return _store.Rooms
+                .Where(r => r.BranchId == branchId && fixedIds.Any(f => f.Item1 == r.Id))
+                .OrderBy(r => r.Id)
+                .ToList();
+        }
+    }
 
     public IReadOnlyList<Instructor> GetInstructors(string branchId)
         => _store.Instructors.Where(i => i.BranchId == branchId && i.IsActive).ToList();
@@ -821,7 +843,7 @@ public sealed class StudioScheduleService : IStudioScheduleService
                 if (bookingsSameDay >= 2)
                     return ServiceResult<string>.Fail("Mỗi học viên chỉ được đăng ký tối đa 2 lớp trong cùng một ngày.");
 
-                // Tìm gói tập hợp lệ đúng hình thức lớp (ưu tiên gói sắp hết hạn trước)
+                // Tìm gói tập hợp lệ đúng Loại lớp (ưu tiên gói sắp hết hạn trước)
                 var formatCode = ClassScheduleRules.FormatShort(session.Format);
                 var eligiblePackage = _store.MemberPackages
                     .Where(p => p.MemberId == memberId

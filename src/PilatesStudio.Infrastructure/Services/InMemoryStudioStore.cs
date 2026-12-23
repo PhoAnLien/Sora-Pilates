@@ -130,9 +130,10 @@ public sealed class InMemoryStudioStore
 
         Rooms.AddRange(new[]
         {
-            new Room { Id = "rm-01", BranchId = "br-hcm-01", Name = "Studio A – Reformer (8 máy)", ReformerCapacity = 8, HasMatArea = false },
-            new Room { Id = "rm-02", BranchId = "br-hcm-01", Name = "Studio B – Reformer & Mat (6 máy)", ReformerCapacity = 6, HasMatArea = true },
-            new Room { Id = "rm-03", BranchId = "br-hcm-01", Name = "VIP Private Suite (2 máy)", ReformerCapacity = 2, HasMatArea = true }
+            new Room { Id = "rm-01", BranchId = "br-hcm-01", Name = "Phòng 1", ReformerCapacity = 6, HasMatArea = true },
+            new Room { Id = "rm-02", BranchId = "br-hcm-01", Name = "Phòng 2", ReformerCapacity = 6, HasMatArea = true },
+            new Room { Id = "rm-03", BranchId = "br-hcm-01", Name = "Phòng 3", ReformerCapacity = 6, HasMatArea = true },
+            new Room { Id = "rm-04", BranchId = "br-hcm-01", Name = "Phòng 4", ReformerCapacity = 6, HasMatArea = true }
         });
 
         Instructors.AddRange(new[]
@@ -948,7 +949,7 @@ public sealed class InMemoryStudioStore
                 Title = "5 lợi ích vàng của Pilates Reformer 1-2 đối với dân văn phòng đau mỏi cổ vai gáy",
                 Slug = "5-loi-ich-pilates-reformer-1-2-cho-dan-van-phong",
                 Category = "Kiến thức Pilates", CoverBadgeText = "KIẾN THỨC TẬP LUYỆN",
-                Summary = "Hình thức lớp 1-2 Duo giúp HLV chỉnh từng nhịp thở và căn chỉnh đốt sống cổ – thắt lưng chính xác hơn.",
+                Summary = "Loại lớp 1-2 Duo giúp HLV chỉnh từng nhịp thở và căn chỉnh đốt sống cổ – thắt lưng chính xác hơn.",
                 Content = "Ngồi máy tính 8 tiếng mỗi ngày khiến cơ ngực co rút và cơ lưng trên yếu đi. Với lớp Reformer 1-2 (1 HLV kèm 2 học viên), giảng viên có thể theo sát biên độ chuyển động của lò xo, giúp giải phóng áp lực đốt sống cổ C5-C6 và thắt lưng L4-L5 một cách an toàn.",
                 AuthorName = "Trần Ngọc Ánh (Nhân viên)", AuthorRole = UserRole.Staff,
                 IsPublished = true, IsPinned = false, ViewCount = 96,

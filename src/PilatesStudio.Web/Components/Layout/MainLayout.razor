@@ -212,30 +212,30 @@
                 {
                     <NavLink href="" Match="NavLinkMatch.All" @onclick="CloseMobileMenu">Trang chủ</NavLink>
                     <NavLink href="workspace" @onclick="CloseMobileMenu">Bàn làm việc</NavLink>
-                    <NavLink href="booking/schedule" @onclick="CloseMobileMenu">Lịch tập tuần</NavLink>
+                    <NavLink href="booking/schedule" @onclick="CloseMobileMenu">Lịch lớp &amp; Điểm danh</NavLink>
 
                     @if (UserContext.CurrentRole == UserRole.Member)
                     {
-                        <NavLink href="booking/my-bookings" @onclick="CloseMobileMenu">Gói &amp; Lịch của tôi</NavLink>
+                        <NavLink href="booking/my-bookings" @onclick="CloseMobileMenu">Lịch tập &amp; Gói của tôi</NavLink>
                         <NavLink href="payments/register" @onclick="CloseMobileMenu">Mua gói tập</NavLink>
-                        <NavLink href="ratings" @onclick="CloseMobileMenu">Phản hồi</NavLink>
+                        <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá lớp</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Instructor)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Khách hàng</NavLink>
-                        <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Hồ sơ HLV</NavLink>
-                        <NavLink href="ratings" @onclick="CloseMobileMenu">Phản hồi</NavLink>
+                        <NavLink href="members" @onclick="CloseMobileMenu">Hồ sơ khách</NavLink>
+                        <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
+                        <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá sao</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Staff)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Khách hàng</NavLink>
-                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Bán gói &amp; Thu phí</NavLink>
+                        <NavLink href="members" @onclick="CloseMobileMenu">Hồ sơ khách</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói &amp; Thu phí</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Manager)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Khách hàng</NavLink>
-                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Bán gói &amp; Thu phí</NavLink>
-                        <NavLink href="reports" @onclick="CloseMobileMenu">Báo cáo</NavLink>
+                        <NavLink href="members" @onclick="CloseMobileMenu">Hồ sơ khách</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói &amp; Thu phí</NavLink>
+                        <NavLink href="reports" @onclick="CloseMobileMenu">Thống kê</NavLink>
                     }
 
                     <button type="button"

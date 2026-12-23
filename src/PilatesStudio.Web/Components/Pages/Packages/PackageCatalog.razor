@@ -15,7 +15,7 @@ else
             <span class="sora-script-kicker" style="font-size:1.7rem; display:block; margin-bottom:2px;">Lựa chọn hành trình</span>
             <h1>Bảng giá gói tập</h1>
             <p class="page-subtitle">
-                Các gói tập theo hình thức lớp 1-1, 1-2 và 1-4 · Gói 1-2 và 1-4 có thời hạn 1 tháng (30 ngày)
+                Các gói tập theo Loại lớp 1-1, 1-2 và 1-4 · Gói 1-2 và 1-4 có thời hạn 1 tháng (30 ngày)
             </p>
         </div>
         <div class="action-row">
@@ -57,7 +57,7 @@ else
                 <div class="form-group">
                     <label>Hình thức gói *</label>
                     <select class="form-control" value="@EditModel.Format" @onchange="OnPackageFormatChanged">
-                        @foreach (var fmt in Enum.GetValues<ClassFormat>())
+                        @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
                         {
                             <option value="@fmt">@ClassScheduleRules.FormatLabel(fmt)</option>
                         }

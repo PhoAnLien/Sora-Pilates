@@ -347,7 +347,7 @@ else
                         </select>
                         <select class="form-control" style="width:165px;" value="@(FilterFormat?.ToString() ?? "")" @onchange="OnFormatFilterChanged">
                             <option value="">Tất cả hình thức</option>
-                            @foreach (var fmt in Enum.GetValues<ClassFormat>())
+                            @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
                             {
                                 <option value="@fmt">Lớp @ClassScheduleRules.FormatShort(fmt)</option>
                             }

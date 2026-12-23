@@ -39,7 +39,7 @@ Khi cần sửa một tính năng cụ thể, chỉ cần tra mục tương ứn
 - **Thanh tiện ích trên cùng, Hộp thư thông báo nhỏ bật tại chỗ, Tên tài khoản căn giữa, Navbar phân quyền 4 vai trò, Cảnh báo NV/Quản lý, Đổi mật khẩu lần đầu, Sticky CTA mobile**: `src/PilatesStudio.Web/Components/Layout/MainLayout.razor`
 - **Chân trang (Địa chỉ, Hotline, Giờ mở cửa, Liên kết nhanh)**: `src/PilatesStudio.Web/Components/Layout/StudioFooter.razor`
 - **Component dùng chung**:
-  - Huy hiệu hình thức lớp & trạng thái: `src/PilatesStudio.Web/Components/Shared/StatusBadge.razor`
+  - Huy hiệu Loại lớp & trạng thái: `src/PilatesStudio.Web/Components/Shared/StatusBadge.razor`
   - Bộ chọn học viên có thanh tìm kiếm nhanh: `src/PilatesStudio.Web/Components/Shared/MemberSearchPicker.razor`
   - Phân trang bảng dữ liệu: `src/PilatesStudio.Web/Components/Shared/Pager.razor`
 - **Hệ thống CSS (tại `src/PilatesStudio.Web/wwwroot/css/`)**:

@@ -24,7 +24,7 @@
             </label>
         }
 
-        var filtered = BuildFilteredItems();
+        var (filtered, totalMatched) = BuildFilteredItems();
 
         <div class="member-picker-list" role="listbox" aria-label="Chọn học viên">
             @if (AllowEmptySelection)
@@ -70,6 +70,12 @@
                         }
                     </button>
                 }
+                @if (totalMatched > filtered.Count)
+                {
+                    <div style="padding:7px 12px; font-size:11.5px; color:var(--text-muted); text-align:center; background:var(--sora-linen); border-top:1px solid var(--border);">
+                        Đang hiển thị @filtered.Count / @totalMatched khách hàng — gõ tên hoặc SĐT để lọc nhanh
+                    </div>
+                }
             }
         </div>
     }
@@ -91,17 +97,19 @@
     [Parameter] public bool AllowEmptySelection { get; set; }
     [Parameter] public bool ShowOnlyEligibleToggle { get; set; } = true;
     [Parameter] public string EmptyOptionLabel { get; set; } = "-- Tạo buổi trước, xếp học viên sau --";
+    [Parameter] public int MaxVisibleItems { get; set; } = 6;
 
     private string SearchQuery { get; set; } = "";
     private bool OnlyEligible { get; set; }
 
     private sealed record MemberPickerEntry(Member Member, int MatchingRemaining);
 
-    private List<MemberPickerEntry> BuildFilteredItems()
+    private (List<MemberPickerEntry> Items, int TotalMatched) BuildFilteredItems()
     {
         var today = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
         var checkDate = SessionDate ?? today;
         var kw = SearchQuery.Trim();
+        var limit = string.IsNullOrWhiteSpace(kw) ? Math.Max(4, MaxVisibleItems) : 15;
 
         var list = new List<MemberPickerEntry>();
         foreach (var m in Members)
@@ -134,11 +142,13 @@
             list.Add(new MemberPickerEntry(m, matchingRemaining));
         }
 
-        return list
+        var ordered = list
             .OrderByDescending(x => x.Member.Id == SelectedMemberId)
             .ThenByDescending(x => x.MatchingRemaining > 0)
             .ThenBy(x => x.Member.FullName)
             .ToList();
+
+        return (ordered.Take(limit).ToList(), ordered.Count);
     }
 
     private Task SelectAsync(string memberId)

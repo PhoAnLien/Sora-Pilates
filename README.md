@@ -29,7 +29,7 @@ tests/
   - Hỗ trợ đăng nhập bằng Email + Mật khẩu (JWT), tự đăng ký tài khoản Hội viên mới và gửi email khôi phục mật khẩu qua **Firebase Authentication** (`Firebase:WebApiKey`).
   - Hộp thư popup **Thông báo** lọc riêng theo từng tài khoản đang đăng nhập.
 - **Lịch lớp & Đặt chỗ linh hoạt (`/booking/schedule`, `/booking/create`):**
-  - Phân loại màu trực quan theo hình thức lớp (`1-1` đỏ, `1-2` xanh dương, `1-4` nâu).
+  - Phân loại màu trực quan theo Loại lớp (`1-1` đỏ, `1-2` xanh dương, `1-4` nâu).
   - Tự do cấu hình giờ bắt đầu, thời lượng tập và chỉnh sửa giảng viên dạy thay trực tiếp trong thông tin lớp.
 - **Gói tập & Hội viên (`/packages/catalog`, `/payments/register`, `/members`):**
   - Tạo, chỉnh sửa và xóa gói tập trong danh mục (Quản lý); chặn trùng SĐT khi tạo/cập nhật hồ sơ hội viên.

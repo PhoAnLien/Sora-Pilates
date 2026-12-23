@@ -122,9 +122,6 @@ public static class ClassScheduleRules
         if (candidate.MinCapacity < 0 || candidate.MinCapacity > candidate.MaxCapacity)
             errors.Add("Số học viên tối thiểu không được lớn hơn số học viên tối đa.");
 
-        if (candidate.ReservedWalkInSlots < 0 || candidate.ReservedWalkInSlots >= candidate.MaxCapacity)
-            errors.Add("Số chỗ giữ cho lễ tân không hợp lệ.");
-
         if (candidate.MaxCapacity < currentBookedCount)
             errors.Add($"Không thể giảm sức chứa xuống {candidate.MaxCapacity} vì đã có {currentBookedCount} học viên đăng ký.");
 
@@ -149,6 +146,18 @@ public static class ClassScheduleRules
                 {
                     var otherLocal = other.StartTime.ToOffset(TimeSpan.FromHours(7));
                     errors.Add($"Trùng lịch giảng viên {instructor.FullName} với lớp '{other.TitleVi}' ({otherLocal:dd/MM HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}, cần nghỉ {breakMinutes} phút giữa 2 lớp).");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(candidate.AssistantInstructorId)
+                && (other.InstructorId == candidate.AssistantInstructorId || other.AssistantInstructorId == candidate.AssistantInstructorId))
+            {
+                var bufferedStart = other.StartTime.AddMinutes(-breakMinutes);
+                var bufferedEnd = other.EndTime.AddMinutes(breakMinutes);
+                if (candidate.StartTime < bufferedEnd && candidate.EndTime > bufferedStart)
+                {
+                    var otherLocal = other.StartTime.ToOffset(TimeSpan.FromHours(7));
+                    errors.Add($"Trùng lịch trợ giảng với lớp '{other.TitleVi}' ({otherLocal:dd/MM HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}, cần nghỉ {breakMinutes} phút giữa 2 lớp).");
                 }
             }
 

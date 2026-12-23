@@ -559,7 +559,8 @@ else
                                 var isPinned = PinnedIds.Contains(feat.Id);
                                 <div class="ws-directory-row">
                                     <a href="@feat.Href" class="ws-directory-link">
-                                        <span>@feat.Title</span>
+                                        <strong>@feat.Title</strong>
+                                        <small>@feat.Subtitle</small>
                                     </a>
                                     <button type="button"
                                             class="ws-pin-btn @(isPinned ? "is-pinned" : "")"
