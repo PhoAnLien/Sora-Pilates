@@ -168,12 +168,6 @@
                         <span class="utility-hide-sm">Đăng xuất</span>
                     </button>
                 }
-                else
-                {
-                    <a href="login" class="utility-bell-link" title="Đăng nhập / Đăng ký">
-                        <span>Đăng nhập</span>
-                    </a>
-                }
             </div>
         </div>
     </div>
@@ -202,11 +196,16 @@
             <nav class="top-nav-links @(IsMobileMenuOpen ? "open" : "")" aria-label="Điều hướng chính">
                 @if (!UserContext.IsAuthenticated)
                 {
+                    var relPath = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/').ToLowerInvariant();
+                    var isAuthPage = relPath is "login" or "register" or "forgot-password";
                     <NavLink href="" Match="NavLinkMatch.All" @onclick="CloseMobileMenu">Trang chủ</NavLink>
                     <NavLink href="packages/catalog" @onclick="CloseMobileMenu">Gói tập</NavLink>
                     <NavLink href="news" @onclick="CloseMobileMenu">Tin tức</NavLink>
-                    <NavLink href="login" @onclick="CloseMobileMenu">Đăng nhập</NavLink>
-                    <NavLink href="register" class="nav-cta-pill" @onclick="CloseMobileMenu">Đăng ký</NavLink>
+                    @if (!isAuthPage)
+                    {
+                        <NavLink href="login" @onclick="CloseMobileMenu">Đăng nhập</NavLink>
+                        <NavLink href="register" class="nav-cta-pill" @onclick="CloseMobileMenu">Đăng ký</NavLink>
+                    }
                 }
                 else
                 {
