@@ -52,6 +52,114 @@ public sealed class StudioScheduleService : IStudioScheduleService
     public IReadOnlyList<Instructor> GetInstructors(string branchId)
         => _store.Instructors.Where(i => i.BranchId == branchId && i.IsActive).ToList();
 
+    public ServiceResult<string> SaveInstructor(SaveInstructorRequest req)
+    {
+        try
+        {
+            if (!_user.IsAuthenticated || _user.CurrentRole != UserRole.Manager)
+                return ServiceResult<string>.Fail("Chỉ Quản lý mới có quyền thêm hoặc chỉnh sửa hồ sơ giảng viên.");
+
+            var cleanName = SanitizeText(req.FullName);
+            var cleanPhone = SanitizeText(req.Phone);
+            if (string.IsNullOrWhiteSpace(cleanName) || cleanName.Length < 2)
+                return ServiceResult<string>.Fail("Vui lòng nhập họ tên giảng viên (tối thiểu 2 ký tự).");
+            if (string.IsNullOrWhiteSpace(cleanPhone))
+                return ServiceResult<string>.Fail("Vui lòng nhập số điện thoại liên hệ của giảng viên.");
+
+            var formats = req.AllowedFormats is { Count: > 0 }
+                ? req.AllowedFormats.Where(f => f is ClassFormat.OneToOne or ClassFormat.OneToTwo or ClassFormat.OneToFour).Distinct().ToList()
+                : new List<ClassFormat> { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour };
+
+            lock (_store.SyncLock)
+            {
+                if (string.IsNullOrWhiteSpace(req.ExistingInstructorId))
+                {
+                    var ins = new Instructor
+                    {
+                        Id = $"ins-{Guid.NewGuid().ToString("N")[..7]}",
+                        BranchId = string.IsNullOrWhiteSpace(req.BranchId) ? _user.CurrentBranchId : req.BranchId,
+                        FullName = cleanName,
+                        Phone = cleanPhone,
+                        Email = SanitizeText(req.Email),
+                        Certifications = SanitizeText(req.Certifications),
+                        Bio = SanitizeText(req.Bio),
+                        ContractType = string.IsNullOrWhiteSpace(req.ContractType) ? "Full-time" : SanitizeText(req.ContractType),
+                        AllowedFormats = formats,
+                        Specialties = new() { ClassType.ReformerGroup, ClassType.Mat, ClassType.Private, ClassType.SemiPrivate },
+                        OffDays = req.OffDays?.Distinct().ToList() ?? new(),
+                        IsActive = req.IsActive,
+                        CreatedBy = _user.CurrentActorName,
+                        CreatedAtUtc = _user.SimulatedNow.ToUniversalTime()
+                    };
+                    _store.Instructors.Add(ins);
+                    RecordAudit("CREATE_INSTRUCTOR", "Instructor", ins.Id, $"Thêm giảng viên mới '{ins.FullName}'", "Chưa có", $"{ins.FullName} ({ins.Phone})");
+                    _store.MarkChanged("instructors", "auditLogs");
+                    return ServiceResult<string>.Ok(ins.Id, $"Đã thêm giảng viên '{ins.FullName}' vào cơ sở dữ liệu.");
+                }
+                else
+                {
+                    var existing = _store.Instructors.FirstOrDefault(i => i.Id == req.ExistingInstructorId);
+                    if (existing is null)
+                        return ServiceResult<string>.Fail("Không tìm thấy hồ sơ giảng viên cần cập nhật.");
+
+                    var before = $"{existing.FullName} ({existing.Phone})";
+                    existing.FullName = cleanName;
+                    existing.Phone = cleanPhone;
+                    existing.Email = SanitizeText(req.Email);
+                    existing.Certifications = SanitizeText(req.Certifications);
+                    existing.Bio = SanitizeText(req.Bio);
+                    existing.ContractType = string.IsNullOrWhiteSpace(req.ContractType) ? "Full-time" : SanitizeText(req.ContractType);
+                    existing.AllowedFormats = formats;
+                    existing.OffDays = req.OffDays?.Distinct().ToList() ?? new();
+                    existing.IsActive = req.IsActive;
+                    existing.UpdatedBy = _user.CurrentActorName;
+                    existing.UpdatedAtUtc = _user.SimulatedNow.ToUniversalTime();
+
+                    RecordAudit("UPDATE_INSTRUCTOR", "Instructor", existing.Id, $"Cập nhật hồ sơ giảng viên '{existing.FullName}'", before, $"{existing.FullName} ({existing.Phone})");
+                    _store.MarkChanged("instructors", "auditLogs");
+                    return ServiceResult<string>.Ok(existing.Id, $"Đã cập nhật hồ sơ giảng viên '{existing.FullName}'.");
+                }
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<string>.Fail(ex.Message);
+        }
+    }
+
+    public ServiceResult<bool> DeleteInstructor(string instructorId)
+    {
+        try
+        {
+            if (!_user.IsAuthenticated || _user.CurrentRole != UserRole.Manager)
+                return ServiceResult<bool>.Fail("Chỉ Quản lý mới có quyền xóa giảng viên.");
+
+            lock (_store.SyncLock)
+            {
+                var existing = _store.Instructors.FirstOrDefault(i => i.Id == instructorId);
+                if (existing is null)
+                    return ServiceResult<bool>.Fail("Không tìm thấy giảng viên.");
+
+                var hasUpcoming = _store.Sessions.Any(s =>
+                    !s.IsCancelled
+                    && s.StartTime >= _user.SimulatedNow
+                    && (s.InstructorId == instructorId || s.AssistantInstructorId == instructorId));
+                if (hasUpcoming)
+                    return ServiceResult<bool>.Fail($"Giảng viên '{existing.FullName}' vẫn còn lịch lớp sắp diễn ra. Vui lòng đổi giảng viên cho các buổi đó trước khi xóa.");
+
+                _store.Instructors.Remove(existing);
+                _store.MarkDeleted("instructors", existing.Id);
+                RecordAudit("DELETE_INSTRUCTOR", "Instructor", existing.Id, $"Xóa hồ sơ giảng viên '{existing.FullName}'", existing.FullName, "Deleted");
+                _store.MarkChanged("instructors", "auditLogs");
+                return ServiceResult<bool>.Ok(true, $"Đã xóa giảng viên '{existing.FullName}' khỏi hệ thống.");
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<bool>.Fail(ex.Message);
+        }
+    }
+
     public IReadOnlyList<Member> GetMembers(string branchId)
         => _store.Members.Where(m => m.BranchId == branchId).ToList();
 

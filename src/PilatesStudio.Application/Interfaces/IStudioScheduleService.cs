@@ -9,6 +9,8 @@ public interface IStudioScheduleService
     IReadOnlyList<Branch> GetBranches();
     IReadOnlyList<Room> GetRooms(string branchId);
     IReadOnlyList<Instructor> GetInstructors(string branchId);
+    ServiceResult<string> SaveInstructor(SaveInstructorRequest request);
+    ServiceResult<bool> DeleteInstructor(string instructorId);
     IReadOnlyList<Member> GetMembers(string branchId);
     IReadOnlyList<MemberPackage> GetMemberPackages(string memberId);
     IReadOnlyList<SessionLedgerEntry> GetMemberSessionLedger(string memberId);

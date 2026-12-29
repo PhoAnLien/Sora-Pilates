@@ -2,59 +2,183 @@
 @inject ICurrentUserContext UserContext
 @inject IStudioScheduleService ScheduleService
 @inject IRatingService RatingService
+@inject SoraDialogService Dialog
 @implements IDisposable
 
-<div class="page-header">
-    <div>
-        <h1>Đội ngũ Giảng viên Sora Pilates</h1>
-        <p class="page-subtitle">
-            Xem hồ sơ chuyên môn, chứng chỉ quốc tế, đánh giá từ học viên và lịch sử đứng lớp của từng giảng viên
-        </p>
-    </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-    </div>
-</div>
-
 @{
+    var isManager = UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Manager;
     var instructors = ScheduleService.GetInstructors(UserContext.CurrentBranchId);
 }
 
-<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap:18px;">
-    @foreach (var ins in instructors)
-    {
-        var rt = RatingService.GetInstructorRatingSummary(ins.Id);
-        <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; margin-bottom:0;">
-            <div>
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                    <div>
-                        <h3 style="margin:0 0 4px; font-size:18px;">@ins.FullName</h3>
-                        <div style="font-size:12px; color:var(--accent-hover); font-weight:600;">@ins.Certifications</div>
-                    </div>
-                    @if (rt is not null && rt.HasEnoughRatingsForBadge)
-                    {
-                        <span class="badge badge-open">★ @rt.AverageInstructorStars.ToString("0.0") (@rt.TotalRatingsCount)</span>
-                    }
-                </div>
-
-                <p style="font-size:13px; color:var(--text-muted); margin:10px 0;">@ins.Bio</p>
-
-                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px;">
-                    @foreach (var fmt in ins.AllowedFormats)
-                    {
-                        <StatusBadge FormatOfClass="fmt" />
-                    }
-                </div>
-            </div>
-
-            <div class="action-row" style="margin-top:10px;">
-                <a class="btn btn-primary btn-sm" href="instructors/@ins.Id">Xem Hồ sơ &amp; Lịch sử dạy →</a>
-                <a class="btn btn-outline btn-sm" href="booking/schedule">Xem lịch lớp</a>
-            </div>
-        </div>
-    }
+<div class="page-header">
+    <div>
+        <h1>Hồ sơ Giảng viên</h1>
+        <p class="page-subtitle">
+            Quản lý danh sách huấn luyện viên từ cơ sở dữ liệu, chứng chỉ chuyên môn và lịch giảng dạy
+        </p>
+    </div>
+    <div class="action-row">
+        @if (isManager)
+        {
+            <button type="button" class="btn btn-primary" @onclick="OpenCreateModal">+ Thêm giảng viên mới</button>
+        }
+    </div>
 </div>
 
+@if (!string.IsNullOrWhiteSpace(StatusMessage))
+{
+    <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+}
+
+@if (instructors.Count == 0)
+{
+    <div class="card" style="text-align:center; padding:28px; color:var(--text-muted);">
+        Chưa có giảng viên nào trong cơ sở dữ liệu.
+        @if (isManager)
+        {
+            <span> Bấm <strong>+ Thêm giảng viên mới</strong> để tạo hồ sơ giảng viên đầu tiên.</span>
+        }
+    </div>
+}
+else
+{
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap:18px;">
+        @foreach (var ins in instructors)
+        {
+            var rt = RatingService.GetInstructorRatingSummary(ins.Id);
+            <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; margin-bottom:0;">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                        <div>
+                            <h3 style="margin:0 0 4px; font-size:18px;">@ins.FullName</h3>
+                            @if (!string.IsNullOrWhiteSpace(ins.Certifications))
+                            {
+                                <div style="font-size:12px; color:var(--accent-hover); font-weight:600;">@ins.Certifications</div>
+                            }
+                            <div style="font-size:12px; color:var(--text-muted); margin-top:3px;">
+                                @ins.Phone@(string.IsNullOrWhiteSpace(ins.Email) ? "" : $" · {ins.Email}")
+                            </div>
+                        </div>
+                        @if (rt is not null && rt.HasEnoughRatingsForBadge)
+                        {
+                            <span class="badge badge-open">★ @rt.AverageInstructorStars.ToString("0.0") (@rt.TotalRatingsCount)</span>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(ins.Bio))
+                    {
+                        <p style="font-size:13px; color:var(--text-muted); margin:10px 0;">@ins.Bio</p>
+                    }
+
+                    <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px;">
+                        @foreach (var fmt in ins.AllowedFormats.Where(f => f is ClassFormat.OneToOne or ClassFormat.OneToTwo or ClassFormat.OneToFour))
+                        {
+                            <StatusBadge FormatOfClass="fmt" />
+                        }
+                    </div>
+                </div>
+
+                <div class="action-row" style="margin-top:10px;">
+                    <a class="btn btn-primary btn-sm" href="instructors/@ins.Id">Hồ sơ &amp; Lịch dạy</a>
+                    @if (isManager)
+                    {
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenEditModal(ins)">Sửa</button>
+                        <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleDeleteAsync(ins)">Xóa</button>
+                    }
+                    else
+                    {
+                        <a class="btn btn-outline btn-sm" href="booking/schedule">Xem lịch lớp</a>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@if (ShowEditorModal && isManager)
+{
+    <div class="sora-modal-backdrop" @onclick="CloseEditorModal">
+        <div class="sora-modal" style="max-width:600px; width:94%; max-height:90vh; overflow-y:auto;" @onclick:stopPropagation="true">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+                <h3 style="margin:0;">@(string.IsNullOrWhiteSpace(Form.ExistingInstructorId) ? "Thêm Giảng viên mới" : "Chỉnh sửa Hồ sơ Giảng viên")</h3>
+                <button type="button" class="btn btn-outline btn-sm" @onclick="CloseEditorModal">✕</button>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Họ và tên giảng viên *</label>
+                    <input class="form-control" @bind="Form.FullName" placeholder="VD: HLV Nguyễn Minh Thư" />
+                </div>
+                <div class="form-group">
+                    <label>Số điện thoại *</label>
+                    <input class="form-control" @bind="Form.Phone" placeholder="VD: 0903 456 789" />
+                </div>
+                <div class="form-group">
+                    <label>Email</label>
+                    <input type="email" class="form-control" @bind="Form.Email" placeholder="hlv@sorapilates.vn" />
+                </div>
+                <div class="form-group">
+                    <label>Hình thức hợp đồng</label>
+                    <select class="form-control" @bind="Form.ContractType">
+                        <option value="Full-time">Full-time</option>
+                        <option value="Part-time">Part-time</option>
+                        <option value="Cộng tác viên">Cộng tác viên</option>
+                    </select>
+                </div>
+                <div class="form-group" style="grid-column: 1 / -1;">
+                    <label>Chứng chỉ chuyên môn</label>
+                    <input class="form-control" @bind="Form.Certifications" placeholder="VD: BASI Comprehensive, STOTT Pilates Reformer..." />
+                </div>
+                <div class="form-group" style="grid-column: 1 / -1;">
+                    <label>Giới thiệu / Kinh nghiệm</label>
+                    <textarea class="form-control" rows="2" @bind="Form.Bio" placeholder="Kinh nghiệm giảng dạy, chuyên môn phục hồi..."></textarea>
+                </div>
+            </div>
+
+            <div style="margin-top:12px;">
+                <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:6px;">Hình thức lớp phụ trách</label>
+                <div style="display:flex; gap:14px; flex-wrap:wrap;">
+                    @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
+                    {
+                        var isChecked = Form.AllowedFormats.Contains(fmt);
+                        <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                            <input type="checkbox" checked="@isChecked" @onchange="e => ToggleFormat(fmt, (bool)(e.Value ?? false))" />
+                            <span>@ClassScheduleRules.FormatLabel(fmt)</span>
+                        </label>
+                    }
+                </div>
+            </div>
+
+            <div style="margin-top:12px;">
+                <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:6px;">Ngày nghỉ cố định trong tuần (tùy chọn)</label>
+                <div style="display:flex; gap:12px; flex-wrap:wrap;">
+                    @foreach (var d in new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday })
+                    {
+                        var isOff = Form.OffDays.Contains(d);
+                        <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
+                            <input type="checkbox" checked="@isOff" @onchange="e => ToggleOffDay(d, (bool)(e.Value ?? false))" />
+                            <span>@ClassScheduleRules.FormatDayOfWeekVi(d)</span>
+                        </label>
+                    }
+                </div>
+            </div>
+
+            <div class="action-row" style="justify-content:flex-end; margin-top:18px;">
+                <button type="button" class="btn btn-outline" @onclick="CloseEditorModal">Hủy</button>
+                <button type="button" class="btn btn-primary" @onclick="HandleSave">
+                    @(string.IsNullOrWhiteSpace(Form.ExistingInstructorId) ? "Lưu giảng viên mới" : "Lưu cập nhật")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
+    private bool ShowEditorModal { get; set; }
+    private SaveInstructorRequest Form { get; set; } = new();
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
     protected override void OnInitialized()
     {
         UserContext.OnContextChanged += Refresh;
@@ -62,9 +186,82 @@
 
     private void Refresh() => InvokeAsync(StateHasChanged);
 
+    private void OpenCreateModal()
+    {
+        Form = new SaveInstructorRequest
+        {
+            BranchId = UserContext.CurrentBranchId,
+            AllowedFormats = new() { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour }
+        };
+        ShowEditorModal = true;
+    }
+
+    private void OpenEditModal(Instructor ins)
+    {
+        Form = new SaveInstructorRequest
+        {
+            ExistingInstructorId = ins.Id,
+            BranchId = ins.BranchId,
+            FullName = ins.FullName,
+            Phone = ins.Phone,
+            Email = ins.Email,
+            Certifications = ins.Certifications,
+            Bio = ins.Bio,
+            ContractType = ins.ContractType,
+            AllowedFormats = ins.AllowedFormats.Where(f => f is ClassFormat.OneToOne or ClassFormat.OneToTwo or ClassFormat.OneToFour).ToList(),
+            OffDays = ins.OffDays.ToList(),
+            IsActive = ins.IsActive
+        };
+        ShowEditorModal = true;
+    }
+
+    private void CloseEditorModal() => ShowEditorModal = false;
+
+    private void ToggleFormat(ClassFormat fmt, bool enabled)
+    {
+        if (enabled && !Form.AllowedFormats.Contains(fmt)) Form.AllowedFormats.Add(fmt);
+        else if (!enabled) Form.AllowedFormats.Remove(fmt);
+    }
+
+    private void ToggleOffDay(DayOfWeek day, bool enabled)
+    {
+        if (enabled && !Form.OffDays.Contains(day)) Form.OffDays.Add(day);
+        else if (!enabled) Form.OffDays.Remove(day);
+    }
+
+    private void HandleSave()
+    {
+        Form.BranchId = UserContext.CurrentBranchId;
+        var res = ScheduleService.SaveInstructor(Form);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success)
+        {
+            ShowEditorModal = false;
+        }
+    }
+
+    private async Task HandleDeleteAsync(Instructor ins)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa giảng viên",
+            $"Bạn có chắc chắn muốn xóa hồ sơ giảng viên '{ins.FullName}' khỏi cơ sở dữ liệu?",
+            "Xóa giảng viên",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = ScheduleService.DeleteInstructor(ins.Id);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
     public void Dispose()
     {
         UserContext.OnContextChanged -= Refresh;
     }
 }
-

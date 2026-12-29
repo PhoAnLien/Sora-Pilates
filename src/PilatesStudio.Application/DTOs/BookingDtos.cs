@@ -73,3 +73,18 @@ public sealed record WaitlistDetailDto(
     Member Member,
     int Position);
 
+public sealed class SaveInstructorRequest
+{
+    public string? ExistingInstructorId { get; set; }
+    public string BranchId { get; set; } = "br-hcm-01";
+    public string FullName { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Certifications { get; set; } = "";
+    public string Bio { get; set; } = "";
+    public string ContractType { get; set; } = "Full-time";
+    public List<ClassFormat> AllowedFormats { get; set; } = new() { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour };
+    public List<DayOfWeek> OffDays { get; set; } = new();
+    public bool IsActive { get; set; } = true;
+}
+

@@ -19,7 +19,7 @@ public static class ApplicationPipelineExtensions
                 "default-src 'self'; " +
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
                 "font-src 'self' https://fonts.gstatic.com; " +
-                "img-src 'self' data: blob:; " +
+                "img-src 'self' data: blob: https://img.vietqr.io; " +
                 "script-src 'self' https://www.gstatic.com https://www.googletagmanager.com; " +
                 "connect-src 'self' ws: wss: https://*.googleapis.com https://www.gstatic.com https://www.google-analytics.com https://analytics.google.com https://*.google-analytics.com; " +
                 "frame-ancestors 'self';";
