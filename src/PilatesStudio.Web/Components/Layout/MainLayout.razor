@@ -374,13 +374,22 @@
                         if (_disposed || !UserContext.IsAuthenticated) return;
                         try
                         {
-                            var currentAcc = StudioStore.UserAccounts.FirstOrDefault(a =>
-                                a.FullName == UserContext.CurrentActorName && a.Role == UserContext.CurrentRole && !a.IsLocked);
-                            if (currentAcc is not null)
+                            var accId = UserContext.CurrentAccountId;
+                            var currentAcc = !string.IsNullOrWhiteSpace(accId)
+                                ? StudioStore.UserAccounts.FirstOrDefault(a => a.Id == accId)
+                                : StudioStore.UserAccounts.FirstOrDefault(a =>
+                                    a.FullName == UserContext.CurrentActorName && a.Role == UserContext.CurrentRole);
+
+                            if (currentAcc is null || currentAcc.IsLocked)
                             {
-                                var newJwt = JwtService.GenerateToken(currentAcc);
-                                await JS.InvokeVoidAsync("localStorage.setItem", "sora_jwt", newJwt);
+                                await JS.InvokeVoidAsync("localStorage.removeItem", "sora_jwt");
+                                UserContext.Logout();
+                                Nav.NavigateTo("login");
+                                return;
                             }
+
+                            var newJwt = JwtService.GenerateToken(currentAcc);
+                            await JS.InvokeVoidAsync("localStorage.setItem", "sora_jwt", newJwt);
                         }
                         catch { }
                     });

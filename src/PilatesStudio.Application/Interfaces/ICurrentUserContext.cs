@@ -8,6 +8,7 @@ namespace PilatesStudio.Application.Interfaces;
 public interface ICurrentUserContext
 {
     bool IsAuthenticated { get; }
+    string CurrentAccountId { get; }
     UserRole CurrentRole { get; }
     string CurrentBranchId { get; }
     string CurrentActorName { get; }

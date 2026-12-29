@@ -104,6 +104,23 @@ public sealed record VoucherDispenseSessionDto(
     int UsedCount,
     int UnusedCount);
 
+public sealed class SaveStudioPromotionRequest
+{
+    public string? ExistingPromotionId { get; set; }
+    public string Name { get; set; } = "";
+    public string AnnouncementText { get; set; } = "";
+    public bool ApplyToAllPackages { get; set; } = true;
+    public string? TargetPackageDefinitionId { get; set; }
+    public VoucherDiscountType DiscountType { get; set; } = VoucherDiscountType.Percent;
+    public long DiscountValue { get; set; } = 10;
+    public long MaxDiscountVnd { get; set; } = 500_000;
+    public DateOnly ValidFrom { get; set; } = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+    public DateOnly ValidUntil { get; set; } = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).AddDays(30).DateTime);
+    public bool IsActive { get; set; } = true;
+    public bool AllowStackWithVoucher { get; set; } = true;
+    public bool BroadcastToMembers { get; set; } = true;
+}
+
 public sealed class CreateRefundRequestDto
 {
     public string RegistrationOrderId { get; set; } = "";

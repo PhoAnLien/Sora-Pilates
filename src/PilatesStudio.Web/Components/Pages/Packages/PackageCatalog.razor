@@ -1,6 +1,7 @@
 @page "/packages/catalog"
 @inject ICurrentUserContext UserContext
 @inject ICrmAndPackageService CrmService
+@inject IStudioOperationsService OpsService
 @inject SoraDialogService Dialog
 @implements IDisposable
 
@@ -40,7 +41,21 @@ else
     }
 
     var catalog = CrmService.GetPackageCatalog();
+    var activePromos = OpsService.GetStudioPromotions(onlyActive: true);
     var canEdit = UserContext.IsAuthenticated && PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.PackageConfiguration);
+
+    @if (activePromos.Count > 0)
+    {
+        <div class="alert alert-success" style="margin-bottom:16px;">
+            <strong>Chương trình ưu đãi đang áp dụng tự động tại SORA:</strong>
+            <div style="margin-top:4px; display:flex; flex-direction:column; gap:3px; font-size:13px;">
+                @foreach (var pr in activePromos)
+                {
+                    <div>• <strong>@pr.Name</strong>: @pr.AnnouncementText</div>
+                }
+            </div>
+        </div>
+    }
 
     @if (canEdit && UserContext.CurrentRole == UserRole.Manager && ShowPackageForm)
     {
@@ -130,9 +145,27 @@ else
                         </span>
                     </div>
                     <h3 style="margin:12px 0 6px; font-size:1.15rem;">@pkg.Name</h3>
-                    <div style="font-size:1.55rem; font-weight:700; font-variant-numeric:tabular-nums; color:var(--primary); margin-bottom:12px; letter-spacing:-0.015em; line-height:1.15;">
-                        @pkg.PriceVnd.ToString("N0") <span style="font-size:0.82rem; font-weight:600; color:var(--text-muted);">VNĐ</span>
-                    </div>
+                    @{
+                        var pkgPromo = OpsService.GetBestActivePromotionForPackage(pkg.Id);
+                        var pkgDisc = pkgPromo?.CalculateDiscount(pkg.PriceVnd) ?? 0;
+                        var finalPrice = Math.Max(0, pkg.PriceVnd - pkgDisc);
+                    }
+                    @if (pkgPromo is not null && pkgDisc > 0)
+                    {
+                        <div style="margin-bottom:6px;">
+                            <span class="badge badge-open">@pkgPromo.Name (−@pkgDisc.ToString("N0") đ)</span>
+                        </div>
+                        <div style="font-size:1.55rem; font-weight:700; font-variant-numeric:tabular-nums; color:var(--primary); margin-bottom:12px; letter-spacing:-0.015em; line-height:1.15;">
+                            @finalPrice.ToString("N0") <span style="font-size:0.82rem; font-weight:600; color:var(--text-muted);">VNĐ</span>
+                            <span style="font-size:0.9rem; color:var(--text-muted); text-decoration:line-through; margin-left:6px; font-weight:500;">@pkg.PriceVnd.ToString("N0") đ</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="font-size:1.55rem; font-weight:700; font-variant-numeric:tabular-nums; color:var(--primary); margin-bottom:12px; letter-spacing:-0.015em; line-height:1.15;">
+                            @pkg.PriceVnd.ToString("N0") <span style="font-size:0.82rem; font-weight:600; color:var(--text-muted);">VNĐ</span>
+                        </div>
+                    }
                     <div style="font-size:13px; color:var(--text-muted); line-height:1.7; border-top:1px dashed rgba(188, 146, 80, 0.38); padding-top:12px;">
                         <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Hình thức chọn lớp: <strong>Lớp @ClassScheduleRules.FormatLabel(pkg.Format)</strong></div>
                         <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Số buổi tập: <strong>@pkg.TotalSessions buổi</strong> · Thời hạn: <strong>@(pkg.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? "1 tháng (30 ngày)" : $"{pkg.ValidityDays} ngày")</strong></div>

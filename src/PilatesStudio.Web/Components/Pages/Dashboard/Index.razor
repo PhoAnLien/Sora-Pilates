@@ -74,12 +74,22 @@ else
         var expiringCount = CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "ExpiringSoon").Count;
         var pendingDeleteCount = UserContext.CurrentRole == UserRole.Manager ? CrmService.GetPendingHardDeleteMembers().Count : 0;
 
+        // Gom nhóm booking theo SessionId 1 lần duy nhất (O(N)) thay vì gọi GetSessionBookings lặp (DATA-003)
+        Dictionary<string, List<Booking>> bookingsBySession;
+        lock (StudioStore.SyncLock)
+        {
+            bookingsBySession = StudioStore.Bookings
+                .GroupBy(b => b.SessionId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+        }
+
         // Các buổi học đã diễn ra / đang diễn ra hôm nay hoặc 24h qua mà vẫn còn học viên Confirmed chưa điểm danh
         var sessionsNeedingAttendance = sessions
             .Where(s => !s.Session.IsCancelled
                 && s.Session.StartTime <= nowVn.AddMinutes(30)
                 && s.Session.StartTime >= nowVn.AddHours(-24)
-                && ScheduleService.GetSessionBookings(s.Session.Id).Any(b => b.Booking.Status == BookingStatus.Confirmed))
+                && bookingsBySession.TryGetValue(s.Session.Id, out var sb)
+                && sb.Any(b => b.Status == BookingStatus.Confirmed))
             .OrderBy(s => s.Session.StartTime)
             .ToList();
 
@@ -235,9 +245,9 @@ else
                     <div class="ws-schedule-list">
                         @foreach (var item in todaySessions)
                         {
-                            var bks = ScheduleService.GetSessionBookings(item.Session.Id);
-                            var hasPendingCheckIn = bks.Any(b => b.Booking.Status == BookingStatus.Confirmed);
-                            var hasAttended = bks.Any(b => b.Booking.Status == BookingStatus.Attended);
+                            bookingsBySession.TryGetValue(item.Session.Id, out var bks);
+                            var hasPendingCheckIn = bks is not null && bks.Any(b => b.Status == BookingStatus.Confirmed);
+                            var hasAttended = bks is not null && bks.Any(b => b.Status == BookingStatus.Attended);
                             var isPastOrNow = item.Session.StartTime <= nowVn;
                             var statusText = isPastOrNow
                                 ? (hasPendingCheckIn ? "Chưa điểm danh" : (hasAttended ? "Đã điểm danh" : "Đã diễn ra"))

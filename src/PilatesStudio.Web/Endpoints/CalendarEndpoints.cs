@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using PilatesStudio.Domain.Entities;
 using PilatesStudio.Domain.Enums;
@@ -6,12 +7,43 @@ using PilatesStudio.Infrastructure.Services;
 namespace PilatesStudio.Web.Endpoints;
 
 /// <summary>
-/// Chuẩn xuất lịch iCalendar RFC 5545 (.ics) — học hỏi từ Cal.com & Easy!Appointments.
-/// Học viên/HLV bấm 1 chạm để lưu buổi tập vào Apple Calendar, Google Calendar hoặc Outlook kèm nhắc nhở 30 phút trước giờ tập.
+/// Chuẩn xuất lịch iCalendar RFC 5545 (.ics) — bảo vệ lịch cá nhân bằng token ngẫu nhiên (AUTH-001).
 /// </summary>
 public static class CalendarEndpoints
 {
     private const string StudioAddress = "SORA Pilates & Yoga - P20 Đường D4, Trấn Biên, Biên Hòa";
+
+    public static string EnsureMemberCalendarToken(string memberId, InMemoryStudioStore store)
+    {
+        if (string.IsNullOrWhiteSpace(memberId)) return "";
+        lock (store.SyncLock)
+        {
+            var member = store.Members.FirstOrDefault(m => m.Id == memberId && !m.IsDeleted);
+            if (member is null) return "";
+            if (string.IsNullOrWhiteSpace(member.CalendarFeedToken) || member.CalendarFeedToken.Length < 24)
+            {
+                member.CalendarFeedToken = GenerateSecureToken();
+                store.MarkChanged("members");
+            }
+            return member.CalendarFeedToken;
+        }
+    }
+
+    public static string RegenerateMemberCalendarToken(string memberId, InMemoryStudioStore store)
+    {
+        if (string.IsNullOrWhiteSpace(memberId)) return "";
+        lock (store.SyncLock)
+        {
+            var member = store.Members.FirstOrDefault(m => m.Id == memberId && !m.IsDeleted);
+            if (member is null) return "";
+            member.CalendarFeedToken = GenerateSecureToken();
+            store.MarkChanged("members");
+            return member.CalendarFeedToken;
+        }
+    }
+
+    private static string GenerateSecureToken()
+        => Convert.ToHexString(RandomNumberGenerator.GetBytes(20)).ToLowerInvariant();
 
     public static WebApplication MapStudioCalendarEndpoints(this WebApplication app)
     {
@@ -36,17 +68,29 @@ public static class CalendarEndpoints
             return Results.File(bytes, "text/calendar; charset=utf-8", $"sora-class-{session.Id}.ics");
         }).AllowAnonymous();
 
-        app.MapGet("/api/calendar/member/{memberId}.ics", (string memberId, InMemoryStudioStore store) =>
+        // Chống IDOR (AUTH-001): xuất lịch cá nhân bằng token bí mật 40 ký tự hex thay vì memberId dễ đoán
+        app.MapGet("/api/calendar/feed/{calendarToken}.ics", (string calendarToken, InMemoryStudioStore store) =>
         {
+            if (string.IsNullOrWhiteSpace(calendarToken) || calendarToken.Length < 24)
+                return Results.NotFound();
+
             var items = new List<(ClassSession Session, string RoomName, string InstructorName)>();
             string memberName;
+            string memberId;
             var nowUtc = DateTimeOffset.UtcNow;
 
             lock (store.SyncLock)
             {
-                var member = store.Members.FirstOrDefault(m => m.Id == memberId);
+                var tokenBytes = Encoding.UTF8.GetBytes(calendarToken.Trim());
+                var member = store.Members.FirstOrDefault(m =>
+                    !m.IsDeleted
+                    && !string.IsNullOrWhiteSpace(m.CalendarFeedToken)
+                    && m.CalendarFeedToken.Length == calendarToken.Trim().Length
+                    && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(m.CalendarFeedToken), tokenBytes));
+
                 if (member is null) return Results.NotFound();
                 memberName = member.FullName;
+                memberId = member.Id;
 
                 var bookings = store.Bookings
                     .Where(b => b.MemberId == memberId && b.Status == BookingStatus.Confirmed)
@@ -67,7 +111,7 @@ public static class CalendarEndpoints
                 items.OrderBy(x => x.Session.StartTime));
 
             var bytes = Encoding.UTF8.GetBytes(ics);
-            return Results.File(bytes, "text/calendar; charset=utf-8", $"sora-lich-tap-{memberId}.ics");
+            return Results.File(bytes, "text/calendar; charset=utf-8", "sora-lich-tap-ca-nhan.ics");
         }).AllowAnonymous();
 
         return app;

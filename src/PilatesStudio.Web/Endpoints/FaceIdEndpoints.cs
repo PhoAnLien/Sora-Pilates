@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using PilatesStudio.Application.DTOs;
 using PilatesStudio.Application.Interfaces;
 using PilatesStudio.Infrastructure.Persistence;
@@ -7,11 +9,29 @@ namespace PilatesStudio.Web.Endpoints;
 
 public static class FaceIdEndpoints
 {
+    private static readonly object ResyncThrottleLock = new();
+    private static DateTimeOffset _lastManualResyncUtc = DateTimeOffset.MinValue;
+
+    private static bool IsAuthorizedOpsRequest(HttpContext ctx, IHostEnvironment env, IConfiguration config)
+    {
+        if (env.IsDevelopment()) return true;
+        var configuredKey = config["Ops:HealthKey"] ?? Environment.GetEnvironmentVariable("OPS_HEALTH_KEY");
+        if (string.IsNullOrWhiteSpace(configuredKey) || configuredKey.Length < 16) return false;
+        var providedKey = ctx.Request.Headers["X-Ops-Key"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(providedKey) || providedKey.Length != configuredKey.Length) return false;
+        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(providedKey), Encoding.UTF8.GetBytes(configuredKey));
+    }
+
     public static WebApplication MapStudioFaceIdEndpoints(this WebApplication app)
     {
-        // Health check & chẩn đoán kết nối Firestore khi deploy lên Render
-        app.MapGet("/api/health", (FirestoreSyncService firestore, InMemoryStudioStore store) =>
+        // Health check: ở Production ẩn danh chỉ trả { status: "ok" } (AUTH-002); bản chi tiết cần Development hoặc header X-Ops-Key
+        app.MapGet("/api/health", (HttpContext ctx, IConfiguration config, FirestoreSyncService firestore, InMemoryStudioStore store) =>
         {
+            if (!IsAuthorizedOpsRequest(ctx, app.Environment, config))
+            {
+                return Results.Ok(new { status = "ok" });
+            }
+
             var vnNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
             int users, members, sessions, packages, vouchers, faceDevices, faceProfiles;
             lock (store.SyncLock)
@@ -39,11 +59,22 @@ public static class FaceIdEndpoints
             });
         }).AllowAnonymous();
 
-        // Cho phép gọi làm mới ngay dữ liệu từ Firestore khi cần kiểm tra nhanh
-        app.MapPost("/api/health/resync", async (FirestoreSyncService firestore, InMemoryStudioStore store) =>
+        // Làm mới dữ liệu Firestore: yêu cầu X-Ops-Key ở Production & giới hạn tối đa 1 lần / 60 giây (AUTH-002)
+        app.MapPost("/api/health/resync", async (HttpContext ctx, IConfiguration config, FirestoreSyncService firestore, InMemoryStudioStore store) =>
         {
+            if (!IsAuthorizedOpsRequest(ctx, app.Environment, config))
+                return Results.Unauthorized();
+
+            var nowUtc = DateTimeOffset.UtcNow;
+            lock (ResyncThrottleLock)
+            {
+                if ((nowUtc - _lastManualResyncUtc).TotalSeconds < 60)
+                    return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+                _lastManualResyncUtc = nowUtc;
+            }
+
             if (!firestore.IsConnected)
-                return Results.Ok(new { success = false, message = "Chưa kết nối Firestore (kiểm tra GOOGLE_APPLICATION_CREDENTIALS hoặc /etc/secrets/firebase-adminsdk.json)." });
+                return Results.Ok(new { success = false, message = "Chưa kết nối Firestore." });
 
             await firestore.SyncInitialDataAsync(store);
             return Results.Ok(new
@@ -102,13 +133,13 @@ public static class FaceIdEndpoints
             });
         }).AllowAnonymous();
 
-        // Heartbeat để thiết bị phần cứng hoặc gateway báo trạng thái online
+        // Heartbeat: chỉ chấp nhận khóa qua header X-Device-Key (AUTH-005)
         app.MapPost("/api/face-id/device-heartbeat", (
             FaceIdHeartbeatRequest req,
             HttpContext ctx,
             IFaceIdAttendanceService faceService) =>
         {
-            var apiKey = ctx.Request.Headers["X-Device-Key"].FirstOrDefault() ?? req.DeviceApiKey ?? "";
+            var apiKey = ctx.Request.Headers["X-Device-Key"].FirstOrDefault() ?? "";
             var result = faceService.RecordDeviceHeartbeat(req.DeviceCode, apiKey);
             return result.Success
                 ? Results.Ok(new { success = true, message = result.Message, serverTimeUtc = DateTimeOffset.UtcNow })

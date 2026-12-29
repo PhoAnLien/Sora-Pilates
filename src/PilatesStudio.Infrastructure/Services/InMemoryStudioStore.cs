@@ -17,10 +17,70 @@ public sealed class InMemoryStudioStore
 {
     private IStudioPersistenceNotifier? _persistence;
     private bool _suppressPersistence;
+    private readonly object _auditFileLock = new();
+
+    public string AuditLogFilePath { get; } = Path.Combine(AppContext.BaseDirectory, "logs", "sora-audit-log.txt");
 
     public object SyncLock { get; } = new();
     public void AttachPersistence(IStudioPersistenceNotifier? persistence) => _persistence = persistence;
     public void SetPersistenceSuppressed(bool suppressed) => _suppressPersistence = suppressed;
+
+    public void AppendAuditLog(AuditLogEntry entry)
+    {
+        AuditLogs.Add(entry);
+        try
+        {
+            var dir = Path.GetDirectoryName(AuditLogFilePath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            var tsVn = entry.TimestampUtc.ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss zzz");
+            var line = $"[{tsVn}] [{entry.ActorRole}] {entry.ActorName} | {entry.Action} | {entry.EntityType}:{entry.EntityId} | Lý do: {entry.Reason} | Trước: {entry.BeforeValue} -> Sau: {entry.AfterValue}{Environment.NewLine}";
+            lock (_auditFileLock)
+            {
+                File.AppendAllText(AuditLogFilePath, line, System.Text.Encoding.UTF8);
+            }
+        }
+        catch
+        {
+            // Không làm gián đoạn nghiệp vụ nếu hệ thống tệp tạm thời chỉ đọc
+        }
+    }
+
+    public string ExportAuditLogTxt()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("========================================================================");
+        sb.AppendLine("          SORA PILATES & YOGA - NHẬT KÝ HỆ THỐNG (AUDIT LOG)            ");
+        sb.AppendLine($"Xuất lúc: {DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm:ss} (UTC+7)");
+        sb.AppendLine("========================================================================");
+        sb.AppendLine();
+
+        List<AuditLogEntry> snapshot;
+        lock (SyncLock)
+        {
+            snapshot = AuditLogs.OrderByDescending(a => a.TimestampUtc).ToList();
+        }
+
+        if (snapshot.Count == 0)
+        {
+            sb.AppendLine("(Chưa có bản ghi nhật ký nào)");
+            return sb.ToString();
+        }
+
+        foreach (var entry in snapshot)
+        {
+            var tsVn = entry.TimestampUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm:ss");
+            sb.AppendLine($"[{tsVn}] [{entry.ActorRole}] {entry.ActorName}");
+            sb.AppendLine($"  Hành động : {entry.Action} ({entry.EntityType}: {entry.EntityId})");
+            sb.AppendLine($"  Lý do     : {entry.Reason}");
+            sb.AppendLine($"  Thay đổi  : {entry.BeforeValue}  -->  {entry.AfterValue}");
+            sb.AppendLine("------------------------------------------------------------------------");
+        }
+
+        return sb.ToString();
+    }
 
     public void MarkChanged(params string[] collections)
     {
@@ -88,6 +148,7 @@ public sealed class InMemoryStudioStore
     public List<WaitlistEntry> Waitlist { get; } = new();
     public List<AuditLogEntry> AuditLogs { get; } = new();
     public List<Voucher> Vouchers { get; } = new();
+    public List<StudioPromotion> StudioPromotions { get; } = new();
     public List<VoucherRedemption> VoucherRedemptions { get; } = new();
     public List<ClassRating> ClassRatings { get; } = new();
     public List<RatingFollowUp> RatingFollowUps { get; } = new();
@@ -1095,7 +1156,7 @@ public sealed class InMemoryStudioStore
             VendorType = "ZKTeco BioTime / ADMS",
             DeviceCode = "DEV-SORA-01",
             ConnectionMode = "PullAndPush",
-            ApiKey = "sora_face_dev_01_a8f9c2e4b7d14093",
+            ApiKey = "sora_face_" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(),
             LocationNote = "Quầy lễ tân chính – P20 Đường D4, Biên Hòa",
             MinConfidencePercent = 80.0,
             CooldownMinutes = 15,

@@ -16,6 +16,7 @@ else
 {
     var catalog = CrmService.GetPackageCatalog();
     var availableVouchers = OpsService.GetAvailableVouchersForRegistration();
+    var activeStudioPromos = OpsService.GetStudioPromotions(onlyActive: true);
     var members = ScheduleService.GetMembers(UserContext.CurrentBranchId);
     if (UserContext.CurrentRole == UserRole.Member)
     {
@@ -56,6 +57,19 @@ else
             }
         </div>
     </div>
+
+    @if (activeStudioPromos.Count > 0)
+    {
+        <div class="alert alert-success" style="margin-bottom:14px;">
+            <strong>Ưu đãi SORA đang tự động áp dụng:</strong>
+            <div style="margin-top:4px; display:flex; flex-direction:column; gap:3px; font-size:13px;">
+                @foreach (var pr in activeStudioPromos)
+                {
+                    <div>• <strong>@pr.Name</strong>: @pr.AnnouncementText</div>
+                }
+            </div>
+        </div>
+    }
 
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
     {
@@ -104,6 +118,9 @@ else
                     @foreach (var pkg in catalog)
                     {
                         var isSelected = Form.PackageDefinitionId == pkg.Id;
+                        var pkgPromo = OpsService.GetBestActivePromotionForPackage(pkg.Id);
+                        var pkgPromoDisc = pkgPromo?.CalculateDiscount(pkg.PriceVnd) ?? 0;
+                        var finalPkgPrice = Math.Max(0, pkg.PriceVnd - pkgPromoDisc);
                         <button type="button"
                                 class="reg-pkg-option @(isSelected ? "is-selected" : "")"
                                 @onclick="() => SelectPackage(pkg)">
@@ -111,7 +128,23 @@ else
                                 <strong>@pkg.Name</strong>
                                 <StatusBadge FormatOfClass="pkg.Format" />
                             </div>
-                            <div class="reg-pkg-price">@pkg.PriceVnd.ToString("N0") đ</div>
+                            <div class="reg-pkg-price">
+                                @if (pkgPromoDisc > 0)
+                                {
+                                    <span>@finalPkgPrice.ToString("N0") đ</span>
+                                    <span style="font-size:0.8rem; color:var(--text-muted); text-decoration:line-through; margin-left:6px; font-weight:500;">@pkg.PriceVnd.ToString("N0") đ</span>
+                                }
+                                else
+                                {
+                                    <span>@pkg.PriceVnd.ToString("N0") đ</span>
+                                }
+                            </div>
+                            @if (pkgPromo is not null && pkgPromoDisc > 0)
+                            {
+                                <div style="font-size:11.5px; font-weight:600; color:var(--success);">
+                                    Tự động áp: @pkgPromo.Name (−@pkgPromoDisc.ToString("N0") đ)
+                                </div>
+                            }
                             <div class="reg-pkg-meta">
                                 <span><strong>@pkg.TotalSessions buổi</strong> · Hạn <strong>@pkg.ValidityDays ngày</strong></span>
                                 <span>Áp dụng lớp @ClassScheduleRules.FormatShort(pkg.Format)</span>
@@ -231,9 +264,15 @@ else
                         <span>@priceCalc.TuitionVnd.ToString("N0") đ</span>
                     </div>
                     <div class="reg-summary-row is-discount">
-                        <span>Ưu đãi Voucher</span>
+                        <span>Ưu đãi áp dụng</span>
                         <strong>@(priceCalc.DiscountVnd > 0 ? $"−{priceCalc.DiscountVnd:N0} đ" : "0 đ")</strong>
                     </div>
+                    @if (priceCalc.DiscountVnd > 0 && !string.IsNullOrWhiteSpace(priceCalc.PromoNote))
+                    {
+                        <div style="font-size:11.5px; color:var(--success); text-align:right; margin-top:-4px;">
+                            @priceCalc.PromoNote
+                        </div>
+                    }
                     @if (Form.IncludeVat8Percent)
                     {
                         <div class="reg-summary-row">
@@ -587,10 +626,7 @@ else
     };
 
     private static string CsvEscape(string? val)
-    {
-        var s = (val ?? "").Replace("\"", "\"\"");
-        return $"\"{s}\"";
-    }
+        => PilatesStudio.Application.Common.CsvSafe.EscapeCell(val);
 
     public void Dispose()
     {

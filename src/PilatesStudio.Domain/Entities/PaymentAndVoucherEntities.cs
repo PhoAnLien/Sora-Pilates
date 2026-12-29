@@ -79,6 +79,54 @@ public class Voucher : AuditableEntity
     }
 }
 
+/// <summary>
+/// Chương trình ưu đãi tự động do Studio thiết lập cho từng gói cụ thể hoặc toàn bộ gói tập.
+/// Tự hiển thị thông báo và tự động trừ giá khi khách hàng tự mua hoặc nhân viên đăng ký hộ tại quầy.
+/// </summary>
+[Table("studioPromotions")]
+public class StudioPromotion : AuditableEntity
+{
+    [Required, MaxLength(150)]
+    public string Name { get; set; } = "";
+
+    [MaxLength(400)]
+    public string AnnouncementText { get; set; } = "";
+
+    public bool ApplyToAllPackages { get; set; } = true;
+
+    [MaxLength(40)]
+    public string? TargetPackageDefinitionId { get; set; }
+
+    public VoucherDiscountType DiscountType { get; set; } = VoucherDiscountType.Percent;
+
+    public long DiscountValue { get; set; } = 10;
+
+    public long MaxDiscountVnd { get; set; } = 500_000;
+
+    public DateOnly ValidFrom { get; set; } = new(2026, 1, 1);
+
+    public DateOnly ValidUntil { get; set; } = new(2026, 12, 31);
+
+    public bool IsActive { get; set; } = true;
+
+    public bool AllowStackWithVoucher { get; set; } = true;
+
+    public bool IsEffectiveOn(DateOnly today)
+        => IsActive && !IsDeleted && today >= ValidFrom && today <= ValidUntil;
+
+    public long CalculateDiscount(long tuitionVnd)
+    {
+        if (tuitionVnd <= 0 || DiscountValue <= 0) return 0;
+        if (DiscountType == VoucherDiscountType.Percent)
+        {
+            var pct = Math.Clamp(DiscountValue, 0, 100);
+            var raw = tuitionVnd * pct / 100;
+            return MaxDiscountVnd > 0 ? Math.Min(raw, MaxDiscountVnd) : raw;
+        }
+        return Math.Min(tuitionVnd, DiscountValue);
+    }
+}
+
 [Table("voucherRedemptions")]
 public class VoucherRedemption : BaseEntity
 {

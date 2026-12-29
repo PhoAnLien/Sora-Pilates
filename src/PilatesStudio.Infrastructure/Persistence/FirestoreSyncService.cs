@@ -33,6 +33,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         "rooms",
         "instructors",
         "vouchers",
+        "studioPromotions",
         "faceIdDevices",
         "faceIdProfiles"
     };
@@ -141,6 +142,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 () => LoadCollectionAsync("classSessions", store.Sessions, store.SyncLock),
                 () => LoadCollectionAsync("bookings", store.Bookings, store.SyncLock),
                 () => LoadCollectionAsync("vouchers", store.Vouchers, store.SyncLock),
+                () => LoadCollectionAsync("studioPromotions", store.StudioPromotions, store.SyncLock),
                 () => LoadCollectionAsync("voucherRedemptions", store.VoucherRedemptions, store.SyncLock),
                 () => LoadCollectionAsync("registrationOrders", store.RegistrationOrders, store.SyncLock),
                 () => LoadCollectionAsync("newsArticles", store.NewsArticles, store.SyncLock),
@@ -214,6 +216,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
             RegisterListener("classSessions", store.Sessions, store.SyncLock);
             RegisterListener("bookings", store.Bookings, store.SyncLock);
             RegisterListener("vouchers", store.Vouchers, store.SyncLock);
+            RegisterListener("studioPromotions", store.StudioPromotions, store.SyncLock);
             RegisterListener("newsArticles", store.NewsArticles, store.SyncLock);
             RegisterListener("instructors", store.Instructors, store.SyncLock);
             RegisterListener("rooms", store.Rooms, store.SyncLock);
@@ -225,10 +228,53 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 if (Volatile.Read(ref _pendingWrites) > 0) return;
                 try
                 {
-                    await SyncInitialDataAsync(store);
+                    await RefreshSecondaryCollectionsAsync(store);
                 }
                 catch { }
-            }, null, TimeSpan.FromSeconds(45), TimeSpan.FromSeconds(45));
+            }, null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+        }
+    }
+
+    /// <summary>
+    /// Chỉ làm mới định kỳ (5 phút/lần) các bảng phụ không có Realtime Listener — giảm >90% lượt đọc Firestore (DATA-002).
+    /// </summary>
+    private async Task RefreshSecondaryCollectionsAsync(InMemoryStudioStore store)
+    {
+        if (_db is null) return;
+        store.SetPersistenceSuppressed(true);
+        try
+        {
+            var loaders = new Func<Task>[]
+            {
+                () => LoadCollectionAsync("branches", store.Branches, store.SyncLock),
+                () => LoadCollectionAsync("voucherRedemptions", store.VoucherRedemptions, store.SyncLock),
+                () => LoadCollectionAsync("registrationOrders", store.RegistrationOrders, store.SyncLock),
+                () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock),
+                () => LoadCollectionAsync("leads", store.Leads, store.SyncLock),
+                () => LoadCollectionAsync("waitlistEntries", store.Waitlist, store.SyncLock),
+                () => LoadCollectionAsync("refunds", store.RefundRequests, store.SyncLock),
+                () => LoadCollectionAsync("classRatings", store.ClassRatings, store.SyncLock),
+                () => LoadCollectionAsync("ratingFollowUps", store.RatingFollowUps, store.SyncLock),
+                () => LoadCollectionAsync("notificationTemplates", store.NotificationTemplates, store.SyncLock),
+                () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock),
+                () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock),
+                () => LoadCollectionAsync("staffAlerts", store.StaffAlerts, store.SyncLock),
+                () => LoadCollectionAsync("faceIdLogs", store.FaceIdCheckInLogs, store.SyncLock)
+            };
+
+            using var throttler = new SemaphoreSlim(4, 4);
+            var tasks = loaders.Select(async loader =>
+            {
+                await throttler.WaitAsync();
+                try { await loader(); }
+                finally { throttler.Release(); }
+            });
+            await Task.WhenAll(tasks);
+            LastInitialSyncUtc = DateTimeOffset.UtcNow;
+        }
+        finally
+        {
+            store.SetPersistenceSuppressed(false);
         }
     }
 
@@ -294,6 +340,15 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         }
     }
 
+    public async Task FlushPendingWritesAsync(TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow.Add(timeout);
+        while (Volatile.Read(ref _pendingWrites) > 0 && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(100);
+        }
+    }
+
     private async Task ProcessWriteQueueAsync()
     {
         if (_db is null) return;
@@ -302,40 +357,78 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         {
             try
             {
-                var col = _db.Collection(item.CollectionName);
-                if (item.IsDelete && !string.IsNullOrWhiteSpace(item.DocumentId))
-                {
-                    await col.Document(item.DocumentId).DeleteAsync();
-                }
-                else if (item.Upserts is not null)
-                {
-                    var activeIds = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var (id, dict) in item.Upserts)
-                    {
-                        activeIds.Add(id);
-                        await col.Document(id).SetAsync(dict, SetOptions.MergeAll);
-                    }
-
-                    // Đối với các bảng danh mục (như packageDefinitions), tự động dọn sạch các bản ghi cũ còn sót trên Firestore mà đã bị xóa ở Local
-                    if (ExactMirrorCollections.Contains(item.CollectionName))
-                    {
-                        await foreach (var docRef in col.ListDocumentsAsync())
-                        {
-                            if (!activeIds.Contains(docRef.Id))
-                            {
-                                await docRef.DeleteAsync();
-                            }
-                        }
-                    }
-                }
+                await ExecuteWriteWithRetryAsync(item);
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[Firestore] Lỗi ghi '{item.CollectionName}': {ex.Message}");
+                LastSyncError = $"[Ghi {item.CollectionName}] {ex.Message}";
+                Console.WriteLine($"[Firestore] Lỗi ghi '{item.CollectionName}' sau 3 lần thử: {ex.Message}");
             }
             finally
             {
                 Interlocked.Decrement(ref _pendingWrites);
+            }
+        }
+    }
+
+    private async Task ExecuteWriteWithRetryAsync(PersistenceWorkItem item)
+    {
+        if (_db is null) return;
+        var delaysMs = new[] { 500, 1500, 3000 };
+
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var col = _db.Collection(item.CollectionName);
+                if (item.IsDelete && !string.IsNullOrWhiteSpace(item.DocumentId))
+                {
+                    await col.Document(item.DocumentId).DeleteAsync();
+                    return;
+                }
+
+                if (item.Upserts is not null)
+                {
+                    var activeIds = new HashSet<string>(StringComparer.Ordinal);
+                    // Gom theo lô WriteBatch nguyên tử (tối đa 400 document/batch) thay vì ghi lẻ từng bản ghi (DATA-001)
+                    const int batchSize = 400;
+                    for (var i = 0; i < item.Upserts.Count; i += batchSize)
+                    {
+                        var batch = _db.StartBatch();
+                        var end = Math.Min(i + batchSize, item.Upserts.Count);
+                        for (var j = i; j < end; j++)
+                        {
+                            var (id, dict) = item.Upserts[j];
+                            activeIds.Add(id);
+                            batch.Set(col.Document(id), dict, SetOptions.MergeAll);
+                        }
+                        await batch.CommitAsync();
+                    }
+
+                    // Đối với các bảng danh mục, tự động dọn sạch các bản ghi cũ đã bị xóa trong Store
+                    if (ExactMirrorCollections.Contains(item.CollectionName))
+                    {
+                        var staleRefs = new List<DocumentReference>();
+                        await foreach (var docRef in col.ListDocumentsAsync())
+                        {
+                            if (!activeIds.Contains(docRef.Id))
+                                staleRefs.Add(docRef);
+                        }
+                        for (var i = 0; i < staleRefs.Count; i += batchSize)
+                        {
+                            var delBatch = _db.StartBatch();
+                            var end = Math.Min(i + batchSize, staleRefs.Count);
+                            for (var j = i; j < end; j++)
+                                delBatch.Delete(staleRefs[j]);
+                            await delBatch.CommitAsync();
+                        }
+                    }
+                }
+                return;
+            }
+            catch when (attempt < delaysMs.Length)
+            {
+                await Task.Delay(delaysMs[attempt]);
             }
         }
     }
@@ -357,6 +450,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
             "bookings" => SerializeList(store.Bookings, x => x.Id),
             "waitlistEntries" => SerializeList(store.Waitlist, x => x.Id),
             "vouchers" => SerializeList(store.Vouchers, x => x.Id),
+            "studioPromotions" => SerializeList(store.StudioPromotions, x => x.Id),
             "voucherRedemptions" => SerializeList(store.VoucherRedemptions, x => x.Id),
             "registrationOrders" => SerializeList(store.RegistrationOrders, x => x.Id),
             "refunds" => SerializeList(store.RefundRequests, x => x.Id),

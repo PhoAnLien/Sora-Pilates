@@ -1,9 +1,11 @@
 @page "/audit"
 @page "/security/audit-logs"
+@using System.Text
 @inject ICurrentUserContext UserContext
 @inject IStudioScheduleService ScheduleService
 @inject ICrmAndPackageService CrmService
 @inject SoraDialogService Dialog
+@inject IJSRuntime JS
 @implements IDisposable
 
 @if (!PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.AuditLog))
@@ -14,9 +16,9 @@ else
 {
     <div class="page-header">
         <div>
-            <h1>Duyệt xóa &amp; Nhật ký</h1>
+            <h1>Duyệt xóa hồ sơ &amp; Tải nhật ký hệ thống</h1>
             <p class="page-subtitle">
-                Phê duyệt xóa vĩnh viễn hồ sơ khách đã xóa mềm và theo dõi lịch sử thao tác quản trị
+                Phê duyệt xóa vĩnh viễn hồ sơ khách đã xóa mềm · Nhật ký thao tác được ghi tự động ra tệp .txt (ẩn khỏi giao diện web)
             </p>
         </div>
     </div>
@@ -57,52 +59,51 @@ else
         </div>
     }
 
-    var pagedLogs = ScheduleService.GetAuditLogsPaged(CurrentPage, PageSize);
     <div class="card">
-        <div class="table-wrap">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Thời điểm</th>
-                        <th>Người thực hiện</th>
-                        <th>Hành động</th>
-                        <th>Đối tượng</th>
-                        <th>Lý do</th>
-                        <th>Thay đổi</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var log in pagedLogs.Items)
-                    {
-                        <tr>
-                            <td>@log.TimestampUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm:ss")</td>
-                            <td>
-                                <strong>@log.ActorName</strong>
-                                <div style="font-size:11.5px; color:var(--text-muted);">@PermissionMatrix.GetRoleNameVi(log.ActorRole)</div>
-                            </td>
-                            <td><span class="badge badge-info">@log.Action</span></td>
-                            <td><code>@log.EntityType (@log.EntityId)</code></td>
-                            <td><strong>@log.Reason</strong></td>
-                            <td style="font-size:12px;">
-                                <span style="color:var(--text-muted);">@log.BeforeValue</span> →
-                                <strong>@log.AfterValue</strong>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+            <div>
+                <h3 style="margin:0 0 6px;">Tệp nhật ký hệ thống (Audit Log .txt)</h3>
+                <p style="margin:0; font-size:13.5px; color:var(--text-muted); max-width:620px; line-height:1.6;">
+                    Vì lý do bảo mật, nội dung nhật ký thao tác <strong>không hiển thị trực tiếp trên màn hình quản trị</strong>.
+                    Mọi thao tác quan trọng đều được hệ thống tự động ghi nối tiếp vào tệp văn bản <code>.txt</code> — bấm nút bên cạnh để tải tệp về máy khi cần đối soát.
+                </p>
+            </div>
+            <div>
+                <button type="button" class="btn btn-primary" @onclick="HandleDownloadAuditTxtAsync">
+                    Tải tệp nhật ký (.txt)
+                </button>
+            </div>
         </div>
-        <Pager Page="CurrentPage" PageSize="PageSize" TotalCount="pagedLogs.TotalCount"
-               PageChanged="p => CurrentPage = p"
-               PageSizeChanged="s => { PageSize = s; CurrentPage = 1; }" />
     </div>
 }
 
 @code {
-    private int CurrentPage { get; set; } = 1;
-    private int PageSize { get; set; } = 10;
     private string? ActionFeedback { get; set; }
     private bool ActionSuccess { get; set; }
+
+    private async Task HandleDownloadAuditTxtAsync()
+    {
+        try
+        {
+            var txtContent = ScheduleService.ExportAuditLogTxt();
+            var utf8Bom = new byte[] { 0xEF, 0xBB, 0xBF };
+            var contentBytes = Encoding.UTF8.GetBytes(txtContent);
+            var fullBytes = new byte[utf8Bom.Length + contentBytes.Length];
+            Buffer.BlockCopy(utf8Bom, 0, fullBytes, 0, utf8Bom.Length);
+            Buffer.BlockCopy(contentBytes, 0, fullBytes, utf8Bom.Length, contentBytes.Length);
+            var stamp = UserContext.SimulatedNow.ToString("yyyyMMdd_HHmm");
+            await JS.InvokeVoidAsync(
+                "soraStudio.downloadBase64File",
+                $"sora-audit-log-{stamp}.txt",
+                "text/plain;charset=utf-8",
+                Convert.ToBase64String(fullBytes));
+            Dialog.Notify("Đã tải tệp nhật ký hệ thống (.txt) về máy.", true);
+        }
+        catch
+        {
+            Dialog.NotifyWarning("Không thể tải tệp nhật ký. Vui lòng thử lại.");
+        }
+    }
 
     private async Task HandleHardDeleteAsync(string memberId, string fullName, bool approve)
     {

@@ -23,6 +23,12 @@ public interface IStudioOperationsService
     ServiceResult<bool> ToggleVoucherGroupLock(string campaignKey, bool lockVoucher, string reason);
     byte[] ExportVouchersExcel(string? campaignKey = null, IReadOnlyList<string>? onlyCodes = null);
 
+    IReadOnlyList<StudioPromotion> GetStudioPromotions(bool onlyActive = false);
+    StudioPromotion? GetBestActivePromotionForPackage(string packageDefinitionId);
+    ServiceResult<string> SaveStudioPromotion(SaveStudioPromotionRequest request);
+    ServiceResult<bool> ToggleStudioPromotion(string promotionId, bool isActive);
+    ServiceResult<bool> DeleteStudioPromotion(string promotionId);
+
     (long TuitionVnd, long DiscountVnd, long VatVnd, long FinalVnd, string PromoNote) CalculateRegistrationPrice(string packageDefinitionId, string? voucherCode, bool includeVat, string? memberId = null);
     ServiceResult<string> RegisterPackageAndPay(DirectPackageRegistrationRequest request);
     IReadOnlyList<(PackageRegistrationOrder Order, Member Member)> GetRegistrationOrders(string branchId, bool onlyDebt = false);

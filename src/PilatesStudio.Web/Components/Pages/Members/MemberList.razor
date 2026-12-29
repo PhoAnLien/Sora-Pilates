@@ -241,10 +241,7 @@ else
     }
 
     private static string CsvCell(string? val)
-    {
-        var safe = (val ?? "").Replace("\"", "\"\"");
-        return $"\"{safe}\"";
-    }
+        => PilatesStudio.Application.Common.CsvSafe.EscapeCell(val);
 
     private async Task HandleSoftDeleteAsync(string memberId, string fullName)
     {

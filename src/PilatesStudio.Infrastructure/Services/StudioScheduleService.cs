@@ -70,6 +70,12 @@ public sealed class StudioScheduleService : IStudioScheduleService
         return _store.AuditLogs.OrderByDescending(a => a.TimestampUtc).Take(take).ToList();
     }
 
+    public string ExportAuditLogTxt()
+    {
+        PermissionMatrix.EnforceRead(_user.CurrentRole, AppFeature.AuditLog, "Tải tệp nhật ký hệ thống (.txt)");
+        return _store.ExportAuditLogTxt();
+    }
+
     public IReadOnlyList<DateOnly> GetHolidays() => _store.Holidays.OrderBy(d => d).ToList();
 
     public IReadOnlyList<SessionViewDto> GetSessions(
@@ -1459,7 +1465,7 @@ public sealed class StudioScheduleService : IStudioScheduleService
 
     private void RecordAudit(string action, string entityType, string entityId, string reason, string beforeVal, string afterVal)
     {
-        _store.AuditLogs.Add(new AuditLogEntry
+        _store.AppendAuditLog(new AuditLogEntry
         {
             BranchId = _user.CurrentBranchId,
             ActorName = _user.CurrentActorName,

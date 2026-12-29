@@ -88,6 +88,12 @@ public class Member : AuditableEntity
     [Required, MaxLength(25)]
     public string Phone { get; set; } = "";
 
+    /// <summary>
+    /// Token bí mật ngẫu nhiên để xuất lịch cá nhân (.ics) chống đoán ID (AUTH-001).
+    /// </summary>
+    [MaxLength(64)]
+    public string CalendarFeedToken { get; set; } = "";
+
     [MaxLength(120)]
     public string Email { get; set; } = "";
 

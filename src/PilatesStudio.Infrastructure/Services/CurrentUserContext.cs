@@ -6,6 +6,7 @@ namespace PilatesStudio.Infrastructure.Services;
 public sealed class CurrentUserContext : ICurrentUserContext
 {
     public bool IsAuthenticated { get; private set; } = false;
+    public string CurrentAccountId { get; private set; } = "";
     public UserRole CurrentRole { get; private set; } = UserRole.Member;
     public string CurrentBranchId { get; private set; } = "br-hcm-01";
     public string CurrentInstructorId { get; private set; } = "";
@@ -30,13 +31,12 @@ public sealed class CurrentUserContext : ICurrentUserContext
     public void SetAuthenticatedUser(PilatesStudio.Domain.Entities.UserAccount account)
     {
         IsAuthenticated = true;
+        CurrentAccountId = account.Id;
         CurrentRole = account.Role;
         CurrentBranchId = account.BranchId;
         _authenticatedDisplayName = account.FullName;
-        if (!string.IsNullOrWhiteSpace(account.LinkedMemberId))
-            CurrentMemberId = account.LinkedMemberId;
-        if (!string.IsNullOrWhiteSpace(account.LinkedInstructorId))
-            CurrentInstructorId = account.LinkedInstructorId;
+        CurrentMemberId = !string.IsNullOrWhiteSpace(account.LinkedMemberId) ? account.LinkedMemberId : "";
+        CurrentInstructorId = !string.IsNullOrWhiteSpace(account.LinkedInstructorId) ? account.LinkedInstructorId : "";
         OnContextChanged?.Invoke();
     }
 
@@ -67,6 +67,7 @@ public sealed class CurrentUserContext : ICurrentUserContext
     public void Logout()
     {
         IsAuthenticated = false;
+        CurrentAccountId = "";
         CurrentRole = UserRole.Member;
         CurrentMemberId = "";
         CurrentInstructorId = "";

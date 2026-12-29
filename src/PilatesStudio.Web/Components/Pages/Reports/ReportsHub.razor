@@ -1,4 +1,5 @@
 @page "/reports"
+@using System.Globalization
 @using System.Text
 @inject ICurrentUserContext UserContext
 @inject IStudioOperationsService OpsService
@@ -21,371 +22,654 @@
 else
 {
     var metrics = OpsService.GetDashboardMetrics(UserContext.CurrentBranchId);
-    var (periodFrom, periodTo, periodLabel) = ResolvePeriodRange();
-    var periodSessions = ScheduleService.GetSessions(UserContext.CurrentBranchId, fromDate: periodFrom, toDate: periodTo)
+    var (periodFrom, periodTo, periodLabel, prevFrom, prevTo, prevLabel) = ResolvePeriodRanges();
+
+    var allNonCancelledSessions = ScheduleService.GetSessions(UserContext.CurrentBranchId)
         .Where(s => !s.Session.IsCancelled)
         .ToList();
+
+    var periodSessions = allNonCancelledSessions
+        .Where(s => IsWithinPeriod(DateOnly.FromDateTime(s.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
+        .ToList();
+
+    var prevSessions = prevFrom.HasValue && prevTo.HasValue
+        ? allNonCancelledSessions
+            .Where(s => IsWithinPeriod(DateOnly.FromDateTime(s.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime), prevFrom, prevTo))
+            .ToList()
+        : new List<SessionViewDto>();
+
     var periodCapSum = periodSessions.Sum(s => s.Session.MaxCapacity);
     var periodBookedSum = periodSessions.Sum(s => s.ActiveBookingCount);
-    var periodOccupancyPct = ReportPeriod == "all"
+    double periodOccupancyPct = ReportPeriod == "all"
         ? metrics.OverallOccupancyPercent
-        : (periodCapSum > 0 ? Math.Min(100, (int)Math.Round(100.0 * periodBookedSum / periodCapSum)) : 0);
+        : (periodCapSum > 0 ? Math.Min(100.0, Math.Round(100.0 * periodBookedSum / periodCapSum, 1)) : 0.0);
+
+    double? prevOccupancyPct = null;
+    if (prevFrom.HasValue && prevTo.HasValue)
+    {
+        var prevCap = prevSessions.Sum(s => s.Session.MaxCapacity);
+        var prevBooked = prevSessions.Sum(s => s.ActiveBookingCount);
+        prevOccupancyPct = prevCap > 0 ? Math.Min(100.0, Math.Round(100.0 * prevBooked / prevCap, 1)) : 0.0;
+    }
 
     long periodCollectedVnd = metrics.CollectedRevenueVnd;
+    long? prevCollectedVnd = null;
     int periodOrdersCount = 0;
+
     if (canSeeRevenue)
     {
         var allOrders = OpsService.GetRegistrationOrders(UserContext.CurrentBranchId);
+        var allRefunds = OpsService.GetRefundRequests(UserContext.CurrentBranchId)
+            .Where(x => x.Refund.Status == RefundApprovalStatus.ApprovedAndRefunded)
+            .ToList();
+
         var filteredOrders = allOrders
             .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
             .ToList();
         periodOrdersCount = filteredOrders.Count;
+
         if (ReportPeriod != "all")
         {
-            var filteredRefunds = OpsService.GetRefundRequests(UserContext.CurrentBranchId)
-                .Where(x => x.Refund.Status == RefundApprovalStatus.ApprovedAndRefunded
-                    && IsWithinPeriod(DateOnly.FromDateTime(x.Refund.RequestedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
+            var filteredRefunds = allRefunds
+                .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Refund.RequestedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
                 .Sum(x => x.Refund.RefundAmountVnd);
             periodCollectedVnd = filteredOrders.Sum(x => x.Order.PaidAmountVnd) - filteredRefunds;
+
+            if (prevFrom.HasValue && prevTo.HasValue)
+            {
+                var prevOrdersPaid = allOrders
+                    .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), prevFrom, prevTo))
+                    .Sum(x => x.Order.PaidAmountVnd);
+                var prevRefundsSum = allRefunds
+                    .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Refund.RequestedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), prevFrom, prevTo))
+                    .Sum(x => x.Refund.RefundAmountVnd);
+                prevCollectedVnd = prevOrdersPaid - prevRefundsSum;
+            }
         }
     }
 
-    <div class="page-header">
+    var todayDate = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+    var activePackageCount = CrmService.GetAllMemberPackages(UserContext.CurrentBranchId)
+        .Count(x => !x.Package.IsFrozen && x.Package.RemainingSessions > 0 && x.Package.ExpiryDate >= todayDate);
+    var loyalMembersCount = canSeeRevenue
+        ? CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "LongTerm").Count
+        : 0;
+
+    var usedPct = metrics.TotalSessionsSold > 0
+        ? Math.Round(100.0 * metrics.TotalSessionsUsed / metrics.TotalSessionsSold, 1)
+        : 0.0;
+    var remPct = Math.Max(0.0, Math.Round(100.0 - usedPct, 1));
+
+    var timeSlots = new (string ShortName, string Label, int StartHour, int EndHour)[]
+    {
+        ("Ca Sáng", "Ca Sáng (06:00 – 11:00)", 6, 11),
+        ("Ca Trưa", "Ca Trưa (11:00 – 14:00)", 11, 14),
+        ("Ca Chiều", "Ca Chiều (14:00 – 17:00)", 14, 17),
+        ("Ca Tối", "Ca Tối (17:00 – 21:00)", 17, 22)
+    };
+    var slotStats = timeSlots.Select(slot =>
+    {
+        var matched = periodSessions
+            .Where(s =>
+            {
+                var hr = s.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).Hour;
+                return hr >= slot.StartHour && hr < slot.EndHour;
+            })
+            .ToList();
+        var capSum = matched.Sum(s => s.Session.MaxCapacity);
+        var bookedSum = matched.Sum(s => s.ActiveBookingCount);
+        var pct = capSum > 0 ? Math.Min(100.0, Math.Round(100.0 * bookedSum / capSum, 1)) : 0.0;
+        return (slot.ShortName, slot.Label, SessionCount: matched.Count, Booked: bookedSum, Capacity: capSum, Percent: pct);
+    }).ToList();
+
+    var topSlot = slotStats.Where(x => x.SessionCount > 0).OrderByDescending(x => x.Percent).FirstOrDefault();
+    var emptySlots = slotStats.Where(x => x.SessionCount == 0).Select(x => x.ShortName).ToList();
+    var slotSummarySentence = topSlot.SessionCount > 0
+        ? $"{topSlot.ShortName} đầy nhất ({FormatPct(topSlot.Percent)})" + (emptySlots.Count > 0 ? $", {string.Join(", ", emptySlots)} chưa có lớp trong kỳ." : ", tất cả các ca đều có lớp hoạt động.")
+        : "Chưa có buổi học nào được xếp trong kỳ đang xem.";
+
+    var rtOverview = RatingService.GetStudioRatingOverview(UserContext.CurrentBranchId);
+    var ratingSummarySentence = rtOverview.TotalRatingsCount > 0
+        ? $"Điểm TB lớp {FormatDecimal(rtOverview.AverageClassStars)}★ · Điểm TB HLV {FormatDecimal(rtOverview.AverageInstructorStars)}★ · Tỷ lệ phản hồi {FormatPct(rtOverview.ResponseRatePercent)} ({rtOverview.TotalRatingsCount} đánh giá)."
+        : "Chưa có đánh giá lớp học nào được ghi nhận.";
+
+    var instructors = ScheduleService.GetInstructors(UserContext.CurrentBranchId);
+    var instructorRows = instructors.Select(ins =>
+    {
+        var insSessions = periodSessions.Where(s => s.Session.InstructorId == ins.Id).ToList();
+        var students = insSessions.Sum(s => s.ActiveBookingCount);
+        var cap = insSessions.Sum(s => s.Session.MaxCapacity);
+        var occ = cap > 0 ? Math.Min(100.0, Math.Round(100.0 * students / cap, 1)) : 0.0;
+        var rt = RatingService.GetInstructorRatingSummary(ins.Id);
+        return (Instructor: ins, SessionCount: insSessions.Count, Students: students, Capacity: cap, Occupancy: occ, Rating: rt);
+    })
+    .OrderByDescending(x => x.SessionCount)
+    .ThenByDescending(x => x.Occupancy)
+    .ToList();
+
+    var redemptions = UserContext.CurrentRole == UserRole.Manager
+        ? OpsService.GetVoucherRedemptions()
+            .Where(r => IsWithinPeriod(DateOnly.FromDateTime(r.RedeemedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
+            .ToList()
+        : new List<VoucherRedemption>();
+
+    var comparisons = canSeeRevenue
+        ? OpsService.GetCustomerPeriodComparisons(UserContext.CurrentBranchId, CompareByQuarter).ToList()
+        : new List<PeriodCustomerComparisonDto>();
+
+    @* 1. HEADER & MENU THAO TÁC GỌN *@
+    <div class="page-header rpt-header">
         <div>
+            <div class="rpt-period-pill">
+                <span>Đang xem: <strong>@periodLabel</strong></span>
+                <span aria-hidden="true">·</span>
+                <span>@periodSessions.Count buổi lớp@(canSeeRevenue ? $" · {periodOrdersCount} phiếu thu" : "")</span>
+            </div>
             <h1>@(canSeeRevenue ? "Báo cáo doanh thu & Vận hành" : "Báo cáo Vận hành")</h1>
             <p class="page-subtitle">
-                @(canSeeRevenue
-                    ? "Tổng hợp doanh thu thực nhận, doanh thu theo buổi đã tập, tỷ lệ lấp đầy, điểm đánh giá 1–5 sao và hiệu quả Voucher"
-                    : "Tổng hợp tỷ lệ lấp đầy lớp học, số buổi tập đang hoạt động, hiệu suất giảng viên và điểm đánh giá học viên")
+                Nắm nhanh tình hình kinh doanh, lấp đầy lớp học và mở chi tiết từng nhóm khi cần đối soát.
             </p>
         </div>
+
         <div class="action-row">
-            <a class="btn btn-outline" href="ratings">Đánh giá lớp học</a>
-            @if (PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.AuditLog))
-            {
-                <a class="btn btn-outline" href="audit">Duyệt xóa &amp; Nhật ký</a>
-            }
-            <button type="button" class="btn btn-primary" @onclick="HandleExportCsvAsync">Tải báo cáo Excel (.csv)</button>
-        </div>
-    </div>
-
-    <div class="card" style="padding:12px 16px; margin-bottom:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <div style="font-size:13px; color:var(--text-muted);">
-                Kỳ dữ liệu đang xem: <strong style="color:var(--primary);">@periodLabel</strong>
-                <span>(@periodSessions.Count buổi lớp@(canSeeRevenue ? $" · {periodOrdersCount} phiếu thu" : ""))</span>
-            </div>
-            <div class="chip-group">
-                <button type="button" class="btn @(ReportPeriod == "this_month" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "this_month"'>Tháng này</button>
-                <button type="button" class="btn @(ReportPeriod == "last_month" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "last_month"'>Tháng trước</button>
-                <button type="button" class="btn @(ReportPeriod == "last_30d" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "last_30d"'>30 ngày qua</button>
-                <button type="button" class="btn @(ReportPeriod == "all" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ReportPeriod = "all"'>Tất cả thời gian</button>
-            </div>
-        </div>
-    </div>
-
-    @if (canSeeRevenue)
-    {
-        <h3>1. Tổng quan Doanh thu &amp; Số buổi tập</h3>
-        <div class="stat-grid">
-            <div class="stat-card">
-                <div class="stat-label">Doanh thu thực nhận (@periodLabel)</div>
-                <div class="stat-value">@periodCollectedVnd.ToString("N0") đ</div>
-                <div class="stat-note">Thực thu học phí trừ hoàn tiền (@periodOrdersCount phiếu)</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Doanh thu theo buổi đã tập</div>
-                <div class="stat-value" style="color:var(--info);">@metrics.RecognizedRevenueVnd.ToString("N0") đ</div>
-                <div class="stat-note">Tính theo @metrics.TotalSessionsUsed buổi tập đã sử dụng</div>
-            </div>
-            @{
-                var loyalMembersCount = CrmService.GetMemberSummaries(UserContext.CurrentBranchId, segmentFilter: "LongTerm").Count;
-            }
-            <div class="stat-card">
-                <div class="stat-label">Học viên gắn bó lâu dài</div>
-                <div class="stat-value" style="color:var(--primary);">@loyalMembersCount học viên</div>
-                <div class="stat-note"><a href="members/long-term">Xem theo thời gian &amp; số buổi →</a></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Buổi đã bán / Đã dùng / Còn tồn</div>
-                <div class="stat-value" style="font-size:20px;">@metrics.TotalSessionsSold / @metrics.TotalSessionsUsed / @metrics.TotalSessionsRemainingLiability</div>
-                <div class="stat-note">@metrics.TotalSessionsRemainingLiability buổi còn hiệu lực</div>
-            </div>
-        </div>
-    }
-
-    <h3>@(canSeeRevenue ? "2. Vận hành Lớp học, Giữ chân Học viên & Hiệu suất Giảng viên" : "Vận hành Lớp học & Hiệu suất Giảng viên")</h3>
-    <div class="stat-grid">
-        <div class="stat-card">
-            <div class="stat-label">Tỷ lệ lấp đầy lớp (@periodLabel)</div>
-            <div class="stat-value">@periodOccupancyPct%</div>
-            <div class="stat-note">Học viên tham dự ÷ Tổng sức chứa</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Tỷ lệ khách quay lại</div>
-            <div class="stat-value" style="color:var(--success);">@metrics.RetentionRatePercent%</div>
-            <div class="stat-note">Gia hạn gói trong 30 ngày sau hết hạn</div>
-        </div>
-        @{
-            var todayDate = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
-            var activePackageCount = CrmService.GetAllMemberPackages(UserContext.CurrentBranchId)
-                .Count(x => !x.Package.IsFrozen && x.Package.RemainingSessions > 0 && x.Package.ExpiryDate >= todayDate);
-        }
-        <div class="stat-card">
-            <div class="stat-label">Gói tập đang hoạt động</div>
-            <div class="stat-value">@activePackageCount</div>
-            <div class="stat-note">Còn buổi tập &amp; trong thời hạn</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Tỷ lệ No-show & Hủy muộn</div>
-            <div class="stat-value" style="color:var(--danger);">@metrics.NoShowAndLateCancelPercent%</div>
-            <div class="stat-note">Giảm nhờ nhắc lịch tự động 24h & 2h</div>
-        </div>
-    </div>
-
-    <div class="two-col">
-        <div class="card">
-            <h3 style="margin-top:0;">📊 Biểu đồ Tỷ lệ Sử dụng vs Tồn dư Buổi tập & Lấp đầy theo Khung giờ</h3>
-            @{
-                var usedPct = metrics.TotalSessionsSold > 0 ? (int)Math.Round(100.0 * metrics.TotalSessionsUsed / metrics.TotalSessionsSold) : 0;
-                var remPct = 100 - usedPct;
-            }
-            <div style="margin-bottom:14px;">
-                <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:4px;">
-                    <span>Buổi tập đã sử dụng (@metrics.TotalSessionsUsed buổi – @usedPct%)</span>
-                    <span>Buổi tập còn tồn (@metrics.TotalSessionsRemainingLiability buổi – @remPct%)</span>
-                </div>
-                <div style="height:22px; background:var(--surface-alt); border-radius:99px; overflow:hidden; display:flex;">
-                    <div style="width:@(usedPct)%; background:var(--primary);"></div>
-                    <div style="width:@(remPct)%; background:var(--accent);"></div>
-                </div>
-            </div>
-
-            <h4>Tỷ lệ lấp đầy theo khung giờ (@periodLabel)</h4>
-            @{
-                var allBranchSessions = periodSessions;
-                var timeSlots = new (string Label, int StartHour, int EndHour)[]
-                {
-                    ("Ca Sáng (06:00 – 11:00)", 6, 11),
-                    ("Ca Trưa (11:00 – 14:00)", 11, 14),
-                    ("Ca Chiều (14:00 – 17:00)", 14, 17),
-                    ("Ca Tối (17:00 – 21:00)", 17, 22)
-                };
-            }
-            @foreach (var slot in timeSlots)
-            {
-                var matched = allBranchSessions
-                    .Where(s =>
+            <details class="row-more-menu">
+                <summary class="btn btn-outline btn-sm">Thao tác ▾</summary>
+                <div class="row-more-popover">
+                    <a class="row-more-item" style="text-decoration:none; display:block;" href="ratings">Đánh giá lớp học</a>
+                    @if (PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.AuditLog))
                     {
-                        var hr = s.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).Hour;
-                        return hr >= slot.StartHour && hr < slot.EndHour;
-                    })
-                    .ToList();
-                var capSum = matched.Sum(s => s.Session.MaxCapacity);
-                var bookedSum = matched.Sum(s => s.ActiveBookingCount);
-                var pct = capSum > 0 ? Math.Min(100, (int)Math.Round(100.0 * bookedSum / capSum)) : 0;
+                        <a class="row-more-item" style="text-decoration:none; display:block;" href="audit">Duyệt xóa &amp; Nhật ký</a>
+                    }
+                </div>
+            </details>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="HandleExportCsvAsync">
+                Tải báo cáo Excel (.csv)
+            </button>
+        </div>
+    </div>
 
-                <div style="margin-bottom:10px;">
-                    <div style="display:flex; justify-content:space-between; font-size:12.5px;">
-                        <span>@slot.Label <span style="color:var(--text-muted);">(@matched.Count lớp · @bookedSum/@capSum chỗ)</span></span>
-                        <strong>@pct%</strong>
-                    </div>
-                    <div style="height:10px; background:var(--surface-alt); border-radius:99px; overflow:hidden; margin-top:3px;">
-                        <div style="width:@(pct)%; height:100%; background:@(pct >= 80 ? "var(--success)" : "var(--primary)");"></div>
+    @* 2. BỘ LỌC KỲ DỮ LIỆU DUY NHẤT (ÁP DỤNG TOÀN TRANG) *@
+    <div class="rpt-filter-bar" role="region" aria-label="Chọn kỳ dữ liệu báo cáo">
+        <div class="chip-group">
+            <button type="button" class="btn @(ReportPeriod == "this_month" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ChangePeriodAsync("this_month")'>Tháng này</button>
+            <button type="button" class="btn @(ReportPeriod == "last_month" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ChangePeriodAsync("last_month")'>Tháng trước</button>
+            <button type="button" class="btn @(ReportPeriod == "last_30d" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ChangePeriodAsync("last_30d")'>30 ngày qua</button>
+            <button type="button" class="btn @(ReportPeriod == "all" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => ChangePeriodAsync("all")'>Tất cả thời gian</button>
+        </div>
+        @if (IsLoadingPeriod)
+        {
+            <span class="rpt-loading-hint">Đang cập nhật số liệu kỳ...</span>
+        }
+    </div>
+
+    @* 3. DẢI TÓM TẮT 4 KPI QUAN TRỌNG NHẤT CHO QUẢN LÝ HẰNG NGÀY *@
+    <section class="rpt-kpi-strip @(IsLoadingPeriod ? "is-loading" : "")" aria-label="Chỉ số tóm tắt chính">
+        @if (canSeeRevenue)
+        {
+            var revDelta = FormatRevenueDelta(periodCollectedVnd, prevCollectedVnd, prevLabel);
+            <article class="rpt-kpi-card">
+                <div class="rpt-kpi-label">Doanh thu thực nhận</div>
+                <div class="rpt-kpi-value">@FormatVnd(periodCollectedVnd)</div>
+                <div class="rpt-kpi-delta @revDelta.ToneClass">@revDelta.Text</div>
+            </article>
+        }
+        else
+        {
+            <article class="rpt-kpi-card">
+                <div class="rpt-kpi-label">Gói tập đang hoạt động</div>
+                <div class="rpt-kpi-value">@activePackageCount gói</div>
+                <div class="rpt-kpi-delta">Còn buổi tập &amp; trong thời hạn</div>
+            </article>
+        }
+
+        @{
+            var occDelta = FormatPointsDelta(periodOccupancyPct, prevOccupancyPct, prevLabel);
+        }
+        <article class="rpt-kpi-card">
+            <div class="rpt-kpi-label">Tỷ lệ lấp đầy lớp</div>
+            <div class="rpt-kpi-value">@FormatPct(periodOccupancyPct)</div>
+            <div class="rpt-kpi-delta @occDelta.ToneClass">
+                @(periodSessions.Count == 0 ? "Chưa có lớp trong kỳ" : occDelta.Text)
+            </div>
+        </article>
+
+        <article class="rpt-kpi-card">
+            <div class="rpt-kpi-label">Tỷ lệ No-show &amp; Hủy muộn</div>
+            <div class="rpt-kpi-value @(metrics.NoShowAndLateCancelPercent > 15 ? "is-danger" : "")">@FormatPct(metrics.NoShowAndLateCancelPercent)</div>
+            <div class="rpt-kpi-delta">
+                @(metrics.NoShowAndLateCancelPercent <= 10 ? "Mức ổn định (≤ 10%)" : "Cần tăng cường nhắc lịch 24h & 2h")
+            </div>
+        </article>
+
+        <article class="rpt-kpi-card">
+            <div class="rpt-kpi-label">Buổi tập còn tồn</div>
+            <div class="rpt-kpi-value">@metrics.TotalSessionsRemainingLiability.ToString("N0", ViCulture) buổi</div>
+            <div class="rpt-kpi-delta">Đã bán @metrics.TotalSessionsSold · Đã dùng @metrics.TotalSessionsUsed</div>
+        </article>
+    </section>
+
+    @* 4. BIỂU ĐỒ CHÍNH DUY NHẤT + 2 DÒNG TÓM TẮT NHANH *@
+    <section class="card rpt-main-chart-card">
+        <div class="rpt-section-head">
+            <div>
+                <h2 class="rpt-section-title">Tỷ lệ sử dụng &amp; Tồn dư buổi tập</h2>
+                <p class="rpt-section-desc">Đối chiếu tổng buổi tập đã sử dụng với số buổi còn hiệu lực của toàn bộ học viên.</p>
+            </div>
+        </div>
+
+        @if (metrics.TotalSessionsSold == 0)
+        {
+            <div class="rpt-empty-note">Chưa có dữ liệu buổi tập nào được bán trong hệ thống.</div>
+        }
+        else
+        {
+            <div class="rpt-bar-meta">
+                <span>Đã sử dụng: <strong>@metrics.TotalSessionsUsed buổi (@FormatPct(usedPct))</strong></span>
+                <span>Còn tồn: <strong>@metrics.TotalSessionsRemainingLiability buổi (@FormatPct(remPct))</strong></span>
+            </div>
+            <div class="rpt-main-bar" role="img" aria-label="Đã sử dụng @FormatPct(usedPct), còn tồn @FormatPct(remPct)">
+                <div class="rpt-main-bar-used" style="width:@(usedPct.ToString("0.#", CultureInfo.InvariantCulture))%;"></div>
+                <div class="rpt-main-bar-rem" style="width:@(remPct.ToString("0.#", CultureInfo.InvariantCulture))%;"></div>
+            </div>
+        }
+
+        <div class="rpt-quick-takeaways">
+            <div class="rpt-takeaway-line">
+                <span class="rpt-takeaway-tag">Khung giờ</span>
+                <span>@slotSummarySentence</span>
+            </div>
+            <div class="rpt-takeaway-line">
+                <span class="rpt-takeaway-tag">Đánh giá</span>
+                <span>@ratingSummarySentence</span>
+            </div>
+        </div>
+    </section>
+
+    @* 5. CÁC NHÓM CHI TIẾT THU GỌN (MẶC ĐỊNH ĐÓNG — BẤM ĐỂ MỞ) *@
+    <div class="rpt-accordion-stack">
+
+        @* NHÓM 1: CHỈ SỐ TÀI CHÍNH & GIỮ CHÂN HỌC VIÊN *@
+        @{
+            var grp1Open = ExpandedSections.Contains("finance-retention");
+            var grp1Title = canSeeRevenue
+                ? "Chỉ số tài chính & Giữ chân học viên (5 chỉ số)"
+                : "Chỉ số giữ chân học viên & Gói tập (2 chỉ số)";
+        }
+        <section class="card rpt-accordion @(grp1Open ? "is-open" : "")">
+            <button type="button" class="rpt-acc-trigger" @onclick='() => ToggleSection("finance-retention")' aria-expanded="@grp1Open">
+                <div>
+                    <strong>@grp1Title</strong>
+                    <span>@(canSeeRevenue
+                        ? $"Doanh thu theo buổi {FormatVnd(metrics.RecognizedRevenueVnd)} · Tỷ lệ quay lại {FormatPct(metrics.RetentionRatePercent)} · {activePackageCount} gói hoạt động"
+                        : $"Tỷ lệ quay lại {FormatPct(metrics.RetentionRatePercent)} · {activePackageCount} gói hoạt động")</span>
+                </div>
+                <span class="rpt-acc-chevron" aria-hidden="true">@(grp1Open ? "▴" : "▾")</span>
+            </button>
+            @if (grp1Open)
+            {
+                <div class="rpt-acc-body">
+                    <div class="rpt-subkpi-grid">
+                        @if (canSeeRevenue)
+                        {
+                            <div class="rpt-subkpi">
+                                <div class="rpt-kpi-label">Doanh thu theo buổi đã tập</div>
+                                <div class="rpt-subkpi-val">@FormatVnd(metrics.RecognizedRevenueVnd)</div>
+                                <div class="rpt-kpi-delta">Tính theo @metrics.TotalSessionsUsed buổi tập đã sử dụng</div>
+                            </div>
+                            <div class="rpt-subkpi">
+                                <div class="rpt-kpi-label">Buổi đã bán / Đã dùng / Còn tồn</div>
+                                <div class="rpt-subkpi-val">@metrics.TotalSessionsSold / @metrics.TotalSessionsUsed / @metrics.TotalSessionsRemainingLiability</div>
+                                <div class="rpt-kpi-delta">@metrics.TotalSessionsRemainingLiability buổi còn hiệu lực</div>
+                            </div>
+                            <div class="rpt-subkpi">
+                                <div class="rpt-kpi-label">Học viên gắn bó lâu dài</div>
+                                <div class="rpt-subkpi-val">@loyalMembersCount học viên</div>
+                                <div class="rpt-kpi-delta"><a href="members/long-term">Xem theo thời gian &amp; số buổi →</a></div>
+                            </div>
+                        }
+                        <div class="rpt-subkpi">
+                            <div class="rpt-kpi-label">Tỷ lệ khách quay lại</div>
+                            <div class="rpt-subkpi-val is-positive">@FormatPct(metrics.RetentionRatePercent)</div>
+                            <div class="rpt-kpi-delta">Gia hạn gói trong 30 ngày sau hết hạn</div>
+                        </div>
+                        <div class="rpt-subkpi">
+                            <div class="rpt-kpi-label">Gói tập đang hoạt động</div>
+                            <div class="rpt-subkpi-val">@activePackageCount gói</div>
+                            <div class="rpt-kpi-delta">Còn buổi tập &amp; trong thời hạn</div>
+                        </div>
                     </div>
                 </div>
             }
-        </div>
+        </section>
 
-        <div class="card">
-            <h3 style="margin-top:0;">Hiệu suất Giảng viên</h3>
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Giảng viên</th>
-                            <th>Số lớp phụ trách</th>
-                            <th>Tổng lượt học viên</th>
-                            <th>Tỷ lệ lấp đầy TB</th>
-                            <th>Điểm đánh giá</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+        @* NHÓM 2: LẤP ĐẦY THEO KHUNG GIỜ & PHÂN BỐ ĐIỂM ĐÁNH GIÁ *@
+        @{
+            var grp2Open = ExpandedSections.Contains("slots-ratings");
+        }
+        <section class="card rpt-accordion @(grp2Open ? "is-open" : "")">
+            <button type="button" class="rpt-acc-trigger" @onclick='() => ToggleSection("slots-ratings")' aria-expanded="@grp2Open">
+                <div>
+                    <strong>Tỷ lệ lấp đầy theo khung giờ &amp; Điểm đánh giá (4 ca · 1–5 sao)</strong>
+                    <span>@slotSummarySentence</span>
+                </div>
+                <span class="rpt-acc-chevron" aria-hidden="true">@(grp2Open ? "▴" : "▾")</span>
+            </button>
+            @if (grp2Open)
+            {
+                <div class="rpt-acc-body rpt-two-pane">
+                    <div>
+                        <h3 class="rpt-pane-title">Tỷ lệ lấp đầy theo ca (@periodLabel)</h3>
+                        @foreach (var slot in slotStats)
                         {
-                            var sessions = ScheduleService.GetSessions(UserContext.CurrentBranchId, fromDate: periodFrom, toDate: periodTo, instructorId: ins.Id)
-                                .Where(s => !s.Session.IsCancelled)
-                                .ToList();
-                            var students = sessions.Sum(s => s.ActiveBookingCount);
-                            var cap = sessions.Sum(s => s.Session.MaxCapacity);
-                            var occ = cap > 0 ? (int)Math.Round(100.0 * students / cap) : 0;
-                            var rt = RatingService.GetInstructorRatingSummary(ins.Id);
-                            <tr>
-                                <td><strong>@ins.FullName</strong></td>
-                                <td>@sessions.Count buổi</td>
-                                <td><strong>@students lượt HV</strong></td>
-                                <td>
-                                    <span class="badge @(occ >= 70 ? "badge-open" : "badge-info")">@occ%</span>
-                                </td>
-                                <td>
-                                    @if (rt is not null && rt.HasEnoughRatingsForBadge)
+                            <div class="rpt-slot-row">
+                                <div class="rpt-slot-head">
+                                    <span>@slot.Label</span>
+                                    @if (slot.SessionCount == 0)
                                     {
-                                        <span class="badge badge-open">@rt.AverageInstructorStars.ToString("0.0") ★ (@rt.TotalRatingsCount ĐG)</span>
+                                        <span class="rpt-muted-note">Ca này chưa có lớp trong kỳ</span>
                                     }
                                     else
                                     {
-                                        <span class="badge badge-muted">Chưa đủ 3 ĐG (@(rt?.TotalRatingsCount ?? 0)/3)</span>
+                                        <strong>@FormatPct(slot.Percent) <small>(@slot.SessionCount lớp · @slot.Booked/@slot.Capacity chỗ)</small></strong>
                                     }
-                                </td>
-                            </tr>
+                                </div>
+                                @if (slot.SessionCount > 0)
+                                {
+                                    <div class="rpt-mini-bar">
+                                        <div class="rpt-mini-bar-fill @(slot.Percent >= 75 ? "is-positive" : "")" style="width:@(slot.Percent.ToString("0.#", CultureInfo.InvariantCulture))%;"></div>
+                                    </div>
+                                }
+                            </div>
                         }
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    var rtOverview = RatingService.GetStudioRatingOverview(UserContext.CurrentBranchId);
-
-    <div class="two-col" style="margin-top:16px;">
-        <div class="card">
-            <h3 style="margin-top:0;">Phân bố Điểm Đánh giá Lớp học (1–5 Sao)</h3>
-            <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
-                Điểm TB lớp: <strong>@rtOverview.AverageClassStars.ToString("0.0")★</strong> ·
-                Điểm TB HLV: <strong>@rtOverview.AverageInstructorStars.ToString("0.0")★</strong> ·
-                Tỷ lệ phản hồi: <strong>@rtOverview.ResponseRatePercent%</strong> (@rtOverview.TotalRatingsCount/@rtOverview.TotalAttendedBookingsCount lượt Có mặt)
-            </div>
-            @for (var star = 5; star >= 1; star--)
-            {
-                var count = rtOverview.StarDistribution.GetValueOrDefault(star, 0);
-                var pct = rtOverview.TotalRatingsCount > 0 ? (int)Math.Round(100.0 * count / rtOverview.TotalRatingsCount) : 0;
-                <div style="margin-bottom:8px;">
-                    <div style="display:flex; justify-content:space-between; font-size:12.5px;">
-                        <span><strong>@star ★</strong></span>
-                        <span>@count lượt (@pct%)</span>
                     </div>
-                    <div style="height:10px; background:var(--surface-alt); border-radius:99px; overflow:hidden; margin-top:3px;">
-                        <div style="width:@(pct)%; height:100%; background:@(star <= 2 ? "var(--danger)" : "var(--accent)");"></div>
+
+                    <div>
+                        <h3 class="rpt-pane-title">Phân bố điểm đánh giá lớp học (1–5 sao)</h3>
+                        @if (rtOverview.TotalRatingsCount == 0)
+                        {
+                            <div class="rpt-empty-note">Chưa có lượt đánh giá nào từ học viên.</div>
+                        }
+                        else
+                        {
+                            <div class="rpt-muted-note" style="margin-bottom:10px;">
+                                Điểm TB lớp: <strong>@FormatDecimal(rtOverview.AverageClassStars)★</strong> ·
+                                Điểm TB HLV: <strong>@FormatDecimal(rtOverview.AverageInstructorStars)★</strong> ·
+                                Phản hồi: <strong>@FormatPct(rtOverview.ResponseRatePercent)</strong> (@rtOverview.TotalRatingsCount/@rtOverview.TotalAttendedBookingsCount lượt)
+                            </div>
+                            @for (var star = 5; star >= 1; star--)
+                            {
+                                var count = rtOverview.StarDistribution.GetValueOrDefault(star, 0);
+                                var pct = rtOverview.TotalRatingsCount > 0 ? Math.Round(100.0 * count / rtOverview.TotalRatingsCount, 1) : 0.0;
+                                <div class="rpt-slot-row">
+                                    <div class="rpt-slot-head">
+                                        <span><strong>@star ★</strong></span>
+                                        <span>@count lượt (@FormatPct(pct))</span>
+                                    </div>
+                                    <div class="rpt-mini-bar">
+                                        <div class="rpt-mini-bar-fill @(star <= 2 ? "is-danger" : "is-positive")" style="width:@(pct.ToString("0.#", CultureInfo.InvariantCulture))%;"></div>
+                                    </div>
+                                </div>
+                            }
+                        }
                     </div>
                 </div>
             }
-        </div>
+        </section>
 
+        @* NHÓM 3: HIỆU SUẤT GIẢNG VIÊN (4 CỘT GỌN, BẤM DÒNG XEM CHI TIẾT, MẶC ĐỊNH 4 DÒNG) *@
+        @{
+            var grp3Open = ExpandedSections.Contains("instructors");
+            var visibleInstructors = ShowAllInstructors ? instructorRows : instructorRows.Take(4).ToList();
+        }
+        <section class="card rpt-accordion @(grp3Open ? "is-open" : "")">
+            <button type="button" class="rpt-acc-trigger" @onclick='() => ToggleSection("instructors")' aria-expanded="@grp3Open">
+                <div>
+                    <strong>Hiệu suất Giảng viên (@instructorRows.Count giảng viên)</strong>
+                    <span>Số lớp phụ trách, tỷ lệ lấp đầy trung bình và điểm đánh giá trong kỳ @periodLabel</span>
+                </div>
+                <span class="rpt-acc-chevron" aria-hidden="true">@(grp3Open ? "▴" : "▾")</span>
+            </button>
+            @if (grp3Open)
+            {
+                <div class="rpt-acc-body">
+                    @if (instructorRows.Count == 0)
+                    {
+                        <div class="rpt-empty-note">Chưa có giảng viên nào được phân công trong chi nhánh này.</div>
+                    }
+                    else
+                    {
+                        <div class="rpt-muted-note" style="margin-bottom:8px;">Bấm vào một dòng giảng viên để xem tổng lượt học viên và sức chứa chi tiết.</div>
+                        <table class="data-table rpt-responsive-table">
+                            <thead>
+                                <tr>
+                                    <th>Giảng viên</th>
+                                    <th>Lớp phụ trách</th>
+                                    <th>Tỷ lệ lấp đầy TB</th>
+                                    <th>Điểm đánh giá</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in visibleInstructors)
+                                {
+                                    var isRowExpanded = ExpandedInstructorId == row.Instructor.Id;
+                                    <tr class="rpt-clickable-row @(isRowExpanded ? "is-selected" : "")"
+                                        @onclick="() => ToggleInstructorRow(row.Instructor.Id)">
+                                        <td data-label="Giảng viên">
+                                            <strong>@row.Instructor.FullName</strong>
+                                            <span class="rpt-row-hint">@(isRowExpanded ? "▴" : "▾")</span>
+                                        </td>
+                                        <td data-label="Lớp phụ trách">@row.SessionCount buổi</td>
+                                        <td data-label="Tỷ lệ lấp đầy TB">
+                                            <span class="badge @(row.Occupancy >= 70 ? "badge-open" : "badge-muted")">@FormatPct(row.Occupancy)</span>
+                                        </td>
+                                        <td data-label="Điểm đánh giá">
+                                            @if (row.Rating is not null && row.Rating.HasEnoughRatingsForBadge)
+                                            {
+                                                <span class="badge badge-open">@FormatDecimal(row.Rating.AverageInstructorStars) ★</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge badge-muted">Chưa đủ 3 ĐG (@(row.Rating?.TotalRatingsCount ?? 0)/3)</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                    @if (isRowExpanded)
+                                    {
+                                        <tr class="rpt-detail-row">
+                                            <td colspan="4">
+                                                <div class="rpt-inline-detail">
+                                                    <span>Tổng lượt học viên: <strong>@row.Students lượt</strong></span>
+                                                    <span>Tổng sức chứa: <strong>@row.Capacity chỗ</strong></span>
+                                                    <span>Số lượt đánh giá: <strong>@(row.Rating?.TotalRatingsCount ?? 0) lượt</strong></span>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+
+                        @if (instructorRows.Count > 4)
+                        {
+                            <div class="rpt-more-wrap">
+                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowAllInstructors = !ShowAllInstructors">
+                                    @(ShowAllInstructors ? "Thu gọn danh sách" : $"Xem thêm {instructorRows.Count - 4} giảng viên")
+                                </button>
+                            </div>
+                        }
+                    }
+                </div>
+            }
+        </section>
+
+        @* NHÓM 4: HIỆU QUẢ MÃ ƯU ĐÃI (VOUCHER) *@
         @if (UserContext.CurrentRole == UserRole.Manager)
         {
-            var redemptions = OpsService.GetVoucherRedemptions()
-                .Where(r => IsWithinPeriod(DateOnly.FromDateTime(r.RedeemedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
-                .ToList();
-            <div class="card">
-                <h3 style="margin-top:0;">Hiệu quả Mã ưu đãi (Voucher)</h3>
-                <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
-                    Tổng lượt áp dụng: <strong>@redemptions.Count lượt</strong> ·
-                    Tổng tiền ưu đãi đã giảm: <strong style="color:var(--success);">@redemptions.Sum(r => r.DiscountAmountVnd).ToString("N0") VNĐ</strong>
-                </div>
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Mã Voucher</th>
-                                <th>Học viên</th>
-                                <th>Phiếu ĐK</th>
-                                <th>Tiền giảm</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var r in redemptions)
+            var grp4Open = ExpandedSections.Contains("vouchers");
+            var visibleRedemptions = ShowAllVouchers ? redemptions : redemptions.Take(5).ToList();
+            var totalDiscountVnd = redemptions.Sum(r => r.DiscountAmountVnd);
+            <section class="card rpt-accordion @(grp4Open ? "is-open" : "")">
+                <button type="button" class="rpt-acc-trigger" @onclick='() => ToggleSection("vouchers")' aria-expanded="@grp4Open">
+                    <div>
+                        <strong>Hiệu quả Mã ưu đãi (Voucher) (@redemptions.Count lượt)</strong>
+                        <span>@(redemptions.Count > 0 ? $"Tổng ưu đãi đã giảm trong kỳ: {FormatVnd(totalDiscountVnd)}" : "Chưa có mã ưu đãi nào được áp dụng trong kỳ")</span>
+                    </div>
+                    <span class="rpt-acc-chevron" aria-hidden="true">@(grp4Open ? "▴" : "▾")</span>
+                </button>
+                @if (grp4Open)
+                {
+                    <div class="rpt-acc-body">
+                        @if (redemptions.Count == 0)
+                        {
+                            <div class="rpt-empty-note">Chưa có mã ưu đãi nào được áp dụng trong kỳ @periodLabel.</div>
+                        }
+                        else
+                        {
+                            <table class="data-table rpt-responsive-table">
+                                <thead>
+                                    <tr>
+                                        <th>Mã Voucher</th>
+                                        <th>Học viên</th>
+                                        <th>Phiếu ĐK</th>
+                                        <th>Tiền giảm</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var r in visibleRedemptions)
+                                    {
+                                        <tr>
+                                            <td data-label="Mã Voucher"><code>@r.VoucherCode</code></td>
+                                            <td data-label="Học viên">@r.MemberName</td>
+                                            <td data-label="Phiếu ĐK"><code>@r.OrderId</code></td>
+                                            <td data-label="Tiền giảm"><strong class="is-positive">−@FormatVnd(r.DiscountAmountVnd)</strong></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+
+                            @if (redemptions.Count > 5)
                             {
-                                <tr>
-                                    <td><code>@r.VoucherCode</code></td>
-                                    <td>@r.MemberName</td>
-                                    <td><code>@r.OrderId</code></td>
-                                    <td><strong style="color:var(--success);">−@r.DiscountAmountVnd.ToString("N0") đ</strong></td>
-                                </tr>
+                                <div class="rpt-more-wrap">
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowAllVouchers = !ShowAllVouchers">
+                                        @(ShowAllVouchers ? "Thu gọn" : $"Xem thêm {redemptions.Count - 5} lượt áp dụng")
+                                    </button>
+                                </div>
                             }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+                        }
+                    </div>
+                }
+            </section>
+        }
+
+        @* NHÓM 5: SO SÁNH TĂNG TRƯỞNG KHÁCH HÀNG (MoM / QoQ) *@
+        @if (canSeeRevenue)
+        {
+            var grp5Open = ExpandedSections.Contains("growth");
+            var visibleComparisons = ShowAllComparisons ? comparisons : comparisons.TakeLast(5).ToList();
+            <section class="card rpt-accordion @(grp5Open ? "is-open" : "")">
+                <button type="button" class="rpt-acc-trigger" @onclick='() => ToggleSection("growth")' aria-expanded="@grp5Open">
+                    <div>
+                        <strong>So sánh Tăng trưởng Khách hàng (@(CompareByQuarter ? "Theo Quý · QoQ" : "Theo Tháng · MoM"))</strong>
+                        <span>Đối chiếu học viên mới, học viên đang tập, tỷ lệ quay lại gia hạn và tỷ lệ ngưng tập</span>
+                    </div>
+                    <span class="rpt-acc-chevron" aria-hidden="true">@(grp5Open ? "▴" : "▾")</span>
+                </button>
+                @if (grp5Open)
+                {
+                    <div class="rpt-acc-body">
+                        <div class="rpt-acc-toolbar">
+                            <span class="rpt-muted-note">Hiển thị @visibleComparisons.Count / @comparisons.Count kỳ gần nhất</span>
+                            <div class="chip-group">
+                                <button type="button" class="chip-btn @(!CompareByQuarter ? "active" : "")" @onclick="() => { CompareByQuarter = false; ShowAllComparisons = false; }">
+                                    Theo Tháng (MoM)
+                                </button>
+                                <button type="button" class="chip-btn @(CompareByQuarter ? "active" : "")" @onclick="() => { CompareByQuarter = true; ShowAllComparisons = false; }">
+                                    Theo Quý (QoQ)
+                                </button>
+                            </div>
+                        </div>
+
+                        @if (comparisons.Count == 0)
+                        {
+                            <div class="rpt-empty-note">Chưa có đủ dữ liệu lịch sử để so sánh giữa các kỳ.</div>
+                        }
+                        else
+                        {
+                            <table class="data-table rpt-responsive-table">
+                                <thead>
+                                    <tr>
+                                        <th>Kỳ</th>
+                                        <th>Học viên mới</th>
+                                        <th>Học viên Active</th>
+                                        <th>Tỷ lệ Gia hạn</th>
+                                        <th>Tỷ lệ Ngưng tập</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in visibleComparisons)
+                                    {
+                                        <tr>
+                                            <td data-label="Kỳ"><strong>@row.PeriodLabel</strong></td>
+                                            <td data-label="Học viên mới">
+                                                <strong>@row.NewMembersCount</strong>
+                                                @if (row.NewMembersDeltaVsPrev.HasValue)
+                                                {
+                                                    <span class="rpt-inline-delta @(row.NewMembersDeltaVsPrev.Value >= 0 ? "is-positive" : "is-danger")">
+                                                        (@(row.NewMembersDeltaVsPrev.Value >= 0 ? $"+{row.NewMembersDeltaVsPrev.Value}" : row.NewMembersDeltaVsPrev.Value.ToString()))
+                                                    </span>
+                                                }
+                                            </td>
+                                            <td data-label="Học viên Active">
+                                                <strong>@row.ActiveMembersCount</strong>
+                                                @if (row.ActiveGrowthPercentVsPrev.HasValue)
+                                                {
+                                                    <span class="rpt-inline-delta @(row.ActiveGrowthPercentVsPrev.Value >= 0 ? "is-positive" : "is-danger")">
+                                                        @(row.ActiveGrowthPercentVsPrev.Value >= 0 ? $"+{FormatPct(row.ActiveGrowthPercentVsPrev.Value)}" : $"-{FormatPct(Math.Abs(row.ActiveGrowthPercentVsPrev.Value))}")
+                                                    </span>
+                                                }
+                                            </td>
+                                            <td data-label="Tỷ lệ Gia hạn">
+                                                <strong class="is-positive">@FormatPct(row.RetentionRatePercent)</strong>
+                                                @if (row.RetentionDeltaPointsVsPrev.HasValue)
+                                                {
+                                                    <span class="rpt-inline-delta @(row.RetentionDeltaPointsVsPrev.Value >= 0 ? "is-positive" : "is-danger")">
+                                                        (@(row.RetentionDeltaPointsVsPrev.Value >= 0 ? $"+{FormatPct(row.RetentionDeltaPointsVsPrev.Value)}" : $"-{FormatPct(Math.Abs(row.RetentionDeltaPointsVsPrev.Value))}"))
+                                                    </span>
+                                                }
+                                            </td>
+                                            <td data-label="Tỷ lệ Ngưng tập"><span class="rpt-muted-note">@FormatPct(row.DormantOrChurnPercent)</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+
+                            @if (comparisons.Count > 5)
+                            {
+                                <div class="rpt-more-wrap">
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowAllComparisons = !ShowAllComparisons">
+                                        @(ShowAllComparisons ? "Thu gọn (5 kỳ gần nhất)" : $"Xem thêm ({comparisons.Count} kỳ)")
+                                    </button>
+                                </div>
+                            }
+                        }
+                    </div>
+                }
+            </section>
         }
     </div>
-
-    @if (canSeeRevenue)
-    {
-        var comparisons = OpsService.GetCustomerPeriodComparisons(UserContext.CurrentBranchId, CompareByQuarter);
-        <div class="card" style="margin-top:16px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-                <div>
-                    <h3 style="margin:0;">So sánh Tỷ lệ &amp; Tăng trưởng Khách hàng giữa các @(CompareByQuarter ? "Quý (QoQ)" : "Tháng (MoM)")</h3>
-                    <div style="font-size:12.5px; color:var(--text-muted);">
-                        Đối chiếu số khách mới, học viên đang tập (Active), tỷ lệ chuyển đổi tập thử và tỷ lệ quay lại gia hạn
-                    </div>
-                </div>
-                <div class="chip-group">
-                    <button type="button" class="chip-btn @(!CompareByQuarter ? "active" : "")" @onclick="() => CompareByQuarter = false">
-                        Theo Tháng (MoM)
-                    </button>
-                    <button type="button" class="chip-btn @(CompareByQuarter ? "active" : "")" @onclick="() => CompareByQuarter = true">
-                        Theo Quý (QoQ)
-                    </button>
-                </div>
-            </div>
-
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Kỳ</th>
-                            <th>Học viên mới</th>
-                            <th>Học viên Active (Tăng trưởng)</th>
-                            <th>Tỷ lệ Khách lâu dài / Gia hạn</th>
-                            <th>Tỷ lệ Ngưng tập</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var row in comparisons)
-                        {
-                            <tr>
-                                <td><strong>@row.PeriodLabel</strong></td>
-                                <td>
-                                    <strong>@row.NewMembersCount</strong>
-                                    @if (row.NewMembersDeltaVsPrev.HasValue)
-                                    {
-                                        <span style="font-size:11.5px; margin-left:4px; color:@(row.NewMembersDeltaVsPrev.Value >= 0 ? "var(--success)" : "var(--danger)");">
-                                            (@(row.NewMembersDeltaVsPrev.Value >= 0 ? $"+{row.NewMembersDeltaVsPrev.Value}" : row.NewMembersDeltaVsPrev.Value.ToString()))
-                                        </span>
-                                    }
-                                </td>
-                                <td>
-                                    <strong>@row.ActiveMembersCount</strong>
-                                    @if (row.ActiveGrowthPercentVsPrev.HasValue)
-                                    {
-                                        <span class="badge @(row.ActiveGrowthPercentVsPrev.Value >= 0 ? "badge-open" : "badge-full")" style="margin-left:6px;">
-                                            @(row.ActiveGrowthPercentVsPrev.Value >= 0 ? $"▲ +{row.ActiveGrowthPercentVsPrev.Value}%" : $"▼ {row.ActiveGrowthPercentVsPrev.Value}%")
-                                        </span>
-                                    }
-                                </td>
-                                <td>
-                                    <strong style="color:var(--success);">@row.RetentionRatePercent%</strong>
-                                    @if (row.RetentionDeltaPointsVsPrev.HasValue)
-                                    {
-                                        <span style="font-size:11.5px; margin-left:4px; color:@(row.RetentionDeltaPointsVsPrev.Value >= 0 ? "var(--success)" : "var(--danger)");">
-                                            (@(row.RetentionDeltaPointsVsPrev.Value >= 0 ? $"+{row.RetentionDeltaPointsVsPrev.Value}%" : $"{row.RetentionDeltaPointsVsPrev.Value}%"))
-                                        </span>
-                                    }
-                                </td>
-                                <td><span style="color:var(--text-muted);">@row.DormantOrChurnPercent%</span></td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    }
 }
 
 @code {
+    private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
+
+    private string ReportPeriod { get; set; } = "this_month";
+    private bool IsLoadingPeriod { get; set; }
     private bool CompareByQuarter { get; set; }
-    private string ReportPeriod { get; set; } = "all";
+    private HashSet<string> ExpandedSections { get; } = new(StringComparer.OrdinalIgnoreCase);
+    private string? ExpandedInstructorId { get; set; }
+    private bool ShowAllInstructors { get; set; }
+    private bool ShowAllVouchers { get; set; }
+    private bool ShowAllComparisons { get; set; }
 
     protected override void OnInitialized()
     {
@@ -394,32 +678,92 @@ else
 
     private void Refresh() => InvokeAsync(StateHasChanged);
 
-    private (DateOnly? From, DateOnly? To, string Label) ResolvePeriodRange()
+    private async Task ChangePeriodAsync(string period)
     {
-        var today = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
-        return ReportPeriod switch
-        {
-            "this_month" => (
-                new DateOnly(today.Year, today.Month, 1),
-                new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month)),
-                $"Tháng {today:MM/yyyy}"),
-            "last_month" => ResolveLastMonth(today),
-            "last_30d" => (today.AddDays(-29), today, "30 ngày qua"),
-            _ => (null, null, "Tất cả thời gian")
-        };
+        if (ReportPeriod == period) return;
+        IsLoadingPeriod = true;
+        StateHasChanged();
+        await Task.Delay(120);
+        ReportPeriod = period;
+        ShowAllVouchers = false;
+        IsLoadingPeriod = false;
     }
 
-    private static (DateOnly? From, DateOnly? To, string Label) ResolveLastMonth(DateOnly today)
+    private void ToggleSection(string key)
     {
-        var prev = today.AddMonths(-1);
-        return (
-            new DateOnly(prev.Year, prev.Month, 1),
-            new DateOnly(prev.Year, prev.Month, DateTime.DaysInMonth(prev.Year, prev.Month)),
-            $"Tháng {prev:MM/yyyy}");
+        if (!ExpandedSections.Add(key))
+            ExpandedSections.Remove(key);
+    }
+
+    private void ToggleInstructorRow(string instructorId)
+    {
+        ExpandedInstructorId = ExpandedInstructorId == instructorId ? null : instructorId;
+    }
+
+    private (DateOnly? From, DateOnly? To, string Label, DateOnly? PrevFrom, DateOnly? PrevTo, string PrevLabel) ResolvePeriodRanges()
+    {
+        var today = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+        if (ReportPeriod == "this_month")
+        {
+            var from = new DateOnly(today.Year, today.Month, 1);
+            var to = new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
+            var prevMonth = today.AddMonths(-1);
+            var pFrom = new DateOnly(prevMonth.Year, prevMonth.Month, 1);
+            var pTo = new DateOnly(prevMonth.Year, prevMonth.Month, DateTime.DaysInMonth(prevMonth.Year, prevMonth.Month));
+            return (from, to, $"Tháng {today:MM/yyyy}", pFrom, pTo, $"Tháng {prevMonth:MM/yyyy}");
+        }
+        if (ReportPeriod == "last_month")
+        {
+            var prev = today.AddMonths(-1);
+            var from = new DateOnly(prev.Year, prev.Month, 1);
+            var to = new DateOnly(prev.Year, prev.Month, DateTime.DaysInMonth(prev.Year, prev.Month));
+            var prev2 = today.AddMonths(-2);
+            var pFrom = new DateOnly(prev2.Year, prev2.Month, 1);
+            var pTo = new DateOnly(prev2.Year, prev2.Month, DateTime.DaysInMonth(prev2.Year, prev2.Month));
+            return (from, to, $"Tháng {prev:MM/yyyy}", pFrom, pTo, $"Tháng {prev2:MM/yyyy}");
+        }
+        if (ReportPeriod == "last_30d")
+        {
+            var from = today.AddDays(-29);
+            var pFrom = from.AddDays(-30);
+            var pTo = from.AddDays(-1);
+            return (from, today, "30 ngày qua", pFrom, pTo, "30 ngày trước đó");
+        }
+        return (null, null, "Tất cả thời gian", null, null, "");
     }
 
     private static bool IsWithinPeriod(DateOnly date, DateOnly? from, DateOnly? to)
         => (!from.HasValue || date >= from.Value) && (!to.HasValue || date <= to.Value);
+
+    private static string FormatVnd(long amount)
+        => $"{amount.ToString("N0", ViCulture)} đ";
+
+    private static string FormatPct(double value)
+        => $"{Math.Round(value, 1).ToString("0.#", ViCulture)}%";
+
+    private static string FormatDecimal(double value)
+        => value.ToString("0.0", ViCulture);
+
+    private static (string Text, string ToneClass) FormatRevenueDelta(long current, long? prev, string prevLabel)
+    {
+        if (!prev.HasValue) return ("Tổng lũy kế toàn bộ thời gian", "");
+        if (prev.Value == 0)
+            return current > 0 ? ($"Phát sinh mới so với {prevLabel}", "is-positive") : ($"Chưa có giao dịch trong kỳ", "");
+        var diffPct = Math.Round((current - prev.Value) * 100.0 / Math.Abs(prev.Value), 1);
+        return diffPct >= 0
+            ? ($"+{FormatPct(diffPct)} so với {prevLabel}", "is-positive")
+            : ($"-{FormatPct(Math.Abs(diffPct))} so với {prevLabel}", "is-danger");
+    }
+
+    private static (string Text, string ToneClass) FormatPointsDelta(double current, double? prev, string prevLabel)
+    {
+        if (!prev.HasValue) return ("Trung bình toàn thời gian", "");
+        var diff = Math.Round(current - prev.Value, 1);
+        if (Math.Abs(diff) < 0.1) return ($"Đi ngang so với {prevLabel}", "");
+        return diff > 0
+            ? ($"+{FormatPct(diff)} so với {prevLabel}", "is-positive")
+            : ($"-{FormatPct(Math.Abs(diff))} so với {prevLabel}", "is-danger");
+    }
 
     private async Task HandleExportCsvAsync()
     {
@@ -450,4 +794,3 @@ else
         UserContext.OnContextChanged -= Refresh;
     }
 }
-

@@ -343,8 +343,8 @@ public sealed class AccountService : IAccountService
 
         var normalized = NormalizePhone(key);
         var acc = _store.UserAccounts.FirstOrDefault(a =>
-            NormalizePhone(a.LoginPhone).Equals(normalized, StringComparison.OrdinalIgnoreCase) ||
-            a.Email.Equals(key, StringComparison.OrdinalIgnoreCase));
+            NormalizePhone(a.LoginPhone ?? "").Equals(normalized, StringComparison.OrdinalIgnoreCase) ||
+            (a.Email ?? "").Trim().Equals(key, StringComparison.OrdinalIgnoreCase));
 
         if (acc is null)
             return ServiceResult<UserAccount>.Fail("Tài khoản không tồn tại trong hệ thống.");
@@ -352,15 +352,35 @@ public sealed class AccountService : IAccountService
         if (acc.IsLocked)
             return ServiceResult<UserAccount>.Fail("Tài khoản đang bị khóa. Vui lòng liên hệ Quản lý.");
 
+        var nowUtc = DateTimeOffset.UtcNow;
+        if (acc.LockoutEndUtc.HasValue && acc.LockoutEndUtc.Value > nowUtc)
+        {
+            var remainingMins = Math.Max(1, (int)Math.Ceiling((acc.LockoutEndUtc.Value - nowUtc).TotalMinutes));
+            return ServiceResult<UserAccount>.Fail($"Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau {remainingMins} phút.");
+        }
+
         if (!VerifyPassword(password, acc.PasswordHash, out var needsUpgrade))
-            return ServiceResult<UserAccount>.Fail("Mật khẩu không chính xác.");
+        {
+            acc.FailedLoginAttempts++;
+            if (acc.FailedLoginAttempts >= 5)
+            {
+                acc.LockoutEndUtc = nowUtc.AddMinutes(15);
+                acc.FailedLoginAttempts = 0;
+                _store.MarkChanged("users");
+                return ServiceResult<UserAccount>.Fail("Bạn đã nhập sai mật khẩu 5 lần liên tiếp. Tài khoản tạm khóa 15 phút để bảo vệ an toàn.");
+            }
+            _store.MarkChanged("users");
+            return ServiceResult<UserAccount>.Fail($"Mật khẩu không chính xác (còn {5 - acc.FailedLoginAttempts} lần thử trước khi tạm khóa 15 phút).");
+        }
 
         if (needsUpgrade)
         {
             acc.PasswordHash = HashPassword(password);
         }
 
-        acc.LastLoginAtUtc = DateTimeOffset.UtcNow;
+        acc.FailedLoginAttempts = 0;
+        acc.LockoutEndUtc = null;
+        acc.LastLoginAtUtc = nowUtc;
         _store.MarkChanged("users");
         _user.SetAuthenticatedUser(acc);
 
@@ -723,7 +743,7 @@ public sealed class AccountService : IAccountService
 
     private void RecordAudit(string action, string entityType, string entityId, string reason, string beforeVal, string afterVal)
     {
-        _store.AuditLogs.Add(new AuditLogEntry
+        _store.AppendAuditLog(new AuditLogEntry
         {
             BranchId = _user.CurrentBranchId,
             ActorName = _user.CurrentActorName,

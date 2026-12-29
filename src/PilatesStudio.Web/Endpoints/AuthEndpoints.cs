@@ -21,7 +21,7 @@ public static class AuthEndpoints
                 role = acc.Role.ToString(),
                 fullName = acc.FullName
             });
-        });
+        }).RequireRateLimiting("auth-strict");
 
         return endpoints;
     }

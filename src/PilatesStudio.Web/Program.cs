@@ -39,6 +39,13 @@ builder.Services
 var app = builder.Build();
 app.TriggerFirestoreStartupSync();
 
+// Đợi xả hết hàng đợi ghi Firestore (tối đa 15 giây) trước khi tắt container (DATA-001)
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    var fs = app.Services.GetRequiredService<PilatesStudio.Infrastructure.Persistence.FirestoreSyncService>();
+    fs.FlushPendingWritesAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+});
+
 app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())

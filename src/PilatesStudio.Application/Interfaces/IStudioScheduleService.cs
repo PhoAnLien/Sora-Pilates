@@ -14,6 +14,7 @@ public interface IStudioScheduleService
     IReadOnlyList<SessionLedgerEntry> GetMemberSessionLedger(string memberId);
     IReadOnlyList<AuditLogEntry> GetAuditLogs(int take = 50);
     PagedResult<AuditLogEntry> GetAuditLogsPaged(int page, int pageSize) => GetAuditLogs(1000).ToPaged(page, pageSize);
+    string ExportAuditLogTxt();
     IReadOnlyList<DateOnly> GetHolidays();
 
     IReadOnlyList<SessionViewDto> GetSessions(

@@ -82,6 +82,10 @@ public class UserAccount : AuditableEntity
     [MaxLength(250)]
     public string? LockReason { get; set; }
 
+    public int FailedLoginAttempts { get; set; }
+
+    public DateTimeOffset? LockoutEndUtc { get; set; }
+
     public DateTimeOffset? LastPasswordChangedAtUtc { get; set; }
 
     public DateTimeOffset? LastLoginAtUtc { get; set; }

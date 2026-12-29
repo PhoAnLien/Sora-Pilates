@@ -1,7 +1,9 @@
 @page "/booking/my-bookings"
 @using PilatesStudio.Web.Endpoints
+@using PilatesStudio.Infrastructure.Services
 @inject ICurrentUserContext UserContext
 @inject IStudioScheduleService ScheduleService
+@inject InMemoryStudioStore StudioStore
 @inject SoraDialogService Dialog
 @implements IDisposable
 
@@ -43,12 +45,16 @@
 
 @if (upcomingBookings.Count > 0)
 {
+    var calendarToken = CalendarEndpoints.EnsureMemberCalendarToken(targetMemberId, StudioStore);
     <div class="card" style="border:1.5px solid var(--accent); background:var(--accent-soft); margin-bottom:16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
             <h3 style="margin:0; color:var(--primary);">Lịch tập &amp; Phòng tập sắp tới của bạn</h3>
-            <a class="btn btn-outline btn-sm" href="/api/calendar/member/@(targetMemberId).ics" target="_blank">
-                Tải toàn bộ lịch (.ics)
-            </a>
+            @if (!string.IsNullOrWhiteSpace(calendarToken))
+            {
+                <a class="btn btn-outline btn-sm" href="/api/calendar/feed/@(calendarToken).ics" target="_blank">
+                    Tải toàn bộ lịch (.ics)
+                </a>
+            }
         </div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap:10px;">
             @foreach (var item in upcomingBookings)

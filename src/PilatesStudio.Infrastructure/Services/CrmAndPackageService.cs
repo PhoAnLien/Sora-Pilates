@@ -763,6 +763,8 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
 
                 var member = _store.Members.FirstOrDefault(m => m.Id == pkg.MemberId);
                 if (member is null) return ServiceResult<bool>.Fail("Không tìm thấy hồ sơ hội viên của gói tập này.");
+                if (_user.CurrentRole != UserRole.Manager && !string.Equals(member.BranchId, _user.CurrentBranchId, StringComparison.OrdinalIgnoreCase))
+                    return ServiceResult<bool>.Fail("Bảo mật: Không được bảo lưu gói tập của học viên thuộc chi nhánh khác.");
                 var today = todayNow;
                 var oldExpiry = pkg.ExpiryDate;
 
@@ -871,6 +873,8 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                 var before = pkg.RemainingSessions;
                 var member = _store.Members.FirstOrDefault(m => m.Id == pkg.MemberId);
                 if (member is null) return ServiceResult<bool>.Fail("Không tìm thấy hồ sơ hội viên của gói tập này.");
+                if (_user.CurrentRole != UserRole.Manager && !string.Equals(member.BranchId, _user.CurrentBranchId, StringComparison.OrdinalIgnoreCase))
+                    return ServiceResult<bool>.Fail("Bảo mật: Không được bảo lưu gói tập của học viên thuộc chi nhánh khác.");
                 pkg.RemainingSessions += req.DeltaSessions;
 
                 // Ghi dòng bất biến vào Sổ buổi tập (Số dư = Tổng các dòng trong Ledger)
@@ -1038,7 +1042,7 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
 
     private void RecordAudit(string action, string entityType, string entityId, string reason, string beforeVal, string afterVal)
     {
-        _store.AuditLogs.Add(new AuditLogEntry
+        _store.AppendAuditLog(new AuditLogEntry
         {
             BranchId = _user.CurrentBranchId,
             ActorName = _user.CurrentActorName,

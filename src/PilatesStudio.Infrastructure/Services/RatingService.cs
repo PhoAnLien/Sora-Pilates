@@ -292,7 +292,7 @@ public sealed class RatingService : IRatingService
                 followUp.HandledBy = _user.CurrentActorName;
                 followUp.UpdatedAtUtc = _user.SimulatedNow.ToUniversalTime();
 
-                _store.AuditLogs.Add(new AuditLogEntry
+                _store.AppendAuditLog(new AuditLogEntry
                 {
                     BranchId = _user.CurrentBranchId,
                     ActorName = _user.CurrentActorName,
@@ -334,7 +334,7 @@ public sealed class RatingService : IRatingService
                 rating.HiddenReason = hide ? Sanitize(reason) : null;
                 rating.HiddenBy = hide ? _user.CurrentActorName : null;
 
-                _store.AuditLogs.Add(new AuditLogEntry
+                _store.AppendAuditLog(new AuditLogEntry
                 {
                     BranchId = _user.CurrentBranchId,
                     ActorName = _user.CurrentActorName,

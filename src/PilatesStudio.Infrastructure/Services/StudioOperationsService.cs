@@ -792,6 +792,201 @@ public sealed class StudioOperationsService : IStudioOperationsService
         return OpenXmlExcelBuilder.BuildSingleSheetWorkbook("Danh sach Voucher", rows.Count, columns);
     }
 
+    // =========================================================================
+    // ƯU ĐÃI TỰ ĐỘNG THEO TỪNG GÓI HOẶC TOÀN BỘ GÓI (STUDIO PROMOTIONS)
+    // =========================================================================
+
+    public IReadOnlyList<StudioPromotion> GetStudioPromotions(bool onlyActive = false)
+    {
+        var today = DateOnly.FromDateTime(_user.SimulatedNow.DateTime);
+        lock (_store.SyncLock)
+        {
+            var q = _store.StudioPromotions.Where(p => !p.IsDeleted);
+            if (onlyActive)
+                q = q.Where(p => p.IsEffectiveOn(today));
+            return q.OrderByDescending(p => p.IsActive).ThenByDescending(p => p.CreatedAtUtc).ToList();
+        }
+    }
+
+    public StudioPromotion? GetBestActivePromotionForPackage(string packageDefinitionId)
+    {
+        var def = _store.PackageDefinitions.FirstOrDefault(p => p.Id == packageDefinitionId);
+        if (def is null) return null;
+
+        var today = DateOnly.FromDateTime(_user.SimulatedNow.DateTime);
+        lock (_store.SyncLock)
+        {
+            return _store.StudioPromotions
+                .Where(p => p.IsEffectiveOn(today)
+                    && (p.ApplyToAllPackages || string.Equals(p.TargetPackageDefinitionId, packageDefinitionId, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(p => p.CalculateDiscount(def.PriceVnd))
+                .FirstOrDefault();
+        }
+    }
+
+    public ServiceResult<string> SaveStudioPromotion(SaveStudioPromotionRequest req)
+    {
+        try
+        {
+            PermissionMatrix.EnforceWrite(_user.CurrentRole, AppFeature.VoucherManagement, "Tạo/cập nhật ưu đãi tự động theo gói");
+
+            var cleanName = Sanitize(req.Name);
+            if (string.IsNullOrWhiteSpace(cleanName))
+                return ServiceResult<string>.Fail("Vui lòng nhập tên chương trình ưu đãi.");
+            if (req.DiscountValue <= 0)
+                return ServiceResult<string>.Fail("Mức giảm phải lớn hơn 0.");
+            if (req.DiscountType == VoucherDiscountType.Percent && req.DiscountValue > 100)
+                return ServiceResult<string>.Fail("Phần trăm giảm không được vượt quá 100%.");
+            if (req.ValidFrom > req.ValidUntil)
+                return ServiceResult<string>.Fail("Ngày bắt đầu ưu đãi không được sau ngày kết thúc.");
+            if (!req.ApplyToAllPackages && string.IsNullOrWhiteSpace(req.TargetPackageDefinitionId))
+                return ServiceResult<string>.Fail("Vui lòng chọn gói tập áp dụng hoặc chọn áp dụng cho tất cả gói.");
+
+            var discountDesc = req.DiscountType == VoucherDiscountType.Percent
+                ? $"giảm {req.DiscountValue}%" + (req.MaxDiscountVnd > 0 ? $" (tối đa {req.MaxDiscountVnd:N0} đ)" : "")
+                : $"giảm {req.DiscountValue:N0} đ";
+
+            lock (_store.SyncLock)
+            {
+                var targetPkgName = req.ApplyToAllPackages
+                    ? "tất cả gói tập"
+                    : (_store.PackageDefinitions.FirstOrDefault(p => p.Id == req.TargetPackageDefinitionId)?.Name ?? "gói tập đã chọn");
+
+                var announcement = string.IsNullOrWhiteSpace(req.AnnouncementText)
+                    ? $"SORA Pilates đang áp dụng chương trình '{cleanName}' ({discountDesc}) cho {targetPkgName} từ {req.ValidFrom:dd/MM/yyyy} đến {req.ValidUntil:dd/MM/yyyy}. Ưu đãi tự động trừ ngay khi đăng ký gói!"
+                    : Sanitize(req.AnnouncementText);
+
+                StudioPromotion promo;
+                var isNew = string.IsNullOrWhiteSpace(req.ExistingPromotionId);
+                if (isNew)
+                {
+                    promo = new StudioPromotion
+                    {
+                        Id = $"prm-{Guid.NewGuid().ToString("N")[..7]}",
+                        Name = cleanName,
+                        AnnouncementText = announcement,
+                        ApplyToAllPackages = req.ApplyToAllPackages,
+                        TargetPackageDefinitionId = req.ApplyToAllPackages ? null : req.TargetPackageDefinitionId,
+                        DiscountType = req.DiscountType,
+                        DiscountValue = req.DiscountValue,
+                        MaxDiscountVnd = req.DiscountType == VoucherDiscountType.Percent ? Math.Max(0, req.MaxDiscountVnd) : req.DiscountValue,
+                        ValidFrom = req.ValidFrom,
+                        ValidUntil = req.ValidUntil,
+                        IsActive = req.IsActive,
+                        AllowStackWithVoucher = req.AllowStackWithVoucher,
+                        CreatedBy = _user.CurrentActorName,
+                        CreatedAtUtc = _user.SimulatedNow.ToUniversalTime()
+                    };
+                    _store.StudioPromotions.Insert(0, promo);
+                }
+                else
+                {
+                    var existing = _store.StudioPromotions.FirstOrDefault(p => p.Id == req.ExistingPromotionId);
+                    if (existing is null) return ServiceResult<string>.Fail("Không tìm thấy chương trình ưu đãi.");
+
+                    existing.Name = cleanName;
+                    existing.AnnouncementText = announcement;
+                    existing.ApplyToAllPackages = req.ApplyToAllPackages;
+                    existing.TargetPackageDefinitionId = req.ApplyToAllPackages ? null : req.TargetPackageDefinitionId;
+                    existing.DiscountType = req.DiscountType;
+                    existing.DiscountValue = req.DiscountValue;
+                    existing.MaxDiscountVnd = req.DiscountType == VoucherDiscountType.Percent ? Math.Max(0, req.MaxDiscountVnd) : req.DiscountValue;
+                    existing.ValidFrom = req.ValidFrom;
+                    existing.ValidUntil = req.ValidUntil;
+                    existing.IsActive = req.IsActive;
+                    existing.AllowStackWithVoucher = req.AllowStackWithVoucher;
+                    existing.UpdatedBy = _user.CurrentActorName;
+                    existing.UpdatedAtUtc = _user.SimulatedNow.ToUniversalTime();
+                    promo = existing;
+                }
+
+                // Tùy chọn gửi thông báo tự động vào Hộp thư của toàn bộ học viên khi bật ưu đãi
+                var notifiedCount = 0;
+                if (req.BroadcastToMembers && promo.IsActive)
+                {
+                    var activeMembers = _store.Members.Where(m => !m.IsDeleted && m.BranchId == _user.CurrentBranchId).ToList();
+                    foreach (var m in activeMembers)
+                    {
+                        _store.NotificationLogs.Insert(0, new NotificationLog
+                        {
+                            BranchId = _user.CurrentBranchId,
+                            EventType = NotificationEventType.PackageExpiringSoon,
+                            Channel = NotificationChannel.InAppPush,
+                            RecipientName = m.FullName,
+                            RecipientContact = string.IsNullOrWhiteSpace(m.Email) ? m.Phone : m.Email,
+                            Content = announcement,
+                            DeliveryStatus = "Delivered",
+                            CostVnd = 0,
+                            SentAtUtc = _user.SimulatedNow.ToUniversalTime()
+                        });
+                        notifiedCount++;
+                    }
+                }
+
+                RecordAudit(
+                    isNew ? "CREATE_STUDIO_PROMOTION" : "UPDATE_STUDIO_PROMOTION",
+                    "StudioPromotion",
+                    promo.Id,
+                    $"Thiết lập ưu đãi tự động '{promo.Name}' ({discountDesc}) cho {targetPkgName}",
+                    isNew ? "Chưa có" : promo.Name,
+                    $"{promo.Name} ({promo.ValidFrom:dd/MM}–{promo.ValidUntil:dd/MM/yyyy})");
+
+                _store.MarkChanged("studioPromotions", "notificationLogs", "auditLogs");
+                var notifySuffix = notifiedCount > 0 ? $" và đã gửi thông báo tới {notifiedCount} khách hàng." : ".";
+                return ServiceResult<string>.Ok(promo.Id, $"Đã lưu ưu đãi tự động '{promo.Name}' ({discountDesc} cho {targetPkgName}){notifySuffix}");
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<string>.Fail(ex.Message);
+        }
+    }
+
+    public ServiceResult<bool> ToggleStudioPromotion(string promotionId, bool isActive)
+    {
+        try
+        {
+            PermissionMatrix.EnforceWrite(_user.CurrentRole, AppFeature.VoucherManagement, "Bật/tắt ưu đãi tự động");
+            lock (_store.SyncLock)
+            {
+                var promo = _store.StudioPromotions.FirstOrDefault(p => p.Id == promotionId);
+                if (promo is null) return ServiceResult<bool>.Fail("Không tìm thấy chương trình ưu đãi.");
+                promo.IsActive = isActive;
+                promo.UpdatedBy = _user.CurrentActorName;
+                promo.UpdatedAtUtc = _user.SimulatedNow.ToUniversalTime();
+                RecordAudit("TOGGLE_STUDIO_PROMOTION", "StudioPromotion", promo.Id, isActive ? "Bật ưu đãi tự động" : "Tạm dừng ưu đãi tự động", (!isActive).ToString(), isActive.ToString());
+                _store.MarkChanged("studioPromotions", "auditLogs");
+                return ServiceResult<bool>.Ok(true, isActive ? $"Đã bật ưu đãi '{promo.Name}'." : $"Đã tạm dừng ưu đãi '{promo.Name}'.");
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<bool>.Fail(ex.Message);
+        }
+    }
+
+    public ServiceResult<bool> DeleteStudioPromotion(string promotionId)
+    {
+        try
+        {
+            PermissionMatrix.EnforceWrite(_user.CurrentRole, AppFeature.VoucherManagement, "Xóa ưu đãi tự động");
+            lock (_store.SyncLock)
+            {
+                var promo = _store.StudioPromotions.FirstOrDefault(p => p.Id == promotionId);
+                if (promo is null) return ServiceResult<bool>.Fail("Không tìm thấy chương trình ưu đãi.");
+                _store.StudioPromotions.Remove(promo);
+                _store.MarkDeleted("studioPromotions", promo.Id);
+                RecordAudit("DELETE_STUDIO_PROMOTION", "StudioPromotion", promo.Id, $"Xóa ưu đãi tự động '{promo.Name}'", promo.Name, "Deleted");
+                _store.MarkChanged("studioPromotions", "auditLogs");
+                return ServiceResult<bool>.Ok(true, $"Đã xóa ưu đãi '{promo.Name}'.");
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<bool>.Fail(ex.Message);
+        }
+    }
+
     public (long TuitionVnd, long DiscountVnd, long VatVnd, long FinalVnd, string PromoNote) CalculateRegistrationPrice(
         string packageDefinitionId, string? voucherCode, bool includeVat, string? memberId = null)
     {
@@ -799,9 +994,46 @@ public sealed class StudioOperationsService : IStudioOperationsService
         if (def is null) return (0, 0, 0, 0, "Chưa chọn gói tập");
 
         var tuition = def.PriceVnd;
+        var autoPromo = GetBestActivePromotionForPackage(packageDefinitionId);
+        var autoDiscount = autoPromo?.CalculateDiscount(tuition) ?? 0;
+
         var val = ValidateVoucher(voucherCode, packageDefinitionId, memberId);
-        var discount = val.IsValid ? val.DiscountVnd : 0;
-        var note = val.Message;
+        var voucherDiscount = val.IsValid ? val.DiscountVnd : 0;
+
+        long discount;
+        string note;
+
+        if (autoPromo is not null && autoDiscount > 0)
+        {
+            if (voucherDiscount > 0)
+            {
+                if (autoPromo.AllowStackWithVoucher)
+                {
+                    discount = Math.Min(tuition, autoDiscount + voucherDiscount);
+                    note = $"Ưu đãi '{autoPromo.Name}' (−{autoDiscount:N0} đ) + Voucher '{voucherCode?.Trim().ToUpperInvariant()}' (−{voucherDiscount:N0} đ)";
+                }
+                else if (voucherDiscount >= autoDiscount)
+                {
+                    discount = voucherDiscount;
+                    note = val.Message;
+                }
+                else
+                {
+                    discount = autoDiscount;
+                    note = $"Tự động áp ưu đãi '{autoPromo.Name}' (−{autoDiscount:N0} đ)";
+                }
+            }
+            else
+            {
+                discount = autoDiscount;
+                note = $"Tự động áp ưu đãi '{autoPromo.Name}' (−{autoDiscount:N0} đ)";
+            }
+        }
+        else
+        {
+            discount = voucherDiscount;
+            note = val.Message;
+        }
 
         var afterDiscount = Math.Max(0, tuition - discount);
         var vat = includeVat ? afterDiscount * 8 / 100 : 0;
@@ -986,6 +1218,8 @@ public sealed class StudioOperationsService : IStudioOperationsService
             {
                 var order = _store.RegistrationOrders.FirstOrDefault(o => o.Id == orderId);
                 if (order is null) return ServiceResult<bool>.Fail("Không tìm thấy phiếu đăng ký.");
+                if (_user.CurrentRole != UserRole.Manager && !string.Equals(order.BranchId, _user.CurrentBranchId, StringComparison.OrdinalIgnoreCase))
+                    return ServiceResult<bool>.Fail("Bảo mật: Không được thao tác phiếu đăng ký của chi nhánh khác.");
 
                 if (order.DebtAmountVnd <= 0)
                     return ServiceResult<bool>.Fail("Phiếu đăng ký này không còn công nợ.");
@@ -1811,7 +2045,7 @@ public sealed class StudioOperationsService : IStudioOperationsService
 
     private void RecordAudit(string action, string entityType, string entityId, string reason, string beforeVal, string afterVal)
     {
-        _store.AuditLogs.Add(new AuditLogEntry
+        _store.AppendAuditLog(new AuditLogEntry
         {
             BranchId = _user.CurrentBranchId,
             ActorName = _user.CurrentActorName,

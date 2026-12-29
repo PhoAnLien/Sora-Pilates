@@ -1,6 +1,7 @@
 @page "/vouchers"
 @inject ICurrentUserContext UserContext
 @inject IStudioOperationsService OpsService
+@inject ICrmAndPackageService CrmService
 @inject SoraDialogService Dialog
 @inject IJSRuntime JS
 @implements IDisposable
@@ -17,6 +18,8 @@ else
     var pagedSessions = dispenseSessions.ToPaged(SessionPage, SessionPageSize);
     var redemptions = OpsService.GetVoucherRedemptions(campaignKey: SelectedCampaignForHistory);
     var pagedRedemptions = redemptions.ToPaged(RedemptionPage, RedemptionPageSize);
+    var promotions = OpsService.GetStudioPromotions();
+    var packageCatalog = CrmService.GetPackageCatalog();
 
     <div class="page-header">
         <div>
@@ -59,6 +62,11 @@ else
                         class="btn @(ActiveTab == "redemptions" ? "btn-primary" : "btn-outline") btn-sm"
                         @onclick='() => ActiveTab = "redemptions"'>
                     3. Lịch sử sử dụng (@redemptions.Count)
+                </button>
+                <button type="button"
+                        class="btn @(ActiveTab == "promotions" ? "btn-primary" : "btn-outline") btn-sm"
+                        @onclick='() => ActiveTab = "promotions"'>
+                    4. Ưu đãi tự động theo gói (@promotions.Count)
                 </button>
             </div>
             <span style="font-size:12px; color:var(--text-muted);">
@@ -372,6 +380,157 @@ else
         </div>
     }
 
+    @* TAB 4: ƯU ĐÃI TỰ ĐỘNG THEO TỪNG GÓI HOẶC TOÀN BỘ GÓI *@
+    else if (ActiveTab == "promotions")
+    {
+        <div class="two-col">
+            <div class="card">
+                <h3 style="margin-top:0;">@(string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId) ? "Tạo Ưu đãi tự động mới" : "Cập nhật Ưu đãi tự động")</h3>
+                <p style="font-size:12.5px; color:var(--text-muted); margin-top:0;">
+                    Ưu đãi tự động hiển thị thông báo trên bảng giá &amp; tự trừ tiền khi khách tự mua trên web hoặc nhân viên đăng ký hộ tại quầy.
+                </p>
+
+                <div class="form-grid">
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Tên chương trình ưu đãi *</label>
+                        <input class="form-control" @bind="PromoForm.Name" placeholder="VD: Ưu đãi Chào Hè 15% / Giảm 300k gói 1-4..." />
+                    </div>
+
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Phạm vi áp dụng</label>
+                        <select class="form-control" value="@(PromoForm.ApplyToAllPackages ? "__ALL__" : (PromoForm.TargetPackageDefinitionId ?? ""))" @onchange="OnPromoScopeChanged">
+                            <option value="__ALL__">Áp dụng cho TẤT CẢ gói tập tại Studio</option>
+                            @foreach (var pkg in packageCatalog)
+                            {
+                                <option value="@pkg.Id">Chỉ áp dụng cho: @pkg.Name (@pkg.PriceVnd.ToString("N0") đ)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Kiểu giảm giá</label>
+                        <select class="form-control" @bind="PromoForm.DiscountType">
+                            <option value="@VoucherDiscountType.Percent">Giảm theo phần trăm (%)</option>
+                            <option value="@VoucherDiscountType.FixedAmountVnd">Giảm số tiền cố định (VNĐ)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>@(PromoForm.DiscountType == VoucherDiscountType.Percent ? "Mức giảm (%) *" : "Số tiền giảm (VNĐ) *")</label>
+                        <input type="number" class="form-control" min="1" @bind="PromoForm.DiscountValue" />
+                    </div>
+
+                    @if (PromoForm.DiscountType == VoucherDiscountType.Percent)
+                    {
+                        <div class="form-group">
+                            <label>Giảm tối đa (VNĐ, 0 = không giới hạn)</label>
+                            <input type="number" class="form-control" min="0" step="50000" @bind="PromoForm.MaxDiscountVnd" />
+                        </div>
+                    }
+
+                    <div class="form-group">
+                        <label>Hiệu lực từ ngày *</label>
+                        <input type="date" class="form-control" @bind="PromoForm.ValidFrom" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Đến hết ngày *</label>
+                        <input type="date" class="form-control" @bind="PromoForm.ValidUntil" />
+                    </div>
+
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Nội dung thông báo hiển thị cho khách (để trống để tự sinh)</label>
+                        <textarea class="form-control" rows="2" @bind="PromoForm.AnnouncementText" placeholder="VD: Giảm ngay 15% khi đăng ký gói tập trong tháng này..."></textarea>
+                    </div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; font-size:13px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="PromoForm.AllowStackWithVoucher" />
+                        Cho phép cộng dồn khi khách có thêm mã Voucher
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="PromoForm.BroadcastToMembers" />
+                        Gửi ngay thông báo ưu đãi vào Hộp thư của toàn bộ khách hàng
+                    </label>
+                </div>
+
+                <div class="action-row" style="margin-top:14px;">
+                    <button type="button" class="btn btn-primary" @onclick="HandleSavePromotion">
+                        @(string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId) ? "Lưu & Áp dụng ưu đãi" : "Lưu cập nhật")
+                    </button>
+                    @if (!string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId))
+                    {
+                        <button type="button" class="btn btn-outline" @onclick="ResetPromoForm">Hủy sửa</button>
+                    }
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 style="margin-top:0;">Danh sách Ưu đãi tự động (@promotions.Count)</h3>
+                @if (promotions.Count == 0)
+                {
+                    <div style="padding:20px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:8px;">
+                        Chưa có chương trình ưu đãi tự động nào. Tạo ở cột bên trái để tự động giảm giá &amp; thông báo cho khách.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Chương trình &amp; Phạm vi</th>
+                                    <th>Mức giảm &amp; Thời hạn</th>
+                                    <th>Trạng thái</th>
+                                    <th>Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var pr in promotions)
+                                {
+                                    var pkgName = pr.ApplyToAllPackages
+                                        ? "Tất cả gói tập"
+                                        : (packageCatalog.FirstOrDefault(p => p.Id == pr.TargetPackageDefinitionId)?.Name ?? "Gói chỉ định");
+                                    <tr>
+                                        <td>
+                                            <strong>@pr.Name</strong>
+                                            <div style="font-size:12px; color:var(--primary);">Áp dụng: @pkgName</div>
+                                            <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">@pr.AnnouncementText</div>
+                                        </td>
+                                        <td>
+                                            <strong>@(pr.DiscountType == VoucherDiscountType.Percent ? $"Giảm {pr.DiscountValue}%" : $"Giảm {pr.DiscountValue:N0} đ")</strong>
+                                            <div style="font-size:11.5px; color:var(--text-muted);">@pr.ValidFrom.ToString("dd/MM/yyyy") → @pr.ValidUntil.ToString("dd/MM/yyyy")</div>
+                                        </td>
+                                        <td>
+                                            @if (pr.IsActive)
+                                            {
+                                                <span class="badge badge-open">Đang bật</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge badge-muted">Tạm dừng</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <div class="action-row">
+                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => EditPromotion(pr)">Sửa</button>
+                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => TogglePromotion(pr.Id, !pr.IsActive)">
+                                                    @(pr.IsActive ? "Tạm dừng" : "Bật lại")
+                                                </button>
+                                                <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeletePromotionAsync(pr)">Xóa</button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
     @* MODAL 1: TẠO / CẬP NHẬT CHƯƠNG TRÌNH VOUCHER *@
     @if (ShowEditorModal)
     {
@@ -639,6 +798,7 @@ else
     private string ActiveTab { get; set; } = "campaigns";
 
     private CreateOrUpdateVoucherRequest Form { get; set; } = new() { UsageType = VoucherUsageType.SingleUse, DiscountType = VoucherDiscountType.FixedAmountVnd, DiscountValue = 500_000 };
+    private SaveStudioPromotionRequest PromoForm { get; set; } = new();
     private int CreateBatchCount { get; set; } = 10;
     private bool IsEditingMultiCodeGroup { get; set; }
     private bool ShowEditorModal { get; set; }
@@ -666,6 +826,81 @@ else
     }
 
     private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void OnPromoScopeChanged(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString() ?? "__ALL__";
+        if (val == "__ALL__")
+        {
+            PromoForm.ApplyToAllPackages = true;
+            PromoForm.TargetPackageDefinitionId = null;
+        }
+        else
+        {
+            PromoForm.ApplyToAllPackages = false;
+            PromoForm.TargetPackageDefinitionId = val;
+        }
+    }
+
+    private void HandleSavePromotion()
+    {
+        var res = OpsService.SaveStudioPromotion(PromoForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success) ResetPromoForm();
+    }
+
+    private void EditPromotion(StudioPromotion pr)
+    {
+        PromoForm = new SaveStudioPromotionRequest
+        {
+            ExistingPromotionId = pr.Id,
+            Name = pr.Name,
+            AnnouncementText = pr.AnnouncementText,
+            ApplyToAllPackages = pr.ApplyToAllPackages,
+            TargetPackageDefinitionId = pr.TargetPackageDefinitionId,
+            DiscountType = pr.DiscountType,
+            DiscountValue = pr.DiscountValue,
+            MaxDiscountVnd = pr.MaxDiscountVnd,
+            ValidFrom = pr.ValidFrom,
+            ValidUntil = pr.ValidUntil,
+            IsActive = pr.IsActive,
+            AllowStackWithVoucher = pr.AllowStackWithVoucher,
+            BroadcastToMembers = false
+        };
+    }
+
+    private void ResetPromoForm()
+    {
+        PromoForm = new SaveStudioPromotionRequest();
+    }
+
+    private void TogglePromotion(string promoId, bool isActive)
+    {
+        var res = OpsService.ToggleStudioPromotion(promoId, isActive);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private async Task DeletePromotionAsync(StudioPromotion pr)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xóa chương trình ưu đãi tự động",
+            $"Bạn có chắc chắn muốn xóa ưu đãi '{pr.Name}'?",
+            "Xóa ưu đãi",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = OpsService.DeleteStudioPromotion(pr.Id);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
 
     private void OpenCreateModal()
     {

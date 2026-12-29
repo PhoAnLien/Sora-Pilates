@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -76,8 +78,13 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
             code = $"DEV-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
 
         var apiUrl = (req.DeviceApiUrl ?? "").Trim();
-        if (!string.IsNullOrWhiteSpace(apiUrl) && !IsValidHttpUrl(apiUrl))
-            return ServiceResult<FaceIdDevice>.Fail("URL API thiết bị phải bắt đầu bằng http:// hoặc https://.");
+        if (!string.IsNullOrWhiteSpace(apiUrl))
+        {
+            if (_user.CurrentRole != UserRole.Manager)
+                return ServiceResult<FaceIdDevice>.Fail("Chỉ Quản lý mới được cấu hình URL API gọi ra thiết bị Face ID.");
+            if (!IsSafePublicHttpUrl(apiUrl, out var urlError))
+                return ServiceResult<FaceIdDevice>.Fail(urlError);
+        }
 
         lock (_store.SyncLock)
         {
@@ -116,8 +123,13 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
             return ServiceResult<bool>.Fail("Chỉ Quản lý hoặc Nhân viên được phép cập nhật thông số API thiết bị.");
 
         var apiUrl = (req.DeviceApiUrl ?? "").Trim();
-        if (!string.IsNullOrWhiteSpace(apiUrl) && !IsValidHttpUrl(apiUrl))
-            return ServiceResult<bool>.Fail("URL API thiết bị phải bắt đầu bằng http:// hoặc https://.");
+        if (!string.IsNullOrWhiteSpace(apiUrl))
+        {
+            if (_user.CurrentRole != UserRole.Manager)
+                return ServiceResult<bool>.Fail("Chỉ Quản lý mới được cấu hình hoặc thay đổi URL API thiết bị Face ID.");
+            if (!IsSafePublicHttpUrl(apiUrl, out var urlError))
+                return ServiceResult<bool>.Fail(urlError);
+        }
 
         lock (_store.SyncLock)
         {
@@ -307,12 +319,15 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
             deviceName = device.DeviceName;
         }
 
+        if (!IsSafePublicHttpUrl(apiUrl, out var urlErr))
+            return ServiceResult<string>.Fail(urlErr);
+
         try
         {
             using var http = BuildDeviceHttpClient(authToken);
             using var resp = await http.GetAsync(apiUrl, ct);
             if (!resp.IsSuccessStatusCode)
-                return ServiceResult<string>.Fail($"Kết nối tới API thiết bị '{deviceName}' trả về mã lỗi HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase}).");
+                return ServiceResult<string>.Fail($"Kết nối tới API thiết bị '{deviceName}' trả về mã lỗi HTTP {(int)resp.StatusCode}.");
 
             lock (_store.SyncLock)
             {
@@ -328,7 +343,8 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
         }
         catch (Exception ex)
         {
-            return ServiceResult<string>.Fail($"Không thể kết nối tới API thiết bị '{deviceName}': {ex.Message}");
+            Console.WriteLine($"[FaceID] Lỗi kiểm tra kết nối '{deviceName}': {ex.Message}");
+            return ServiceResult<string>.Fail($"Không thể kết nối tới API thiết bị '{deviceName}'. Vui lòng kiểm tra lại địa chỉ URL hoặc trạng thái mạng của thiết bị.");
         }
     }
 
@@ -355,6 +371,9 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
             lastSync = device.LastSyncedAtUtc;
         }
 
+        if (!IsSafePublicHttpUrl(apiUrl, out var urlErr))
+            return ServiceResult<int>.Fail(urlErr);
+
         string rawJson;
         try
         {
@@ -364,15 +383,21 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
                 : apiUrl;
 
             using var http = BuildDeviceHttpClient(authToken);
-            using var resp = await http.GetAsync(requestUrl, ct);
+            using var resp = await http.GetAsync(requestUrl, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!resp.IsSuccessStatusCode)
                 return ServiceResult<int>.Fail($"API thiết bị '{deviceName}' trả về HTTP {(int)resp.StatusCode}.");
 
+            if (resp.Content.Headers.ContentLength > 2 * 1024 * 1024)
+                return ServiceResult<int>.Fail($"Phản hồi từ API thiết bị '{deviceName}' vượt quá giới hạn 2 MB.");
+
             rawJson = await resp.Content.ReadAsStringAsync(ct);
+            if (rawJson.Length > 2 * 1024 * 1024)
+                return ServiceResult<int>.Fail($"Phản hồi từ API thiết bị '{deviceName}' vượt quá giới hạn 2 MB.");
         }
         catch (Exception ex)
         {
-            return ServiceResult<int>.Fail($"Lỗi gọi API thiết bị '{deviceName}': {ex.Message}");
+            Console.WriteLine($"[FaceID] Lỗi đồng bộ API '{deviceName}': {ex.Message}");
+            return ServiceResult<int>.Fail($"Không thể đồng bộ dữ liệu từ API thiết bị '{deviceName}'. Vui lòng kiểm tra kết nối mạng thiết bị.");
         }
 
         var parsedEvents = ParseDeviceJsonEvents(rawJson);
@@ -694,7 +719,8 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
 
     private static HttpClient BuildDeviceHttpClient(string? authToken)
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        var handler = new HttpClientHandler { AllowAutoRedirect = false };
+        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (!string.IsNullOrWhiteSpace(authToken))
         {
@@ -844,7 +870,7 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
 
     private void RecordAudit(string action, string entityType, string entityId, string reason, string before, string after)
     {
-        _store.AuditLogs.Insert(0, new AuditLogEntry
+        _store.AppendAuditLog(new AuditLogEntry
         {
             BranchId = _user.IsAuthenticated ? _user.CurrentBranchId : "br-hcm-01",
             ActorName = _user.IsAuthenticated ? _user.CurrentActorName : "FaceID-DeviceAPI",
@@ -871,8 +897,84 @@ public sealed class FaceIdAttendanceService : IFaceIdAttendanceService
         log.ConfidencePercent,
         log.CheckedInAtUtc);
 
-    private static bool IsValidHttpUrl(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
+    /// <summary>
+    /// Chống SSRF (SEC-001): chỉ cho phép URL công khai hợp lệ, chặn toàn bộ IP loopback/private/metadata.
+    /// </summary>
+    private static bool IsSafePublicHttpUrl(string url, out string error)
+    {
+        error = "";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            error = "URL API thiết bị phải bắt đầu bằng http:// hoặc https://.";
+            return false;
+        }
+
+        var host = uri.Host;
+        if (string.IsNullOrWhiteSpace(host)
+            || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "Bảo mật (SSRF): Không được trỏ URL API thiết bị về địa chỉ nội bộ (localhost / .local / .internal). Nếu máy chấm công nằm trong mạng LAN tiệm, vui lòng dùng chế độ Push Webhook.";
+            return false;
+        }
+
+        try
+        {
+            IPAddress[] addresses = IPAddress.TryParse(host, out var parsedIp)
+                ? new[] { parsedIp }
+                : Dns.GetHostAddresses(host);
+
+            if (addresses.Length == 0)
+            {
+                error = "Không thể phân giải địa chỉ máy chủ của URL API thiết bị.";
+                return false;
+            }
+
+            foreach (var ip in addresses)
+            {
+                if (IsPrivateOrReservedIp(ip))
+                {
+                    error = "Bảo mật (SSRF): Địa chỉ IP thuộc mạng nội bộ hoặc vùng dành riêng không được phép gọi từ máy chủ. Với máy chấm công nội bộ LAN, vui lòng dùng chế độ thiết bị đẩy Webhook về Web.";
+                    return false;
+                }
+            }
+        }
+        catch
+        {
+            error = "Không thể xác minh địa chỉ máy chủ của URL API thiết bị.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsPrivateOrReservedIp(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip) || IPAddress.Any.Equals(ip) || IPAddress.IPv6Any.Equals(ip))
+            return true;
+
+        var bytes = ip.GetAddressBytes();
+        if (ip.AddressFamily == AddressFamily.InterNetwork && bytes.Length == 4)
+        {
+            return bytes[0] == 0
+                || bytes[0] == 10
+                || bytes[0] == 127
+                || (bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127)
+                || (bytes[0] == 169 && bytes[1] == 254)
+                || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
+                || (bytes[0] == 192 && bytes[1] == 168);
+        }
+
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6 && bytes.Length == 16)
+        {
+            return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (bytes[0] & 0xFE) == 0xFC;
+        }
+
+        return false;
+    }
 
     private static string GenerateApiKey()
         => "sora_face_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
