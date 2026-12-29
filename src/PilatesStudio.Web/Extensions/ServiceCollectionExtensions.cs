@@ -17,7 +17,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(new FirestoreSyncService());
         services.AddSingleton(sp =>
         {
-            var store = new InMemoryStudioStore();
+            // Ứng dụng Web KHÔNG nạp dữ liệu mẫu; toàn bộ dữ liệu lấy trực tiếp từ Firestore
+            var store = new InMemoryStudioStore(seedSampleData: false);
             var firestore = sp.GetRequiredService<FirestoreSyncService>();
             store.AttachPersistence(firestore);
             return store;

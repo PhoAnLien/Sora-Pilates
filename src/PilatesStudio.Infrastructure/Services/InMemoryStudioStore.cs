@@ -174,9 +174,38 @@ public sealed class InMemoryStudioStore
         new DateOnly(2027, 1, 1)
     };
 
-    public InMemoryStudioStore()
+    public InMemoryStudioStore(bool seedSampleData = true)
     {
-        SeedInitialData();
+        if (seedSampleData)
+        {
+            SeedInitialData();
+        }
+        else
+        {
+            SeedMinimalStructure();
+        }
+    }
+
+    /// <summary>
+    /// Chỉ khởi tạo khung cấu trúc cố định (1 chi nhánh + 4 phòng tập). Không nạp bất kỳ dữ liệu mẫu nào (user, học viên, HLV, gói tập, lịch lớp).
+    /// </summary>
+    private void SeedMinimalStructure()
+    {
+        Branches.Add(new Branch
+        {
+            Id = "br-hcm-01",
+            Name = "SORA Pilates & Yoga",
+            Address = "P20 Đường D4, Trấn Biên, Biên Hòa",
+            Phone = "0888738519"
+        });
+
+        Rooms.AddRange(new[]
+        {
+            new Room { Id = "rm-01", BranchId = "br-hcm-01", Name = "Phòng 1", ReformerCapacity = 6, HasMatArea = true },
+            new Room { Id = "rm-02", BranchId = "br-hcm-01", Name = "Phòng 2", ReformerCapacity = 6, HasMatArea = true },
+            new Room { Id = "rm-03", BranchId = "br-hcm-01", Name = "Phòng 3", ReformerCapacity = 6, HasMatArea = true },
+            new Room { Id = "rm-04", BranchId = "br-hcm-01", Name = "Phòng 4", ReformerCapacity = 6, HasMatArea = true }
+        });
     }
 
     private void SeedInitialData()

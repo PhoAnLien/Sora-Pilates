@@ -329,7 +329,7 @@ else
                             <button type="button" class="btn btn-outline btn-xs" @onclick="() => CopyTransferMemoAsync(transferMemo)">
                                 Sao chép nội dung CK
                             </button>
-                            <button type="button" class="btn btn-outline btn-xs" @onclick="() => ShowQrPaymentModal = true">
+                            <button type="button" class="btn btn-outline btn-xs" @onclick="OpenQrPaymentModal">
                                 Phóng to mã QR
                             </button>
                         </div>
@@ -348,7 +348,7 @@ else
                             <button type="button"
                                     class="btn btn-primary"
                                     style="width:100%;"
-                                    @onclick="() => ShowQrPaymentModal = true">
+                                    @onclick="OpenQrPaymentModal">
                                 Thanh toán chuyển khoản &amp; Hiện mã QR phiên
                             </button>
                         }
@@ -497,6 +497,10 @@ else
                                 {
                                     <span class="badge badge-full">Đã hoàn tiền</span>
                                 }
+                                else if (item.Order.Status == RegistrationPaymentStatus.PendingTransfer)
+                                {
+                                    <span class="badge badge-warn">Chờ chuyển khoản</span>
+                                }
                                 else
                                 {
                                     <span class="badge badge-open">Đã thanh toán</span>
@@ -531,7 +535,42 @@ else
     private string? CopyNotice { get; set; }
     private bool ShowQrPaymentModal { get; set; }
     private string PaymentSessionCode { get; set; } = GeneratePaymentSessionCode();
+    private System.Threading.Timer? _qrPollTimer;
+    private volatile bool _disposed;
     private string OrderSearchKeyword { get; set; } = "";
+
+    private void OpenQrPaymentModal()
+    {
+        Form.BranchId = UserContext.CurrentBranchId;
+        Form.PaymentMethod = PaymentMethod.VietQrTransfer;
+        OpsService.CreatePendingBankTransferOrder(Form, PaymentSessionCode);
+        ShowQrPaymentModal = true;
+        StartQrAutoCheckTimer();
+    }
+
+    private void StartQrAutoCheckTimer()
+    {
+        _qrPollTimer?.Dispose();
+        _qrPollTimer = new System.Threading.Timer(_ =>
+        {
+            if (_disposed || !ShowQrPaymentModal) return;
+            if (OpsService.IsBankTransferOrderPaid(PaymentSessionCode))
+            {
+                _qrPollTimer?.Dispose();
+                _qrPollTimer = null;
+                _ = InvokeAsync(() =>
+                {
+                    if (_disposed) return;
+                    ShowQrPaymentModal = false;
+                    StatusSuccess = true;
+                    StatusMessage = $"Thanh toán chuyển khoản tự động thành công (Phiên {PaymentSessionCode})! Gói tập đã được kích hoạt.";
+                    Dialog.Notify(StatusMessage, true);
+                    PaymentSessionCode = GeneratePaymentSessionCode();
+                    StateHasChanged();
+                });
+            }
+        }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+    }
 
     private sealed record BankTransferInfo(string BankBin, string BankName, string AccountNumber, string AccountName);
 
@@ -776,6 +815,8 @@ else
 
     public void Dispose()
     {
+        _disposed = true;
+        _qrPollTimer?.Dispose();
         UserContext.OnContextChanged -= Refresh;
     }
 }

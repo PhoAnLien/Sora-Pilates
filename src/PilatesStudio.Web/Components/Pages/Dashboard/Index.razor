@@ -460,7 +460,7 @@ else
                             SelectedFlexPackageId = oneToOnePkgs[0].Id;
                         }
                         var conflictCheck = ScheduleService.CheckTimeAndInstructorConflict(
-                            UserContext.CurrentMemberId, FlexDate, FlexTime, 55, FlexInstructorId, FlexRoomId);
+                            UserContext.CurrentMemberId, FlexDate, FlexTime, 60, FlexInstructorId, FlexRoomId);
 
                         <div style="padding:12px; background:var(--sora-linen); border-radius:10px; border:1px solid var(--border); margin-top:4px;">
                             <div style="font-weight:700; color:var(--primary); margin-bottom:8px; font-size:0.9rem;">Đặt lịch riêng Gói 1-1</div>
@@ -633,7 +633,10 @@ else
                 var ids = JsonSerializer.Deserialize<List<string>>(raw);
                 if (ids is not null)
                 {
-                    PinnedIds = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+                    var migrated = ids
+                        .Select(id => id is "members" or "accounts" or "instructors" ? "people" : id)
+                        .Distinct(StringComparer.OrdinalIgnoreCase);
+                    PinnedIds = new HashSet<string>(migrated, StringComparer.OrdinalIgnoreCase);
                     return;
                 }
             }
@@ -674,7 +677,7 @@ else
             SelectedFlexPackageId,
             FlexDate,
             FlexTime,
-            55,
+            60,
             FlexInstructorId,
             FlexRoomId);
         MemberFeedbackSuccess = res.Success;

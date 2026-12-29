@@ -221,19 +221,18 @@
                     }
                     else if (UserContext.CurrentRole == UserRole.Instructor)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Hồ sơ khách</NavLink>
-                        <NavLink href="instructors/directory" @onclick="CloseMobileMenu">Giảng viên</NavLink>
+                        <NavLink href="people" @onclick="CloseMobileMenu">Học viên &amp; HLV</NavLink>
                         <NavLink href="ratings" @onclick="CloseMobileMenu">Đánh giá sao</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Staff)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Hồ sơ khách</NavLink>
+                        <NavLink href="people" @onclick="CloseMobileMenu">Học viên &amp; HLV</NavLink>
                         <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói &amp; Thu phí</NavLink>
                     }
                     else if (UserContext.CurrentRole == UserRole.Manager)
                     {
-                        <NavLink href="members" @onclick="CloseMobileMenu">Hồ sơ khách</NavLink>
-                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Đăng ký gói &amp; Thu phí</NavLink>
+                        <NavLink href="people" @onclick="CloseMobileMenu">Học viên &amp; Nhân sự</NavLink>
+                        <NavLink href="payments/register" @onclick="CloseMobileMenu">Bán gói &amp; Thu phí</NavLink>
                         <NavLink href="reports" @onclick="CloseMobileMenu">Thống kê</NavLink>
                     }
 
@@ -404,7 +403,6 @@
         NavTick++;
         IsMobileMenuOpen = false;
         IsNotifOpen = false;
-        IsMoreMenuOpen = false;
         IsCommandOpen = false;
         InvokeAsync(StateHasChanged);
     }
@@ -424,14 +422,9 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
-    private bool IsMoreMenuOpen { get; set; }
-    private void ToggleMoreMenu() => IsMoreMenuOpen = !IsMoreMenuOpen;
-    private void CloseMoreMenu() => IsMoreMenuOpen = false;
-
     private void CloseMobileMenu()
     {
         IsMobileMenuOpen = false;
-        IsMoreMenuOpen = false;
     }
     private void ToggleNotifInbox() => IsNotifOpen = !IsNotifOpen;
     private void CloseNotifInbox() => IsNotifOpen = false;

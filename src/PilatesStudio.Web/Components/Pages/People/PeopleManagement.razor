@@ -1,0 +1,1205 @@
+@page "/people"
+@page "/members"
+@page "/accounts"
+@page "/instructors"
+@page "/instructors/directory"
+@using System.Text
+@inject ICurrentUserContext UserContext
+@inject ICrmAndPackageService CrmService
+@inject IAccountService AccountService
+@inject IStudioScheduleService ScheduleService
+@inject IFaceIdAttendanceService FaceIdService
+@inject IRatingService RatingService
+@inject SoraDialogService Dialog
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+@{
+    var isAuthed = UserContext.IsAuthenticated;
+    var role = UserContext.CurrentRole;
+    var isManager = isAuthed && role == UserRole.Manager;
+    var isStaffOrManager = isAuthed && role is UserRole.Manager or UserRole.Staff;
+    var isMemberOnly = isAuthed && role == UserRole.Member;
+    var isMemberAllowedHere = isMemberOnly && IsInstructorPath(Nav.ToBaseRelativePath(Nav.Uri));
+}
+
+@if (!isAuthed)
+{
+    <RoleRedirect Target="login" />
+}
+else if (isMemberOnly && !isMemberAllowedHere)
+{
+    <RoleRedirect Target="" />
+}
+else
+{
+    var allMembers = isMemberOnly ? new List<MemberSummaryDto>() : CrmService.GetMemberSummaries(UserContext.CurrentBranchId).ToList();
+    var allInstructors = ScheduleService.GetInstructors(UserContext.CurrentBranchId);
+    var allAccounts = isStaffOrManager ? AccountService.GetAccounts(UserContext.CurrentBranchId) : Array.Empty<UserAccount>();
+    var internalAccounts = isManager
+        ? allAccounts.Where(a => a.Role != UserRole.Member).ToList()
+        : new List<UserAccount>();
+
+    var accountsByMemberId = allAccounts
+        .Where(a => !string.IsNullOrWhiteSpace(a.LinkedMemberId))
+        .GroupBy(a => a.LinkedMemberId!, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+    var accountsByInstructorId = allAccounts
+        .Where(a => !string.IsNullOrWhiteSpace(a.LinkedInstructorId))
+        .GroupBy(a => a.LinkedInstructorId!, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+    var effectiveTab = isMemberOnly
+        ? "instructors"
+        : (ActiveTab == "staff" && !isManager ? "members" : ActiveTab);
+
+    <div class="page-header">
+        <div>
+            @if (isMemberOnly)
+            {
+                <h1>Đội ngũ Giảng viên SORA</h1>
+                <p class="page-subtitle">Thông tin chứng chỉ chuyên môn và lịch giảng dạy của các huấn luyện viên tại studio</p>
+            }
+            else
+            {
+                <h1>Học viên &amp; Nhân sự</h1>
+                <p class="page-subtitle">
+                    @(isManager
+                        ? "Quản lý tập trung học viên, giảng viên (HLV), nhân viên và tài khoản đăng nhập trên một màn hình"
+                        : "Tra cứu học viên, cấp tài khoản tại quầy, gán Face ID và xem danh sách giảng viên")
+                </p>
+            }
+        </div>
+
+        <div class="action-row">
+            @if (effectiveTab == "members" && !isMemberOnly)
+            {
+                <a class="btn btn-outline" href="members/long-term">Khách gắn bó lâu dài</a>
+                @if (isStaffOrManager)
+                {
+                    <button type="button" class="btn btn-outline" @onclick="HandleExportMembersCsvAsync">Xuất Excel (.csv)</button>
+                    <button type="button" class="btn btn-primary" @onclick="OpenCreateMemberModal">+ Cấp tài khoản học viên</button>
+                }
+            }
+            else if (effectiveTab == "instructors" && isManager)
+            {
+                <button type="button" class="btn btn-outline" @onclick="() => OpenCreateStaffModal(UserRole.Instructor)">+ Cấp tài khoản HLV</button>
+                <button type="button" class="btn btn-primary" @onclick="OpenCreateInstructorModal">+ Thêm hồ sơ giảng viên</button>
+            }
+            else if (effectiveTab == "staff" && isManager)
+            {
+                <button type="button" class="btn btn-primary" @onclick="() => OpenCreateStaffModal(UserRole.Staff)">+ Cấp tài khoản Nhân viên / HLV</button>
+            }
+        </div>
+    </div>
+
+    @if (!isMemberOnly)
+    {
+        <div class="faceid-tabs" role="tablist" aria-label="Phân nhóm nhân sự và học viên">
+            <button type="button"
+                    role="tab"
+                    aria-selected="@(effectiveTab == "members")"
+                    class="faceid-tab @(effectiveTab == "members" ? "active" : "")"
+                    @onclick='() => SwitchTab("members")'>
+                Học viên (@allMembers.Count)
+            </button>
+            <button type="button"
+                    role="tab"
+                    aria-selected="@(effectiveTab == "instructors")"
+                    class="faceid-tab @(effectiveTab == "instructors" ? "active" : "")"
+                    @onclick='() => SwitchTab("instructors")'>
+                Giảng viên / HLV (@allInstructors.Count)
+            </button>
+            @if (isManager)
+            {
+                <button type="button"
+                        role="tab"
+                        aria-selected="@(effectiveTab == "staff")"
+                        class="faceid-tab @(effectiveTab == "staff" ? "active" : "")"
+                        @onclick='() => SwitchTab("staff")'>
+                    Nhân viên &amp; Quản trị (@internalAccounts.Count)
+                </button>
+            }
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
+    }
+
+    @* Hộp hiển thị mật khẩu tạm 1 lần dùng chung cho cả 3 tab *@
+    @if (LastIssuedCredentials is not null)
+    {
+        <div class="card" style="border:2px solid var(--accent); background:var(--accent-soft);">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <h3 style="margin:0 0 6px; color:var(--primary);">Thông tin tài khoản vừa cấp (Mật khẩu tạm chỉ hiển thị 1 lần duy nhất)</h3>
+                    <div style="font-size:13.5px; line-height:1.6;">
+                        • Họ và tên: <strong>@LastIssuedCredentials.Account.FullName</strong>
+                        (<span class="badge badge-open">@PermissionMatrix.GetRoleNameVi(LastIssuedCredentials.Account.Role)</span>)<br />
+                        • Số điện thoại đăng nhập: <strong>@LastIssuedCredentials.Account.LoginPhone</strong>
+                        @if (!string.IsNullOrWhiteSpace(LastIssuedCredentials.Account.Email))
+                        {
+                            <span> · Email: <strong>@LastIssuedCredentials.Account.Email</strong></span>
+                        }
+                        <br />
+                        • Mật khẩu tạm (1 lần): <code style="font-size:16px; font-weight:700; color:var(--danger); background:#fff; padding:2px 8px; border-radius:6px;">@LastIssuedCredentials.OneTimePlainPassword</code><br />
+                        • Trạng thái gửi: <strong>@LastIssuedCredentials.DeliverySummary</strong> (Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên)
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(LastIssuedCredentials.CreatedMemberId))
+                    {
+                        <div class="action-row" style="margin-top:12px;">
+                            <a class="btn btn-primary btn-sm" href="payments/register?memberId=@LastIssuedCredentials.CreatedMemberId">
+                                → Bán gói tập cho khách này
+                            </a>
+                            <a class="btn btn-outline btn-sm" href="members/@LastIssuedCredentials.CreatedMemberId">
+                                → Mở hồ sơ &amp; Gán Face ID
+                            </a>
+                        </div>
+                    }
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => LastIssuedCredentials = null">Đóng thẻ</button>
+            </div>
+        </div>
+    }
+
+    @* ===================================================================== *@
+    @* TAB 1: HỌC VIÊN                                                       *@
+    @* ===================================================================== *@
+    @if (effectiveTab == "members")
+    {
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <input class="form-control" style="min-width:240px;" placeholder="Tìm học viên theo tên, SĐT hoặc Email..."
+                       value="@MemberSearchKeyword"
+                       @oninput="HandleMemberSearchInput" />
+
+                <div class="chip-group">
+                    <button type="button" class="chip-btn @(SegmentFilter == "All" ? "active" : "")" @onclick='() => SetSegment("All")'>Tất cả (@allMembers.Count)</button>
+                    <button type="button" class="chip-btn @(SegmentFilter == "ExpiringSoon" ? "active" : "")" @onclick='() => SetSegment("ExpiringSoon")'>Sắp hết buổi/hạn (@allMembers.Count(x => x.IsExpiringWithin7Days))</button>
+                    <button type="button" class="chip-btn @(SegmentFilter == "Dormant30Days" ? "active" : "")" @onclick='() => SetSegment("Dormant30Days")'>Vắng trên 30 ngày (@allMembers.Count(x => x.IsDormantOver30Days))</button>
+                    <button type="button" class="chip-btn @(SegmentFilter == "HealthWarning" ? "active" : "")" @onclick='() => SetSegment("HealthWarning")'>Lưu ý sức khỏe (@allMembers.Count(x => x.Member.HasHealthWarning))</button>
+                    <button type="button" class="chip-btn @(SegmentFilter == "Vip" ? "active" : "")" @onclick='() => SetSegment("Vip")'>VIP</button>
+                    @if (!string.IsNullOrEmpty(MemberSearchKeyword) || SegmentFilter != "All")
+                    {
+                        <button type="button" class="btn btn-outline btn-sm" @onclick="ClearMemberFilters">Xóa lọc</button>
+                    }
+                </div>
+            </div>
+        </div>
+
+        var pagedMembers = LoadPagedMembers();
+        var faceProfilesByMember = FaceIdService.GetFaceProfiles(UserContext.CurrentBranchId)
+            .ToDictionary(p => p.MemberId, p => p, StringComparer.OrdinalIgnoreCase);
+
+        <div class="card">
+            @if (pagedMembers.Items.Count == 0)
+            {
+                <div style="text-align:center; padding:26px; color:var(--text-muted);">
+                    Không tìm thấy học viên nào phù hợp với bộ lọc hiện tại.
+                </div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Học viên &amp; Liên hệ</th>
+                                <th>Trạng thái &amp; Tài khoản</th>
+                                <th>Lưu ý sức khỏe</th>
+                                <th>Số buổi còn lại</th>
+                                <th>Chuyên cần</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in pagedMembers.Items)
+                            {
+                                var m = item.Member;
+                                faceProfilesByMember.TryGetValue(m.Id, out var memberFace);
+                                accountsByMemberId.TryGetValue(m.Id, out var linkedAcc);
+                                <tr>
+                                    <td>
+                                        <strong>@m.FullName</strong>
+                                        <div style="font-size:12px; color:var(--text-muted);">@m.Phone · @m.Email</div>
+                                        <div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">
+                                            @if (memberFace is not null)
+                                            {
+                                                <span class="badge badge-info">Face ID: @memberFace.ExternalFaceUserId</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge badge-muted">Chưa gán Face ID</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="badge-group">
+                                            <span class="badge @(m.Status == MemberStatus.Active ? "badge-open" : m.Status == MemberStatus.Expiring ? "badge-warn" : "badge-muted")">
+                                                @StudioDisplayText.GetMemberStatusVi(m.Status)
+                                            </span>
+                                            @if (linkedAcc is not null && linkedAcc.IsLocked)
+                                            {
+                                                <span class="badge badge-full">TK đã khóa</span>
+                                            }
+                                            else if (linkedAcc is not null && linkedAcc.MustChangePasswordOnFirstLogin)
+                                            {
+                                                <span class="badge badge-warn">Chờ đổi MK</span>
+                                            }
+                                            @foreach (var tag in m.Tags)
+                                            {
+                                                <span class="badge badge-info">@tag</span>
+                                            }
+                                            @if (item.IsDormantOver30Days)
+                                            {
+                                                <span class="badge badge-full">Vắng &gt;30 ngày</span>
+                                            }
+                                        </div>
+                                        <div style="font-size:12px; color:var(--text-muted); margin-top:5px;">Nguồn: @m.Source</div>
+                                    </td>
+                                    <td>
+                                        <div style="font-size:12px; color:@(m.HasHealthWarning ? "var(--danger)" : "var(--text-muted)"); font-weight:@(m.HasHealthWarning ? "600" : "400");">
+                                            @item.MaskedHealthInfo
+                                        </div>
+                                        <div style="font-size:11px; color:var(--text-muted);">
+                                            @(m.WaiverSigned ? "Đã ký cam kết" : "Chưa ký cam kết")
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <strong>@item.TotalRemainingSessions buổi</strong> (@item.ActivePackageCount gói)
+                                        @if (item.NearestExpiryDate.HasValue)
+                                        {
+                                            <div style="font-size:11.5px; color:@(item.IsExpiringWithin7Days ? "var(--warning)" : "var(--text-muted)");">
+                                                Hạn gần nhất: @item.NearestExpiryDate.Value.ToString("dd/MM/yyyy")
+                                            </div>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span>Tập: <strong>@item.TotalAttendedCount</strong></span> ·
+                                        <span style="color:var(--danger);">Vắng: @item.TotalNoShowCount</span>
+                                    </td>
+                                    <td>
+                                        <div class="action-row">
+                                            <a class="btn btn-outline btn-sm" href="members/@m.Id">Chi tiết →</a>
+                                            @if (isStaffOrManager)
+                                            {
+                                                <details class="row-more-menu">
+                                                    <summary class="btn btn-outline btn-sm">Quản lý ▾</summary>
+                                                    <div class="row-more-popover">
+                                                        <a class="row-more-item" style="text-decoration:none;" href="payments/register?memberId=@m.Id">Bán gói tập cho khách</a>
+                                                        <a class="row-more-item" style="text-decoration:none;" href="face-id?memberId=@m.Id">@(memberFace is null ? "Gán mã Face ID" : "Sửa mã Face ID")</a>
+                                                        @if (isManager)
+                                                        {
+                                                            <a class="row-more-item" style="text-decoration:none;" href="members/@m.Id?edit=1">Chỉnh sửa hồ sơ</a>
+                                                        }
+                                                        @if (linkedAcc is not null)
+                                                        {
+                                                            <button type="button" class="row-more-item" @onclick="() => HandleResetPasswordAsync(linkedAcc)">Cấp lại mật khẩu tạm</button>
+                                                            @if (isManager)
+                                                            {
+                                                                <button type="button" class="row-more-item @(linkedAcc.IsLocked ? "" : "is-danger")"
+                                                                        @onclick="() => HandleToggleLockAsync(linkedAcc, !linkedAcc.IsLocked)">
+                                                                    @(linkedAcc.IsLocked ? "Mở khóa tài khoản" : "Khóa tài khoản")
+                                                                </button>
+                                                            }
+                                                        }
+                                                        <button type="button" class="row-more-item is-danger" @onclick="() => HandleSoftDeleteMemberAsync(m.Id, m.FullName)">Xóa mềm hồ sơ</button>
+                                                    </div>
+                                                </details>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <Pager Page="MemberPage" PageSize="MemberPageSize" TotalCount="pagedMembers.TotalCount"
+                       PageChanged="p => MemberPage = p"
+                       PageSizeChanged="s => { MemberPageSize = s; MemberPage = 1; }" />
+            }
+        </div>
+    }
+
+    @* ===================================================================== *@
+    @* TAB 2: GIẢNG VIÊN / HLV                                               *@
+    @* ===================================================================== *@
+    else if (effectiveTab == "instructors")
+    {
+        var filteredInstructors = FilterInstructors(allInstructors);
+
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <input class="form-control" style="min-width:250px;" placeholder="Tìm giảng viên theo tên, SĐT hoặc chứng chỉ..."
+                       @bind="InstructorSearchKeyword" @bind:event="oninput" />
+                <div style="font-size:13px; color:var(--text-muted);">
+                    Hiển thị <strong>@filteredInstructors.Count</strong> / @allInstructors.Count giảng viên trong cơ sở dữ liệu
+                </div>
+            </div>
+        </div>
+
+        @if (filteredInstructors.Count == 0)
+        {
+            <div class="card" style="text-align:center; padding:28px; color:var(--text-muted);">
+                @(allInstructors.Count == 0
+                    ? "Chưa có giảng viên nào trong cơ sở dữ liệu."
+                    : "Không tìm thấy giảng viên nào khớp với từ khóa tìm kiếm.")
+                @if (isManager && allInstructors.Count == 0)
+                {
+                    <span> Bấm <strong>+ Thêm hồ sơ giảng viên</strong> để tạo mới.</span>
+                }
+            </div>
+        }
+        else
+        {
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap:18px;">
+                @foreach (var ins in filteredInstructors)
+                {
+                    var rt = RatingService.GetInstructorRatingSummary(ins.Id);
+                    accountsByInstructorId.TryGetValue(ins.Id, out var insAcc);
+
+                    <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; margin-bottom:0;">
+                        <div>
+                            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                                <div>
+                                    <h3 style="margin:0 0 4px; font-size:18px;">@ins.FullName</h3>
+                                    @if (!string.IsNullOrWhiteSpace(ins.Certifications))
+                                    {
+                                        <div style="font-size:12px; color:var(--accent-hover); font-weight:600;">@ins.Certifications</div>
+                                    }
+                                    <div style="font-size:12px; color:var(--text-muted); margin-top:3px;">
+                                        @ins.Phone@(string.IsNullOrWhiteSpace(ins.Email) ? "" : $" · {ins.Email}")
+                                    </div>
+                                </div>
+                                @if (rt is not null && rt.HasEnoughRatingsForBadge)
+                                {
+                                    <span class="badge badge-open">★ @rt.AverageInstructorStars.ToString("0.0") (@rt.TotalRatingsCount)</span>
+                                }
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(ins.Bio))
+                            {
+                                <p style="font-size:13px; color:var(--text-muted); margin:10px 0;">@ins.Bio</p>
+                            }
+
+                            <div style="display:flex; flex-wrap:wrap; gap:6px; margin:10px 0;">
+                                @foreach (var fmt in ins.AllowedFormats.Where(f => f is ClassFormat.OneToOne or ClassFormat.OneToTwo or ClassFormat.OneToFour))
+                                {
+                                    <StatusBadge FormatOfClass="fmt" />
+                                }
+                                @if (!string.IsNullOrWhiteSpace(ins.ContractType))
+                                {
+                                    <span class="badge badge-muted">@ins.ContractType</span>
+                                }
+                                @if (isManager)
+                                {
+                                    if (insAcc is null)
+                                    {
+                                        <span class="badge badge-muted">Chưa cấp TK đăng nhập</span>
+                                    }
+                                    else if (insAcc.IsLocked)
+                                    {
+                                        <span class="badge badge-full">TK đang khóa</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-open">Đã có TK đăng nhập</span>
+                                    }
+                                }
+                            </div>
+                        </div>
+
+                        <div class="action-row" style="margin-top:10px;">
+                            <a class="btn btn-primary btn-sm" href="instructors/@ins.Id">Hồ sơ &amp; Lịch dạy</a>
+                            @if (isManager)
+                            {
+                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenEditInstructorModal(ins)">Sửa</button>
+                                <details class="row-more-menu">
+                                    <summary class="btn btn-outline btn-sm">Thêm ▾</summary>
+                                    <div class="row-more-popover">
+                                        @if (insAcc is not null)
+                                        {
+                                            <button type="button" class="row-more-item" @onclick="() => HandleResetPasswordAsync(insAcc)">Cấp lại mật khẩu tạm</button>
+                                            <button type="button" class="row-more-item @(insAcc.IsLocked ? "" : "is-danger")"
+                                                    @onclick="() => HandleToggleLockAsync(insAcc, !insAcc.IsLocked)">
+                                                @(insAcc.IsLocked ? "Mở khóa tài khoản" : "Khóa tài khoản")
+                                            </button>
+                                        }
+                                        <button type="button" class="row-more-item is-danger" @onclick="() => HandleDeleteInstructorAsync(ins)">Xóa hồ sơ giảng viên</button>
+                                    </div>
+                                </details>
+                            }
+                            else
+                            {
+                                <a class="btn btn-outline btn-sm" href="booking/schedule">Xem lịch lớp</a>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+
+    @* ===================================================================== *@
+    @* TAB 3: NHÂN VIÊN & QUẢN TRỊ (CHỈ QUẢN LÝ)                             *@
+    @* ===================================================================== *@
+    else if (effectiveTab == "staff" && isManager)
+    {
+        var pagedStaff = LoadPagedInternalAccounts(internalAccounts);
+
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <input class="form-control" style="min-width:240px;" placeholder="Tìm nhân sự theo tên, SĐT hoặc Email..."
+                       value="@StaffSearchKeyword"
+                       @oninput="HandleStaffSearchInput" />
+
+                <div class="chip-group">
+                    <button type="button" class="chip-btn @(StaffRoleFilter == "" ? "active" : "")" @onclick='() => SetStaffRoleFilter("")'>Tất cả (@internalAccounts.Count)</button>
+                    <button type="button" class="chip-btn @(StaffRoleFilter == "Staff" ? "active" : "")" @onclick='() => SetStaffRoleFilter("Staff")'>Nhân viên (@internalAccounts.Count(a => a.Role == UserRole.Staff))</button>
+                    <button type="button" class="chip-btn @(StaffRoleFilter == "Instructor" ? "active" : "")" @onclick='() => SetStaffRoleFilter("Instructor")'>Giảng viên (@internalAccounts.Count(a => a.Role == UserRole.Instructor))</button>
+                    <button type="button" class="chip-btn @(StaffRoleFilter == "Manager" ? "active" : "")" @onclick='() => SetStaffRoleFilter("Manager")'>Quản lý (@internalAccounts.Count(a => a.Role == UserRole.Manager))</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            @if (pagedStaff.Items.Count == 0)
+            {
+                <div style="text-align:center; padding:26px; color:var(--text-muted);">
+                    Chưa có tài khoản nhân sự nào khớp với bộ lọc hiện tại.
+                </div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Họ tên &amp; Vai trò</th>
+                                <th>Liên hệ đăng nhập</th>
+                                <th>Trạng thái mật khẩu</th>
+                                <th>Trạng thái phiên</th>
+                                <th>Người tạo</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var acc in pagedStaff.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="badge-group">
+                                            <strong>@acc.FullName</strong>
+                                            <span class="badge badge-info">@PermissionMatrix.GetRoleNameVi(acc.Role)</span>
+                                        </div>
+                                    </td>
+                                    <td style="font-size:12.5px; color:var(--text-muted);">
+                                        <div>@acc.LoginPhone</div>
+                                        @if (!string.IsNullOrWhiteSpace(acc.Email))
+                                        {
+                                            <div>@acc.Email</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (acc.MustChangePasswordOnFirstLogin)
+                                        {
+                                            <span class="badge badge-warn">Chờ đổi mật khẩu lần đầu</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-open">Đã đổi mật khẩu riêng</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (acc.IsLocked)
+                                        {
+                                            <span class="badge badge-full">Đã khóa &amp; Thu hồi phiên</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-open">Đang hoạt động</span>
+                                        }
+                                    </td>
+                                    <td style="font-size:12px;">@acc.CreatedBy</td>
+                                    <td>
+                                        <div class="action-row">
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleResetPasswordAsync(acc)">
+                                                Cấp lại mật khẩu tạm
+                                            </button>
+                                            @if (acc.Role != UserRole.Manager)
+                                            {
+                                                <button type="button" class="btn @(acc.IsLocked ? "btn-primary" : "btn-outline-danger") btn-sm"
+                                                        @onclick="() => HandleToggleLockAsync(acc, !acc.IsLocked)">
+                                                    @(acc.IsLocked ? "Mở khóa" : "Khóa TK")
+                                                </button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <Pager Page="StaffPage" PageSize="StaffPageSize" TotalCount="pagedStaff.TotalCount"
+                       PageChanged="p => StaffPage = p"
+                       PageSizeChanged="s => { StaffPageSize = s; StaffPage = 1; }" />
+            }
+        </div>
+    }
+
+    @* ===================================================================== *@
+    @* MODAL 1: CẤP TÀI KHOẢN HỌC VIÊN MỚI (NHÂN VIÊN & QUẢN LÝ)             *@
+    @* ===================================================================== *@
+    @if (ShowCreateMemberModal && isStaffOrManager)
+    {
+        <div class="sora-modal-backdrop" @onclick="CloseCreateMemberModal">
+            <div class="sora-modal" style="max-width:600px; width:94%; max-height:90vh; overflow-y:auto;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                    <h3 style="margin:0;">Cấp tài khoản Học viên mới</h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="CloseCreateMemberModal">✕</button>
+                </div>
+                <p style="font-size:12.5px; color:var(--text-muted); margin-top:0;">
+                    Điền Họ tên, Số điện thoại và Email để tạo hồ sơ học viên cùng mật khẩu tạm một lần. Sau khi tạo có thể chuyển thẳng sang thu phí / bán gói tập.
+                </p>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Họ và tên *</label>
+                        <input class="form-control" @bind="MemberForm.FullName" placeholder="VD: Lê Hoàng Bảo Trân" />
+                    </div>
+                    <div class="form-group">
+                        <label>Số điện thoại *</label>
+                        <input class="form-control" @bind="MemberForm.Phone" placeholder="VD: 0915 888 999" />
+                    </div>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" class="form-control" @bind="MemberForm.Email" placeholder="tran.le@gmail.com" />
+                    </div>
+                    <div class="form-group">
+                        <label>Mã Face ID trên máy (Tùy chọn)</label>
+                        <input class="form-control" @bind="NewMemberFaceIdCode" placeholder="VD: 1001, FACE-01 (có thể gán sau)" />
+                    </div>
+                </div>
+
+                <details class="advanced-panel" style="margin-top:12px;">
+                    <summary>Tùy chọn thêm: Nguồn khách, Đăng ký kèm gói tập &amp; Kênh gửi mật khẩu</summary>
+                    <div class="form-grid" style="margin-top:10px;">
+                        <div class="form-group">
+                            <label>Nguồn khách hàng</label>
+                            <select class="form-control" @bind="MemberForm.Source">
+                                @foreach (var src in new[] { "Vãng lai", "Facebook", "Instagram", "TikTok", "Zalo", "Giới thiệu", "Website" })
+                                {
+                                    <option value="@src">@src</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Kèm Gói tập (Tùy chọn)</label>
+                            <select class="form-control" @bind="MemberForm.InitialPackageDefinitionId">
+                                <option value="">-- Chỉ tạo tài khoản, đăng ký gói sau --</option>
+                                @foreach (var pkg in CrmService.GetPackageCatalog())
+                                {
+                                    <option value="@pkg.Id">@pkg.Name (@pkg.PriceVnd.ToString("N0") đ)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Kênh gửi mật khẩu tạm</label>
+                            <select class="form-control" @bind="MemberForm.SendCredentialsChannel">
+                                <option value="@NotificationChannel.Email">Email</option>
+                                <option value="@NotificationChannel.InAppPush">Thông báo trên ứng dụng</option>
+                            </select>
+                        </div>
+                    </div>
+                </details>
+
+                <div class="action-row" style="justify-content:flex-end; margin-top:18px;">
+                    <button type="button" class="btn btn-outline" @onclick="CloseCreateMemberModal">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="HandleCreateMemberAccount">
+                        Tạo tài khoản &amp; Cấp mật khẩu tạm
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ===================================================================== *@
+    @* MODAL 2: THÊM / SỬA HỒ SƠ GIẢNG VIÊN (CHỈ QUẢN LÝ)                    *@
+    @* ===================================================================== *@
+    @if (ShowInstructorModal && isManager)
+    {
+        <div class="sora-modal-backdrop" @onclick="CloseInstructorModal">
+            <div class="sora-modal" style="max-width:600px; width:94%; max-height:90vh; overflow-y:auto;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+                    <h3 style="margin:0;">@(string.IsNullOrWhiteSpace(InstructorForm.ExistingInstructorId) ? "Thêm Giảng viên mới" : "Chỉnh sửa Hồ sơ Giảng viên")</h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="CloseInstructorModal">✕</button>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Họ và tên giảng viên *</label>
+                        <input class="form-control" @bind="InstructorForm.FullName" placeholder="VD: HLV Nguyễn Minh Thư" />
+                    </div>
+                    <div class="form-group">
+                        <label>Số điện thoại *</label>
+                        <input class="form-control" @bind="InstructorForm.Phone" placeholder="VD: 0903 456 789" />
+                    </div>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" class="form-control" @bind="InstructorForm.Email" placeholder="hlv@sorapilates.vn" />
+                    </div>
+                    <div class="form-group">
+                        <label>Hình thức hợp đồng</label>
+                        <select class="form-control" @bind="InstructorForm.ContractType">
+                            <option value="Full-time">Full-time</option>
+                            <option value="Part-time">Part-time</option>
+                            <option value="Cộng tác viên">Cộng tác viên</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Chứng chỉ chuyên môn</label>
+                        <input class="form-control" @bind="InstructorForm.Certifications" placeholder="VD: BASI Comprehensive, STOTT Pilates Reformer..." />
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Giới thiệu / Kinh nghiệm</label>
+                        <textarea class="form-control" rows="2" @bind="InstructorForm.Bio" placeholder="Kinh nghiệm giảng dạy, chuyên môn phục hồi..."></textarea>
+                    </div>
+                </div>
+
+                <div style="margin-top:12px;">
+                    <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:6px;">Hình thức lớp phụ trách</label>
+                    <div style="display:flex; gap:14px; flex-wrap:wrap;">
+                        @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
+                        {
+                            var isChecked = InstructorForm.AllowedFormats.Contains(fmt);
+                            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                                <input type="checkbox" checked="@isChecked" @onchange="e => ToggleInstructorFormat(fmt, (bool)(e.Value ?? false))" />
+                                <span>@ClassScheduleRules.FormatLabel(fmt)</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                <div style="margin-top:12px;">
+                    <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:6px;">Ngày nghỉ cố định trong tuần (tùy chọn)</label>
+                    <div style="display:flex; gap:12px; flex-wrap:wrap;">
+                        @foreach (var d in new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday })
+                        {
+                            var isOff = InstructorForm.OffDays.Contains(d);
+                            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
+                                <input type="checkbox" checked="@isOff" @onchange="e => ToggleInstructorOffDay(d, (bool)(e.Value ?? false))" />
+                                <span>@ClassScheduleRules.FormatDayOfWeekVi(d)</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                <div class="action-row" style="justify-content:flex-end; margin-top:18px;">
+                    <button type="button" class="btn btn-outline" @onclick="CloseInstructorModal">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="HandleSaveInstructor">
+                        @(string.IsNullOrWhiteSpace(InstructorForm.ExistingInstructorId) ? "Lưu giảng viên mới" : "Lưu cập nhật")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ===================================================================== *@
+    @* MODAL 3: CẤP TÀI KHOẢN NHÂN VIÊN / GIẢNG VIÊN (CHỈ QUẢN LÝ)          *@
+    @* ===================================================================== *@
+    @if (ShowCreateStaffModal && isManager)
+    {
+        <div class="sora-modal-backdrop" @onclick="CloseCreateStaffModal">
+            <div class="sora-modal" style="max-width:560px; width:94%; max-height:90vh; overflow-y:auto;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                    <h3 style="margin:0;">Cấp tài khoản Nhân viên / Giảng viên</h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="CloseCreateStaffModal">✕</button>
+                </div>
+                <p style="font-size:12.5px; color:var(--text-muted); margin-top:0;">
+                    Cấp tài khoản đăng nhập cho Nhân viên lễ tân hoặc Giảng viên (hệ thống tự động tạo hồ sơ giảng viên liên kết nếu chọn vai trò HLV).
+                </p>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Vai trò nhân sự *</label>
+                        <select class="form-control" @bind="StaffForm.Role">
+                            <option value="@UserRole.Staff">Nhân viên (Quầy &amp; Tư vấn)</option>
+                            <option value="@UserRole.Instructor">HLV (Giảng viên Pilates)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Họ và tên *</label>
+                        <input class="form-control" @bind="StaffForm.FullName" placeholder="VD: HLV Nguyễn Minh Thư" />
+                    </div>
+                    <div class="form-group">
+                        <label>Số điện thoại *</label>
+                        <input class="form-control" @bind="StaffForm.Phone" placeholder="0904 555 666" />
+                    </div>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" class="form-control" @bind="StaffForm.Email" placeholder="thu.nguyen@sorapilates.vn" />
+                    </div>
+                    @if (StaffForm.Role == UserRole.Instructor)
+                    {
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label>Chứng chỉ HLV</label>
+                            <input class="form-control" @bind="StaffForm.Certifications" placeholder="VD: BASI Comprehensive, STOTT Pilates Reformer..." />
+                        </div>
+                    }
+                </div>
+
+                <div class="action-row" style="justify-content:flex-end; margin-top:18px;">
+                    <button type="button" class="btn btn-outline" @onclick="CloseCreateStaffModal">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="HandleCreateStaffAccount">
+                        Cấp tài khoản nhân sự
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? QueryTab { get; set; }
+
+    private string ActiveTab { get; set; } = "members";
+    private string? _lastSyncedRoute;
+
+    // Tab 1: Học viên
+    private string MemberSearchKeyword { get; set; } = "";
+    private string SegmentFilter { get; set; } = "All";
+    private int MemberPage { get; set; } = 1;
+    private int MemberPageSize { get; set; } = 8;
+
+    // Tab 2: Giảng viên
+    private string InstructorSearchKeyword { get; set; } = "";
+
+    // Tab 3: Nhân viên & Quản trị
+    private string StaffSearchKeyword { get; set; } = "";
+    private string StaffRoleFilter { get; set; } = "";
+    private int StaffPage { get; set; } = 1;
+    private int StaffPageSize { get; set; } = 8;
+
+    // Modals & Forms
+    private bool ShowCreateMemberModal { get; set; }
+    private CreateMemberAccountRequest MemberForm { get; set; } = new();
+    private string NewMemberFaceIdCode { get; set; } = "";
+
+    private bool ShowInstructorModal { get; set; }
+    private SaveInstructorRequest InstructorForm { get; set; } = new();
+
+    private bool ShowCreateStaffModal { get; set; }
+    private CreateStaffOrInstructorAccountRequest StaffForm { get; set; } = new();
+
+    // Shared feedback & credentials
+    private IssuedAccountCredentialsDto? LastIssuedCredentials { get; set; }
+    private string? StatusMessage { get; set; }
+    private bool StatusSuccess { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UserContext.OnContextChanged += Refresh;
+        Nav.LocationChanged += HandleLocationChanged;
+    }
+
+    protected override void OnParametersSet()
+    {
+        SyncTabFromRoute();
+    }
+
+    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        SyncTabFromRoute();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void SyncTabFromRoute()
+    {
+        var currentUri = Nav.Uri;
+        if (string.Equals(_lastSyncedRoute, currentUri, StringComparison.OrdinalIgnoreCase))
+            return;
+        _lastSyncedRoute = currentUri;
+
+        var isManager = UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Manager;
+        var rel = Nav.ToBaseRelativePath(currentUri).Split('?')[0].Trim('/').ToLowerInvariant();
+
+        if (!string.IsNullOrWhiteSpace(QueryTab))
+        {
+            var q = QueryTab.Trim().ToLowerInvariant();
+            if (q is "members" or "instructors" || (q == "staff" && isManager))
+            {
+                ActiveTab = q;
+                return;
+            }
+        }
+
+        if (rel is "instructors" or "instructors/directory")
+        {
+            ActiveTab = "instructors";
+        }
+        else if (rel == "accounts")
+        {
+            if (isManager)
+            {
+                ActiveTab = "staff";
+            }
+            else
+            {
+                ActiveTab = "members";
+                if (UserContext.CurrentRole == UserRole.Staff)
+                    OpenCreateMemberModal();
+            }
+        }
+        else
+        {
+            ActiveTab = "members";
+        }
+    }
+
+    private static bool IsInstructorPath(string relativeUri)
+    {
+        var parts = relativeUri.Split('?');
+        var path = parts[0].Trim('/').ToLowerInvariant();
+        if (path is "instructors" or "instructors/directory") return true;
+        return parts.Length > 1 && parts[1].Contains("tab=instructors", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SwitchTab(string tab)
+    {
+        ActiveTab = tab;
+        StatusMessage = null;
+    }
+
+    // ---- Tab 1 Helpers ----
+    private void HandleMemberSearchInput(ChangeEventArgs e)
+    {
+        MemberSearchKeyword = e.Value?.ToString() ?? "";
+        MemberPage = 1;
+    }
+
+    private void SetSegment(string seg)
+    {
+        SegmentFilter = seg;
+        MemberPage = 1;
+    }
+
+    private void ClearMemberFilters()
+    {
+        MemberSearchKeyword = "";
+        SegmentFilter = "All";
+        MemberPage = 1;
+    }
+
+    private PagedResult<MemberSummaryDto> LoadPagedMembers()
+        => CrmService.GetMemberSummariesPaged(
+            UserContext.CurrentBranchId,
+            MemberPage,
+            MemberPageSize,
+            searchKeyword: MemberSearchKeyword,
+            segmentFilter: SegmentFilter);
+
+    private async Task HandleExportMembersCsvAsync()
+    {
+        var list = CrmService.GetMemberSummaries(
+            UserContext.CurrentBranchId,
+            searchKeyword: MemberSearchKeyword,
+            segmentFilter: SegmentFilter);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("HoTen,SoDienThoai,Email,TrangThai,Nguon,SoBuoiConLai,SoGoiHoatDong,HanGanNhat,BuoiDaTap,VangMat,LuuYSucKhoe");
+        foreach (var item in list)
+        {
+            var m = item.Member;
+            sb.AppendLine(string.Join(",",
+                CsvCell(m.FullName),
+                CsvCell(m.Phone),
+                CsvCell(m.Email),
+                CsvCell(StudioDisplayText.GetMemberStatusVi(m.Status)),
+                CsvCell(m.Source),
+                item.TotalRemainingSessions.ToString(),
+                item.ActivePackageCount.ToString(),
+                CsvCell(item.NearestExpiryDate?.ToString("dd/MM/yyyy") ?? ""),
+                item.TotalAttendedCount.ToString(),
+                item.TotalNoShowCount.ToString(),
+                CsvCell(item.MaskedHealthInfo)));
+        }
+
+        try
+        {
+            var bom = new byte[] { 0xEF, 0xBB, 0xBF };
+            var data = Encoding.UTF8.GetBytes(sb.ToString());
+            var all = new byte[bom.Length + data.Length];
+            Buffer.BlockCopy(bom, 0, all, 0, bom.Length);
+            Buffer.BlockCopy(data, 0, all, bom.Length, data.Length);
+            var stamp = UserContext.SimulatedNow.ToString("yyyyMMdd_HHmm");
+            await JS.InvokeVoidAsync(
+                "soraStudio.downloadBase64File",
+                $"sora-hoc-vien-{stamp}.csv",
+                "text/csv;charset=utf-8",
+                Convert.ToBase64String(all));
+            StatusSuccess = true;
+            StatusMessage = $"Đã xuất danh sách {list.Count} học viên ra tệp Excel (.csv).";
+            Dialog.Notify(StatusMessage, true);
+        }
+        catch
+        {
+            StatusSuccess = false;
+            StatusMessage = "Không thể tải tệp CSV lúc này. Vui lòng thử lại.";
+            Dialog.Notify(StatusMessage, false);
+        }
+    }
+
+    private static string CsvCell(string? val)
+        => PilatesStudio.Application.Common.CsvSafe.EscapeCell(val);
+
+    private async Task HandleSoftDeleteMemberAsync(string memberId, string fullName)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa mềm hồ sơ học viên",
+            $"Bạn có chắc chắn muốn chuyển hồ sơ của '{fullName}' vào danh sách chờ Quản lý duyệt xóa?",
+            "Xóa mềm hồ sơ",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = CrmService.SoftDeleteMember(memberId, $"Xóa mềm hồ sơ '{fullName}' tại màn hình Học viên & Nhân sự");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    // ---- Tab 2 Helpers ----
+    private List<Instructor> FilterInstructors(IReadOnlyList<Instructor> source)
+    {
+        if (string.IsNullOrWhiteSpace(InstructorSearchKeyword))
+            return source.ToList();
+
+        var kw = InstructorSearchKeyword.Trim();
+        return source.Where(i =>
+            i.FullName.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            i.Phone.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            i.Email.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            i.Certifications.Contains(kw, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private void OpenCreateInstructorModal()
+    {
+        InstructorForm = new SaveInstructorRequest
+        {
+            BranchId = UserContext.CurrentBranchId,
+            AllowedFormats = new() { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour }
+        };
+        ShowInstructorModal = true;
+    }
+
+    private void OpenEditInstructorModal(Instructor ins)
+    {
+        InstructorForm = new SaveInstructorRequest
+        {
+            ExistingInstructorId = ins.Id,
+            BranchId = ins.BranchId,
+            FullName = ins.FullName,
+            Phone = ins.Phone,
+            Email = ins.Email,
+            Certifications = ins.Certifications,
+            Bio = ins.Bio,
+            ContractType = ins.ContractType,
+            AllowedFormats = ins.AllowedFormats.Where(f => f is ClassFormat.OneToOne or ClassFormat.OneToTwo or ClassFormat.OneToFour).ToList(),
+            OffDays = ins.OffDays.ToList(),
+            IsActive = ins.IsActive
+        };
+        ShowInstructorModal = true;
+    }
+
+    private void CloseInstructorModal() => ShowInstructorModal = false;
+
+    private void ToggleInstructorFormat(ClassFormat fmt, bool enabled)
+    {
+        if (enabled && !InstructorForm.AllowedFormats.Contains(fmt)) InstructorForm.AllowedFormats.Add(fmt);
+        else if (!enabled) InstructorForm.AllowedFormats.Remove(fmt);
+    }
+
+    private void ToggleInstructorOffDay(DayOfWeek day, bool enabled)
+    {
+        if (enabled && !InstructorForm.OffDays.Contains(day)) InstructorForm.OffDays.Add(day);
+        else if (!enabled) InstructorForm.OffDays.Remove(day);
+    }
+
+    private void HandleSaveInstructor()
+    {
+        InstructorForm.BranchId = UserContext.CurrentBranchId;
+        var res = ScheduleService.SaveInstructor(InstructorForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success)
+            ShowInstructorModal = false;
+    }
+
+    private async Task HandleDeleteInstructorAsync(Instructor ins)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa giảng viên",
+            $"Bạn có chắc chắn muốn xóa hồ sơ giảng viên '{ins.FullName}' khỏi cơ sở dữ liệu?",
+            "Xóa giảng viên",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = ScheduleService.DeleteInstructor(ins.Id);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    // ---- Tab 3 Helpers ----
+    private void HandleStaffSearchInput(ChangeEventArgs e)
+    {
+        StaffSearchKeyword = e.Value?.ToString() ?? "";
+        StaffPage = 1;
+    }
+
+    private void SetStaffRoleFilter(string roleStr)
+    {
+        StaffRoleFilter = roleStr;
+        StaffPage = 1;
+    }
+
+    private PagedResult<UserAccount> LoadPagedInternalAccounts(List<UserAccount> internalAccounts)
+    {
+        IEnumerable<UserAccount> query = internalAccounts;
+
+        if (Enum.TryParse<UserRole>(StaffRoleFilter, out var parsedRole))
+            query = query.Where(a => a.Role == parsedRole);
+
+        if (!string.IsNullOrWhiteSpace(StaffSearchKeyword))
+        {
+            var kw = StaffSearchKeyword.Trim();
+            query = query.Where(a =>
+                a.FullName.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                a.LoginPhone.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                a.Email.Contains(kw, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return query.ToList().ToPaged(StaffPage, StaffPageSize);
+    }
+
+    // ---- Account Modals & Actions ----
+    private void OpenCreateMemberModal()
+    {
+        MemberForm = new CreateMemberAccountRequest();
+        NewMemberFaceIdCode = "";
+        ShowCreateMemberModal = true;
+    }
+
+    private void CloseCreateMemberModal() => ShowCreateMemberModal = false;
+
+    private void HandleCreateMemberAccount()
+    {
+        MemberForm.BranchId = UserContext.CurrentBranchId;
+        var res = AccountService.CreateMemberAccount(MemberForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        if (res.Success)
+        {
+            LastIssuedCredentials = res.Data;
+            if (!string.IsNullOrWhiteSpace(NewMemberFaceIdCode) && !string.IsNullOrWhiteSpace(res.Data?.CreatedMemberId))
+            {
+                var faceRes = FaceIdService.EnrollMemberFace(new EnrollMemberFaceRequest
+                {
+                    MemberId = res.Data.CreatedMemberId,
+                    ExternalFaceUserId = NewMemberFaceIdCode,
+                    DeviceSyncNote = "Gán ngay khi tạo tài khoản tại quầy",
+                    ConsentSigned = true
+                });
+                StatusMessage = faceRes.Success
+                    ? $"{res.Message} Đã gán luôn mã Face ID '{faceRes.Data?.ExternalFaceUserId}'."
+                    : $"{res.Message} (Lưu ý Face ID: {faceRes.Message})";
+            }
+            MemberForm = new CreateMemberAccountRequest();
+            NewMemberFaceIdCode = "";
+            ShowCreateMemberModal = false;
+        }
+        Dialog.Notify(StatusMessage, StatusSuccess);
+    }
+
+    private void OpenCreateStaffModal(UserRole defaultRole)
+    {
+        StaffForm = new CreateStaffOrInstructorAccountRequest { Role = defaultRole };
+        ShowCreateStaffModal = true;
+    }
+
+    private void CloseCreateStaffModal() => ShowCreateStaffModal = false;
+
+    private void HandleCreateStaffAccount()
+    {
+        StaffForm.BranchId = UserContext.CurrentBranchId;
+        var res = AccountService.CreateStaffOrInstructorAccount(StaffForm);
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success)
+        {
+            LastIssuedCredentials = res.Data;
+            StaffForm = new CreateStaffOrInstructorAccountRequest();
+            ShowCreateStaffModal = false;
+        }
+    }
+
+    private async Task HandleResetPasswordAsync(UserAccount acc)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Cấp lại mật khẩu tạm",
+            $"Cấp mật khẩu tạm một lần mới cho tài khoản '{acc.FullName}' ({acc.LoginPhone})?",
+            "Cấp mật khẩu mới",
+            "Hủy"))
+        {
+            return;
+        }
+
+        var res = AccountService.ResetTemporaryPassword(acc.Id, "Cấp lại mật khẩu tạm tại màn hình Học viên & Nhân sự");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success)
+            LastIssuedCredentials = res.Data;
+    }
+
+    private async Task HandleToggleLockAsync(UserAccount acc, bool lockAcc)
+    {
+        if (!await Dialog.ConfirmAsync(
+            lockAcc ? "Xác nhận khóa tài khoản" : "Mở khóa tài khoản",
+            lockAcc
+                ? $"Bạn có chắc chắn muốn khóa tài khoản của '{acc.FullName}'?"
+                : $"Mở khóa cho phép '{acc.FullName}' đăng nhập trở lại?",
+            lockAcc ? "Khóa tài khoản" : "Mở khóa",
+            "Hủy",
+            isDanger: lockAcc))
+        {
+            return;
+        }
+
+        var res = AccountService.ToggleAccountLock(acc.Id, lockAcc, lockAcc ? "Khóa tài khoản & thu hồi phiên đăng nhập" : "Mở khóa lại tài khoản");
+        StatusSuccess = res.Success;
+        StatusMessage = res.Message;
+        Dialog.Notify(res.Message, res.Success);
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        UserContext.OnContextChanged -= Refresh;
+        Nav.LocationChanged -= HandleLocationChanged;
+    }
+}
+

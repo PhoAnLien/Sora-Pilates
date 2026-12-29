@@ -132,7 +132,8 @@ public enum RegistrationPaymentStatus
     PaidFull,
     PartiallyPaidDebt,
     Refunded,
-    Voided
+    Voided,
+    PendingTransfer
 }
 
 public enum RefundApprovalStatus

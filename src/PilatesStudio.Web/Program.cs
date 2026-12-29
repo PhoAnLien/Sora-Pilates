@@ -64,6 +64,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapStudioAuthEndpoints(app.Configuration);
 app.MapStudioFaceIdEndpoints();
+app.MapStudioPaymentWebhookEndpoints();
 app.MapStudioCalendarEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

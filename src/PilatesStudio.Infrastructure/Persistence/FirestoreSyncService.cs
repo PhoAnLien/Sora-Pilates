@@ -53,6 +53,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
     private Timer? _periodicRefreshTimer;
     private int _pendingWrites;
     private bool _realtimeStarted;
+    private volatile bool _quotaExhausted;
 
     public bool IsConnected => _db is not null;
     public bool IsInitialSyncCompleted { get; private set; }
@@ -126,14 +127,21 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         try
         {
             LastSyncError = null;
+            _quotaExhausted = false;
 
-            // Bước 1: Mở kết nối gRPC & OAuth2 token bằng bảng danh mục gói tập trước tiên (tránh nghẽn 32 luồng OAuth2 cùng lúc)
-            await LoadCollectionAsync("packageDefinitions", store.PackageDefinitions, store.SyncLock);
+            // Bước 1: Thử nạp bảng users trước để mở kết nối gRPC & phát hiện sớm nếu Firestore hết Quota (tránh chờ 30+ bảng lỗi liên tiếp)
+            await LoadCollectionAsync("users", store.UserAccounts, store.SyncLock);
+            if (!string.IsNullOrWhiteSpace(LastSyncError) && LastSyncError.Contains("ResourceExhausted", StringComparison.OrdinalIgnoreCase))
+            {
+                _quotaExhausted = true;
+                Console.WriteLine("[Firestore] Đã chạm giới hạn hạn mức đọc miễn phí (Quota exceeded) trong ngày — tạm dừng tải các bảng còn lại.");
+                return;
+            }
 
-            // Bước 2: Nạp các bảng còn lại theo giới hạn luồng song song vừa phải (MaxConcurrentReads = 6) để đạt tốc độ cao và ổn định trên Render
+            // Bước 2: Chỉ nạp các bảng nghiệp vụ đang hoạt động (bỏ các bảng cũ không còn dùng để tiết kiệm lượt đọc Firestore)
             var loaders = new Func<Task>[]
             {
-                () => LoadCollectionAsync("users", store.UserAccounts, store.SyncLock),
+                () => LoadCollectionAsync("packageDefinitions", store.PackageDefinitions, store.SyncLock),
                 () => LoadCollectionAsync("branches", store.Branches, store.SyncLock),
                 () => LoadCollectionAsync("rooms", store.Rooms, store.SyncLock),
                 () => LoadCollectionAsync("instructors", store.Instructors, store.SyncLock),
@@ -149,15 +157,8 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock),
                 () => LoadCollectionAsync("leads", store.Leads, store.SyncLock),
                 () => LoadCollectionAsync("waitlistEntries", store.Waitlist, store.SyncLock),
-                () => LoadCollectionAsync("refunds", store.RefundRequests, store.SyncLock),
-                () => LoadCollectionAsync("cashierShiftClosures", store.ShiftClosures, store.SyncLock),
                 () => LoadCollectionAsync("classRatings", store.ClassRatings, store.SyncLock),
                 () => LoadCollectionAsync("ratingFollowUps", store.RatingFollowUps, store.SyncLock),
-                () => LoadCollectionAsync("customerCohorts", store.CustomerCohorts, store.SyncLock),
-                () => LoadCollectionAsync("timesheets", store.Timesheets, store.SyncLock),
-                () => LoadCollectionAsync("substituteRequests", store.SubstituteRequests, store.SyncLock),
-                () => LoadCollectionAsync("payrollPeriods", store.PayrollPeriods, store.SyncLock),
-                () => LoadCollectionAsync("payrollLines", store.PayrollAdjustments, store.SyncLock),
                 () => LoadCollectionAsync("notificationTemplates", store.NotificationTemplates, store.SyncLock),
                 () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock),
                 () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock),
@@ -202,7 +203,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
     /// </summary>
     public void StartRealtimeSync(InMemoryStudioStore store)
     {
-        if (_db is null) return;
+        if (_db is null || _quotaExhausted) return;
 
         lock (_listenerLock)
         {
@@ -225,13 +226,13 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
 
             _periodicRefreshTimer = new Timer(async _ =>
             {
-                if (Volatile.Read(ref _pendingWrites) > 0) return;
+                if (_quotaExhausted || Volatile.Read(ref _pendingWrites) > 0) return;
                 try
                 {
                     await RefreshSecondaryCollectionsAsync(store);
                 }
                 catch { }
-            }, null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+            }, null, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15));
         }
     }
 

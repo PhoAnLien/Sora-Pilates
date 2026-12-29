@@ -1,16 +1,25 @@
 @page "/news/{NewsId}"
 @inject ICurrentUserContext UserContext
 @inject INewsService NewsService
+@inject SoraDialogService Dialog
+@inject NavigationManager Nav
 @implements IDisposable
 
 @{
     var article = NewsService.GetArticleById(NewsId, incrementView: true);
+    var canDelete = UserContext.IsAuthenticated && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff;
 }
 
 <div class="page-header">
     <div>
         <a class="btn btn-outline btn-sm" href="news">← Quay lại Tin tức</a>
     </div>
+    @if (article is not null && canDelete)
+    {
+        <div>
+            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleDeleteAsync(article)">Xóa bài viết</button>
+        </div>
+    }
 </div>
 
 @if (article is null)
@@ -48,6 +57,26 @@ else
     }
 
     private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private async Task HandleDeleteAsync(NewsArticle art)
+    {
+        if (!await Dialog.ConfirmAsync(
+            "Xác nhận xóa bài viết",
+            $"Bạn có chắc chắn muốn xóa bài viết '{art.Title}' khỏi trang Tin tức?",
+            "Xóa bài viết",
+            "Hủy",
+            isDanger: true))
+        {
+            return;
+        }
+
+        var res = NewsService.SoftDeleteArticle(art.Id, $"{UserContext.CurrentActorName} xóa bài viết");
+        Dialog.Notify(res.Message, res.Success);
+        if (res.Success)
+        {
+            Nav.NavigateTo("news");
+        }
+    }
 
     public void Dispose()
     {

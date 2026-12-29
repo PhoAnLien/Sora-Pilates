@@ -28,8 +28,8 @@ public static class SoraNavigationCatalog
     public static readonly IReadOnlyList<(string Key, string Label)> Groups = new[]
     {
         (GroupSchedule, "Lịch lớp & Điểm danh"),
-        (GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu"),
-        (GroupStudioSystem, "Nhân sự, Tin tức & Hệ thống")
+        (GroupMembersPackages, "Con người, Gói tập & Doanh thu"),
+        (GroupStudioSystem, "Tin tức, Thông báo & Hệ thống")
     };
 
     public static readonly IReadOnlyList<SoraFeatureLink> AllFeatures = new[]
@@ -73,75 +73,63 @@ public static class SoraNavigationCatalog
 
         // 2. KHÁCH HÀNG, GÓI TẬP & DOANH THU
         new SoraFeatureLink(
-            "members", "Hồ sơ khách hàng", "Xem thông tin liên hệ, lịch sử tập và lưu ý sức khỏe của từng khách",
-            "members", GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu",
-            "khach hang hoc vien ho so suc khoe cham soc",
+            "people", "Học viên, Giảng viên & Nhân sự", "Quản lý học viên, hồ sơ giảng viên (HLV), nhân viên và cấp tài khoản trên cùng 1 màn hình",
+            "people", GroupMembersPackages, "Con người, Gói tập & Doanh thu",
+            "khach hang hoc vien ho so suc khoe giang vien hlv nhan vien tai khoan mat khau khoa",
             new[] { UserRole.Manager, UserRole.Staff, UserRole.Instructor }),
 
         new SoraFeatureLink(
-            "sell-package", "Đăng ký gói & Thu học phí", "Bán gói tập mới cho khách, áp mã ưu đãi và thu công nợ còn thiếu",
-            "payments/register", GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu",
-            "ban goi thu phi dang ky thanh toan hoc phi cong no",
+            "sell-package", "Đăng ký gói & Thu học phí", "Bán gói tập mới cho khách, áp mã ưu đãi và tạo mã QR chuyển khoản động",
+            "payments/register", GroupMembersPackages, "Con người, Gói tập & Doanh thu",
+            "ban goi thu phi dang ky thanh toan hoc phi qr chuyen khoan",
             new[] { UserRole.Manager, UserRole.Staff }),
 
         new SoraFeatureLink(
             "buy-package", "Mua gói tập mới", "Chọn và đăng ký gói tập 1-1, 1-2 hoặc 1-4 trực tuyến",
-            "payments/register", GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu",
+            "payments/register", GroupMembersPackages, "Con người, Gói tập & Doanh thu",
             "mua goi tap gia han dang ky goi",
             new[] { UserRole.Member }),
 
         new SoraFeatureLink(
             "member-packages", "Quản lý gói khách đang dùng", "Theo dõi số buổi còn, bảo lưu ngày nghỉ, cộng/trừ buổi hoặc chuyển gói",
-            "packages/member-packages", GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu",
+            "packages/member-packages", GroupMembersPackages, "Con người, Gói tập & Doanh thu",
             "theo doi bao luu chuyen nhuong goi tap khach hang",
             new[] { UserRole.Manager, UserRole.Staff }),
 
         new SoraFeatureLink(
             "package-catalog", "Thiết lập gói tập & Giá bán", "Thêm gói tập mới, chỉnh số buổi, thời hạn sử dụng hoặc giá niêm yết",
-            "packages/catalog", GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu",
+            "packages/catalog", GroupMembersPackages, "Con người, Gói tập & Doanh thu",
             "bang gia danh muc goi tap sua gia xoa goi",
             new[] { UserRole.Manager }),
 
         new SoraFeatureLink(
             "vouchers", "Phát hành & Cấp mã Voucher", "Tạo chương trình ưu đãi, lấy mã theo phiên gửi khách và xuất Excel",
-            "vouchers", GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu",
+            "vouchers", GroupMembersPackages, "Con người, Gói tập & Doanh thu",
             "voucher ma uu dai giam gia xuat excel",
             new[] { UserRole.Manager }),
 
         new SoraFeatureLink(
             "reports", "Thống kê Doanh thu & Lớp học", "Xem tiền thực thu theo kỳ, tỷ lệ lấp đầy lớp và hiệu suất giảng viên",
-            "reports", GroupMembersPackages, "Khách hàng, Gói tập & Doanh thu",
+            "reports", GroupMembersPackages, "Con người, Gói tập & Doanh thu",
             "bao cao doanh thu thong ke hieu suat ty le",
             new[] { UserRole.Manager }),
 
-        // 3. NHÂN SỰ, TIN TỨC & HỆ THỐNG
-        new SoraFeatureLink(
-            "instructors", "Hồ sơ Giảng viên", "Danh sách giảng viên, chứng chỉ chuyên môn và lịch đứng lớp",
-            "instructors/directory", GroupStudioSystem, "Nhân sự, Tin tức & Hệ thống",
-            "giang vien huan luyen vien hlv ho so",
-            new[] { UserRole.Manager, UserRole.Staff, UserRole.Instructor }),
-
-        new SoraFeatureLink(
-            "accounts", "Quản lý Tài khoản đăng nhập", "Cấp tài khoản mới cho khách/nhân viên, cấp lại mật khẩu hoặc khóa tài khoản",
-            "accounts", GroupStudioSystem, "Nhân sự, Tin tức & Hệ thống",
-            "tai khoan nhan su cap mat khau khoa tai khoan",
-            new[] { UserRole.Manager, UserRole.Staff }),
-
+        // 3. TIN TỨC, THÔNG BÁO & HỆ THỐNG
         new SoraFeatureLink(
             "notifications-admin", "Gửi thông báo", "Soạn thông báo nhắc lịch, đổi giờ hoặc ưu đãi gửi tới 1 hay nhiều khách",
-            "admin/notifications", GroupStudioSystem, "Nhân sự, Tin tức & Hệ thống",
+            "admin/notifications", GroupStudioSystem, "Tin tức, Thông báo & Hệ thống",
             "gui thong bao tin nhan hop thu nhac lich",
             new[] { UserRole.Manager }),
 
         new SoraFeatureLink(
             "news", "Tin tức", "Viết bài giới thiệu, sự kiện workshop hoặc ưu đãi hiển thị ngoài Trang chủ",
-            "news", GroupStudioSystem, "Nhân sự, Tin tức & Hệ thống",
+            "news", GroupStudioSystem, "Tin tức, Thông báo & Hệ thống",
             "tin tuc bai viet khuyen mai trang chu",
             new[] { UserRole.Manager, UserRole.Staff }),
 
         new SoraFeatureLink(
             "audit", "Duyệt xóa hồ sơ & Nhật ký hệ thống", "Phê duyệt xóa vĩnh viễn hồ sơ khách và tra cứu lịch sử thao tác quản trị",
-            "audit", GroupStudioSystem, "Nhân sự, Tin tức & Hệ thống",
+            "audit", GroupStudioSystem, "Tin tức, Thông báo & Hệ thống",
             "duyet xoa nhat ky he thong audit lich su",
             new[] { UserRole.Manager })
     };
@@ -151,9 +139,9 @@ public static class SoraNavigationCatalog
 
     public static IReadOnlyList<string> GetDefaultPinnedIds(UserRole role) => role switch
     {
-        UserRole.Manager => new[] { "schedule", "sell-package", "members", "vouchers", "reports", "create-class" },
-        UserRole.Staff => new[] { "schedule", "sell-package", "members", "accounts", "member-packages", "face-id" },
-        UserRole.Instructor => new[] { "schedule", "face-id", "members", "instructors", "ratings" },
+        UserRole.Manager => new[] { "schedule", "sell-package", "people", "vouchers", "reports", "create-class" },
+        UserRole.Staff => new[] { "schedule", "sell-package", "people", "member-packages", "face-id" },
+        UserRole.Instructor => new[] { "schedule", "face-id", "people", "ratings" },
         UserRole.Member => new[] { "schedule", "my-bookings", "buy-package", "ratings" },
         _ => Array.Empty<string>()
     };

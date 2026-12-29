@@ -171,8 +171,8 @@ public sealed class NewsService : INewsService
 
     public ServiceResult<bool> SoftDeleteArticle(string id, string reason)
     {
-        if (!_user.IsAuthenticated || _user.CurrentRole != UserRole.Manager)
-            return ServiceResult<bool>.Fail("Chỉ Quản lý đã đăng nhập mới có quyền ẩn/xóa bài viết.");
+        if (!_user.IsAuthenticated || _user.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+            return ServiceResult<bool>.Fail("Chỉ Quản lý hoặc Nhân viên đã đăng nhập mới có quyền xóa bài viết.");
 
         lock (_store.SyncLock)
         {
@@ -182,7 +182,7 @@ public sealed class NewsService : INewsService
             article.UpdatedAtUtc = _user.SimulatedNow.ToUniversalTime();
             article.UpdatedBy = _user.CurrentActorName;
             _store.MarkChanged("newsArticles");
-            return ServiceResult<bool>.Ok(true, $"Đã ẩn bài viết '{article.Title}'.");
+            return ServiceResult<bool>.Ok(true, $"Đã xóa bài viết '{article.Title}'.");
         }
     }
 
