@@ -1159,13 +1159,15 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 MemberId = order.MemberId,
                 PackageDefinitionId = def.Id,
                 PackageName = def.Name,
+                PackageType = def.Type,
                 Format = def.Format,
                 TotalSessions = def.TotalSessions,
                 RemainingSessions = def.TotalSessions,
-                StartDate = startDate,
+                PurchasedDate = startDate,
+                ActivatedDate = startDate,
                 ExpiryDate = expiryDate,
-                ActivationMode = PackageActivationMode.Immediate,
-                IsActivated = true
+                MaxFreezeCount = def.MaxFreezeCount,
+                AllowedClassTypes = new List<ClassType>(def.AllowedClassTypes)
             };
             _store.MemberPackages.Insert(0, newPkg);
 
@@ -1175,9 +1177,9 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 MemberPackageId = newPkg.Id,
                 TransactionType = SessionTransactionType.Purchase,
                 DeltaSessions = def.TotalSessions,
-                BalanceAfter = def.TotalSessions,
-                Note = $"Tự động kích hoạt qua Webhook chuyển khoản ({order.BankReferenceCode})",
-                CreatedBy = "BankWebhook",
+                ReferenceId = newPkg.Id,
+                Reason = $"Tự động kích hoạt qua Webhook chuyển khoản ({order.BankReferenceCode}) – Hạn: {expiryDate:dd/MM/yyyy}",
+                PerformedBy = "BankWebhook",
                 CreatedAtUtc = DateTimeOffset.UtcNow
             });
 
