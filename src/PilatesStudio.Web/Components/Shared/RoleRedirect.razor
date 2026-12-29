@@ -1,14 +1,59 @@
+@inject ICurrentUserContext UserContext
+@inject SoraDialogService Dialog
 @inject NavigationManager Nav
+
+@{
+    var isAuthed = UserContext.IsAuthenticated;
+    var requestedPath = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+}
+
+<section class="card" style="max-width:560px; margin:48px auto; padding:32px 28px; text-align:center; border:1px solid var(--border); background:var(--sora-ivory);">
+    @if (!isAuthed)
+    {
+        <div class="badge badge-warn" style="margin-bottom:12px;">401 · Yêu cầu đăng nhập</div>
+        <h2 style="margin:0 0 10px; color:var(--primary); font-size:1.45rem;">Vui lòng đăng nhập để truy cập</h2>
+        <p style="margin:0 0 20px; font-size:0.93rem; color:var(--text-muted); line-height:1.6;">
+            Đường dẫn <code>@requestedPath</code> yêu cầu tài khoản <strong>SORA Pilates &amp; Yoga</strong>.
+            Vui lòng đăng nhập bằng tài khoản được cấp hoặc quay lại Trang chủ.
+        </p>
+        <div class="action-row" style="justify-content:center;">
+            <a class="btn btn-primary" href="login">Đăng nhập ngay</a>
+            <a class="btn btn-outline" href="">Về Trang chủ</a>
+        </div>
+    }
+    else
+    {
+        <div class="badge badge-full" style="margin-bottom:12px;">403 · Không có quyền truy cập</div>
+        <h2 style="margin:0 0 10px; color:var(--primary); font-size:1.45rem;">Bạn không có quyền truy cập trang này</h2>
+        <p style="margin:0 0 20px; font-size:0.93rem; color:var(--text-muted); line-height:1.6;">
+            Tài khoản <strong>@UserContext.CurrentActorName</strong>
+            (vai trò <strong>@PermissionMatrix.GetRoleNameVi(UserContext.CurrentRole)</strong>)
+            không được phân quyền sử dụng chức năng tại <code>@requestedPath</code>.
+        </p>
+        <div class="action-row" style="justify-content:center;">
+            <a class="btn btn-primary" href="workspace">Về Bàn làm việc</a>
+            <a class="btn btn-outline" href="">Về Trang chủ</a>
+        </div>
+    }
+</section>
 
 @code {
     [Parameter] public string Target { get; set; } = "";
+    private bool _notified;
 
     protected override void OnAfterRender(bool firstRender)
     {
-        if (firstRender)
+        if (firstRender && !_notified)
         {
-            Nav.NavigateTo(Target, replace: true);
+            _notified = true;
+            if (!UserContext.IsAuthenticated)
+            {
+                Dialog.NotifyWarning("Vui lòng đăng nhập để truy cập trang này.");
+            }
+            else
+            {
+                Dialog.Notify("Bạn không có quyền truy cập trang này.", false);
+            }
         }
     }
 }
-
