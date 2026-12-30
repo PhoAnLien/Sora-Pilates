@@ -136,7 +136,7 @@ public static class ClassScheduleRules
 
         foreach (var other in existingSessions)
         {
-            if (other.Id == candidate.Id || other.IsCancelled) continue;
+            if (other.Id == candidate.Id || other.IsCancelled || other.IsDeleted) continue;
 
             if (other.InstructorId == candidate.InstructorId || other.AssistantInstructorId == candidate.InstructorId)
             {
