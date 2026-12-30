@@ -254,32 +254,12 @@
 
     <main class="content-body">
 
-        @if (UserContext.IsAuthenticated && UserContext.CurrentRole == UserRole.Member)
-        {
-            var myAcc = AccountService.GetAccountForMember(UserContext.CurrentMemberId);
-            if (myAcc is not null && myAcc.MustChangePasswordOnFirstLogin)
-            {
-                <div class="card" style="background:var(--accent-soft); margin-bottom:20px;">
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
-                        <div>
-                            <strong style="color:var(--primary); font-size:14.5px;">Đổi mật khẩu đăng nhập lần đầu</strong>
-                            <div style="font-size:13px; color:var(--text);">
-                                Tài khoản <strong>@myAcc.LoginPhone</strong> vừa được cấp mật khẩu tạm. Vui lòng tạo mật khẩu mới để bảo mật tài khoản.
-                            </div>
-                        </div>
-                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                            <input type="password" class="form-control" placeholder="Mật khẩu mới (tối thiểu 6 ký tự)..." @bind="FirstLoginNewPassword" style="min-width:210px;" />
-                            <button class="btn btn-primary btn-sm" @onclick="() => HandleFirstLoginChange(myAcc.Id)">
-                                Lưu mật khẩu mới
-                            </button>
-                        </div>
-                    </div>
-                    @if (!string.IsNullOrWhiteSpace(FirstLoginFeedback))
-                    {
-                        <div style="margin-top:6px; font-size:12.5px; font-weight:600; color:var(--danger);">@FirstLoginFeedback</div>
-                    }
-                </div>
-            }
+        @{
+            var currentAcc = UserContext.IsAuthenticated
+                ? (AccountService.GetAccountById(UserContext.CurrentAccountId)
+                   ?? (UserContext.CurrentRole == UserRole.Member ? AccountService.GetAccountForMember(UserContext.CurrentMemberId) : null))
+                : null;
+            var mustChangePwd = currentAcc is not null && currentAcc.MustChangePasswordOnFirstLogin;
         }
 
         <div class="page-transition" @key="NavTick">
@@ -289,6 +269,39 @@
                 {
                     <RoleRedirect Target="login" />
                 }
+            }
+            else if (mustChangePwd && currentAcc is not null)
+            {
+                var displayLogin = !string.IsNullOrWhiteSpace(currentAcc.Email) ? currentAcc.Email : currentAcc.LoginPhone;
+                <div style="max-width:520px; margin:36px auto;">
+                    <div class="card" style="border:2px solid var(--accent); background:var(--surface);">
+                        <h2 style="margin:0 0 8px; color:var(--primary);">Bắt buộc đổi mật khẩu lần đầu</h2>
+                        <p style="font-size:13.5px; color:var(--text-muted); margin-top:0; line-height:1.6;">
+                            Tài khoản <strong>@currentAcc.FullName</strong> (<code>@displayLogin</code>) đang sử dụng mật khẩu tạm.
+                            Vui lòng thiết lập mật khẩu mới để tiếp tục sử dụng hệ thống.
+                        </p>
+
+                        @if (!string.IsNullOrWhiteSpace(FirstLoginFeedback))
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:12px;">@FirstLoginFeedback</div>
+                        }
+
+                        <div class="form-group" style="margin-bottom:12px;">
+                            <label>Mật khẩu mới *</label>
+                            <input type="password" class="form-control" placeholder="Tối thiểu 8 ký tự (chữ hoa, chữ thường, số, ký tự đặc biệt)" @bind="FirstLoginNewPassword" />
+                        </div>
+                        <div class="form-group" style="margin-bottom:16px;">
+                            <label>Xác nhận mật khẩu mới *</label>
+                            <input type="password" class="form-control" placeholder="Nhập lại mật khẩu mới..." @bind="FirstLoginConfirmPassword" />
+                        </div>
+
+                        <div class="action-row" style="justify-content:flex-end;">
+                            <button type="button" class="btn btn-primary" @onclick="() => HandleFirstLoginChange(currentAcc.Id)">
+                                Lưu mật khẩu mới &amp; Tiếp tục
+                            </button>
+                        </div>
+                    </div>
+                </div>
             }
             else
             {
@@ -486,14 +499,27 @@
     private void HandleContextChanged() => InvokeAsync(StateHasChanged);
 
     private string FirstLoginNewPassword { get; set; } = "";
+    private string FirstLoginConfirmPassword { get; set; } = "";
     private string? FirstLoginFeedback { get; set; }
 
     private void HandleFirstLoginChange(string accountId)
     {
+        if (string.IsNullOrWhiteSpace(FirstLoginNewPassword))
+        {
+            FirstLoginFeedback = "Vui lòng nhập mật khẩu mới.";
+            return;
+        }
+        if (FirstLoginNewPassword != FirstLoginConfirmPassword)
+        {
+            FirstLoginFeedback = "Mật khẩu xác nhận không khớp.";
+            return;
+        }
+
         var res = AccountService.CompleteFirstLoginPasswordChange(accountId, FirstLoginNewPassword);
         if (res.Success)
         {
             FirstLoginNewPassword = "";
+            FirstLoginConfirmPassword = "";
             FirstLoginFeedback = null;
         }
         else

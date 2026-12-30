@@ -23,6 +23,7 @@ public sealed class CreateStaffOrInstructorAccountRequest
     public string FullName { get; set; } = "";
     public string Phone { get; set; } = "";
     public string Email { get; set; } = "";
+    public string InitialPassword { get; set; } = "";
     public UserRole Role { get; set; } = UserRole.Staff; // Chỉ Staff hoặc Instructor
     public string Certifications { get; set; } = "BASI Pilates Comprehensive";
     public long BaseRatePerSessionVnd { get; set; } = 420_000;

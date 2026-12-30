@@ -53,6 +53,11 @@ public sealed class AccountService : IAccountService
     public UserAccount? GetAccountForMember(string memberId)
         => _store.UserAccounts.FirstOrDefault(a => a.LinkedMemberId == memberId);
 
+    public UserAccount? GetAccountById(string accountId)
+        => string.IsNullOrWhiteSpace(accountId)
+            ? null
+            : _store.UserAccounts.FirstOrDefault(a => a.Id == accountId);
+
     public ServiceResult<IssuedAccountCredentialsDto> CreateMemberAccount(CreateMemberAccountRequest req)
     {
         try
@@ -173,17 +178,34 @@ public sealed class AccountService : IAccountService
             if (req.Role is not (UserRole.Staff or UserRole.Instructor))
                 return ServiceResult<IssuedAccountCredentialsDto>.Fail("Chỉ cho phép tạo tài khoản vai trò Nhân viên (Staff) hoặc HLV (Instructor).");
 
-            if (string.IsNullOrWhiteSpace(req.FullName) || string.IsNullOrWhiteSpace(req.Phone))
-                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Họ tên và Số điện thoại đăng nhập là bắt buộc.");
+            if (string.IsNullOrWhiteSpace(req.FullName))
+                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Họ và tên là bắt buộc.");
+
+            var cleanEmail = Sanitize(req.Email).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(cleanEmail) || !cleanEmail.Contains('@') || !cleanEmail.Contains('.'))
+                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Email đăng nhập hợp lệ là bắt buộc.");
 
             var cleanPhone = Sanitize(req.Phone);
             var normalizedPhone = NormalizePhone(cleanPhone);
 
+            var customPassword = (req.InitialPassword ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(customPassword) && customPassword.Length < 6)
+                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Mật khẩu ban đầu phải có tối thiểu 6 ký tự (hoặc để trống để hệ thống tự sinh).");
+
             lock (_store.SyncLock)
             {
-                var dupAcc = _store.UserAccounts.FirstOrDefault(a => NormalizePhone(a.LoginPhone) == normalizedPhone);
-                if (dupAcc is not null)
-                    return ServiceResult<IssuedAccountCredentialsDto>.Fail($"Số điện thoại '{cleanPhone}' đã tồn tại trên tài khoản '{dupAcc.FullName}'.");
+                var dupEmail = _store.UserAccounts.FirstOrDefault(a =>
+                    !string.IsNullOrWhiteSpace(a.Email) &&
+                    a.Email.Trim().Equals(cleanEmail, StringComparison.OrdinalIgnoreCase));
+                if (dupEmail is not null)
+                    return ServiceResult<IssuedAccountCredentialsDto>.Fail($"Email '{cleanEmail}' đã tồn tại trên tài khoản '{dupEmail.FullName}'.");
+
+                if (!string.IsNullOrWhiteSpace(normalizedPhone))
+                {
+                    var dupAcc = _store.UserAccounts.FirstOrDefault(a => NormalizePhone(a.LoginPhone) == normalizedPhone);
+                    if (dupAcc is not null)
+                        return ServiceResult<IssuedAccountCredentialsDto>.Fail($"Số điện thoại '{cleanPhone}' đã tồn tại trên tài khoản '{dupAcc.FullName}'.");
+                }
 
                 string? linkedInsId = null;
                 if (req.Role == UserRole.Instructor)
@@ -194,7 +216,7 @@ public sealed class AccountService : IAccountService
                         BranchId = req.BranchId,
                         FullName = Sanitize(req.FullName),
                         Phone = cleanPhone,
-                        Email = Sanitize(req.Email),
+                        Email = cleanEmail,
                         Certifications = Sanitize(req.Certifications),
                         BaseRatePerSessionVnd = req.BaseRatePerSessionVnd,
                         AssistantRateVnd = 200_000,
@@ -205,14 +227,16 @@ public sealed class AccountService : IAccountService
                     linkedInsId = newIns.Id;
                 }
 
-                var plainTempPassword = GenerateOneTimeTempPassword();
+                var plainTempPassword = string.IsNullOrWhiteSpace(customPassword)
+                    ? GenerateOneTimeTempPassword()
+                    : customPassword;
                 var account = new UserAccount
                 {
                     Id = $"acc-{Guid.NewGuid().ToString("N")[..6]}",
                     BranchId = req.BranchId,
                     LoginPhone = cleanPhone,
                     FullName = Sanitize(req.FullName),
-                    Email = Sanitize(req.Email),
+                    Email = cleanEmail,
                     Role = req.Role,
                     LinkedInstructorId = linkedInsId,
                     PasswordHash = HashPassword(plainTempPassword),
@@ -228,11 +252,14 @@ public sealed class AccountService : IAccountService
                     account.Id,
                     $"Quản lý cấp tài khoản nhân sự ({req.Role})",
                     "Trống",
-                    $"{account.FullName} ({account.LoginPhone} - {account.Role})");
+                    $"{account.FullName} ({account.Email} - {account.Role})");
 
                 _store.MarkChanged("users", "instructors", "auditLogs");
 
-                var dto = new IssuedAccountCredentialsDto(account, plainTempPassword, null, linkedInsId, "Cấp mật khẩu tạm lần đầu cho nhân sự.");
+                var deliveryMsg = string.IsNullOrWhiteSpace(customPassword)
+                    ? $"Đã cấp mật khẩu tạm tự sinh cho email {cleanEmail}."
+                    : $"Đã tạo tài khoản với mật khẩu ban đầu cho email {cleanEmail}.";
+                var dto = new IssuedAccountCredentialsDto(account, plainTempPassword, null, linkedInsId, deliveryMsg);
                 return ServiceResult<IssuedAccountCredentialsDto>.Ok(dto, $"Đã tạo tài khoản {PermissionMatrix.GetRoleNameVi(req.Role)} cho '{account.FullName}'.");
             }
         }
@@ -268,7 +295,8 @@ public sealed class AccountService : IAccountService
                 RecordAudit("RESET_TEMP_PASSWORD", "UserAccount", acc.Id, reason, "OldHash", "NewHash (MustChangePassword=true)");
                 _store.MarkChanged("users", "auditLogs");
 
-                var dto = new IssuedAccountCredentialsDto(acc, plainTemp, acc.LinkedMemberId, acc.LinkedInstructorId, "Đã gửi lại mật khẩu tạm qua Zalo/SMS.");
+                var targetContact = !string.IsNullOrWhiteSpace(acc.Email) ? acc.Email : acc.LoginPhone;
+                var dto = new IssuedAccountCredentialsDto(acc, plainTemp, acc.LinkedMemberId, acc.LinkedInstructorId, $"Đã cấp lại mật khẩu tạm cho email {targetContact}.");
                 return ServiceResult<IssuedAccountCredentialsDto>.Ok(dto, $"Đã cấp lại mật khẩu tạm mới cho '{acc.FullName}'.");
             }
         }

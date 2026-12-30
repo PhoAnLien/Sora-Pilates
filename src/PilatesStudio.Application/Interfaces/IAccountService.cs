@@ -13,6 +13,7 @@ public interface IAccountService
     PagedResult<UserAccount> GetAccountsPaged(string branchId, int page, int pageSize, UserRole? roleFilter = null, string? searchKeyword = null)
         => GetAccounts(branchId, roleFilter, searchKeyword).ToPaged(page, pageSize);
     UserAccount? GetAccountForMember(string memberId);
+    UserAccount? GetAccountById(string accountId);
     ServiceResult<IssuedAccountCredentialsDto> CreateMemberAccount(CreateMemberAccountRequest request);
     ServiceResult<IssuedAccountCredentialsDto> CreateStaffOrInstructorAccount(CreateStaffOrInstructorAccountRequest request);
     ServiceResult<IssuedAccountCredentialsDto> ResetTemporaryPassword(string accountId, string reason);

@@ -140,14 +140,21 @@ else
                     <div style="font-size:13.5px; line-height:1.6;">
                         • Họ và tên: <strong>@LastIssuedCredentials.Account.FullName</strong>
                         (<span class="badge badge-open">@PermissionMatrix.GetRoleNameVi(LastIssuedCredentials.Account.Role)</span>)<br />
-                        • Số điện thoại đăng nhập: <strong>@LastIssuedCredentials.Account.LoginPhone</strong>
                         @if (!string.IsNullOrWhiteSpace(LastIssuedCredentials.Account.Email))
                         {
-                            <span> · Email: <strong>@LastIssuedCredentials.Account.Email</strong></span>
+                            <span>• Email đăng nhập: <strong>@LastIssuedCredentials.Account.Email</strong></span>
+                            @if (!string.IsNullOrWhiteSpace(LastIssuedCredentials.Account.LoginPhone))
+                            {
+                                <span> · SĐT: <strong>@LastIssuedCredentials.Account.LoginPhone</strong></span>
+                            }
+                        }
+                        else
+                        {
+                            <span>• Số điện thoại đăng nhập: <strong>@LastIssuedCredentials.Account.LoginPhone</strong></span>
                         }
                         <br />
                         • Mật khẩu tạm (1 lần): <code style="font-size:16px; font-weight:700; color:var(--danger); background:#fff; padding:2px 8px; border-radius:6px;">@LastIssuedCredentials.OneTimePlainPassword</code><br />
-                        • Trạng thái gửi: <strong>@LastIssuedCredentials.DeliverySummary</strong> (Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên)
+                        • Trạng thái: <strong>@LastIssuedCredentials.DeliverySummary</strong> (Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên)
                     </div>
                     @if (!string.IsNullOrWhiteSpace(LastIssuedCredentials.CreatedMemberId))
                     {
@@ -736,12 +743,19 @@ else
                         <input class="form-control" @bind="StaffForm.FullName" placeholder="VD: HLV Nguyễn Minh Thư" />
                     </div>
                     <div class="form-group">
-                        <label>Số điện thoại *</label>
-                        <input class="form-control" @bind="StaffForm.Phone" placeholder="0904 555 666" />
+                        <label>Email đăng nhập *</label>
+                        <input type="email" class="form-control" @bind="StaffForm.Email" placeholder="thu.nguyen@sorapilates.vn" />
                     </div>
                     <div class="form-group">
-                        <label>Email</label>
-                        <input type="email" class="form-control" @bind="StaffForm.Email" placeholder="thu.nguyen@sorapilates.vn" />
+                        <label>Số điện thoại</label>
+                        <input class="form-control" @bind="StaffForm.Phone" placeholder="0904 555 666" />
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Mật khẩu ban đầu (tùy chọn — để trống sẽ tự sinh)</label>
+                        <input type="text" class="form-control" @bind="StaffForm.InitialPassword" placeholder="Nhập mật khẩu tạm (tối thiểu 6 ký tự) hoặc để trống để tự sinh..." />
+                        <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                            Nhân viên / HLV sẽ <strong>bắt buộc phải đổi mật khẩu mới</strong> ngay khi đăng nhập lần đầu.
+                        </div>
                     </div>
                     @if (StaffForm.Role == UserRole.Instructor)
                     {
@@ -1183,9 +1197,10 @@ else
 
     private async Task HandleResetPasswordAsync(UserAccount acc)
     {
+        var loginLabel = !string.IsNullOrWhiteSpace(acc.Email) ? acc.Email : acc.LoginPhone;
         if (!await Dialog.ConfirmAsync(
             "Cấp lại mật khẩu tạm",
-            $"Cấp mật khẩu tạm một lần mới cho tài khoản '{acc.FullName}' ({acc.LoginPhone})?",
+            $"Cấp mật khẩu tạm một lần mới cho tài khoản '{acc.FullName}' ({loginLabel})?",
             "Cấp mật khẩu mới",
             "Hủy"))
         {
