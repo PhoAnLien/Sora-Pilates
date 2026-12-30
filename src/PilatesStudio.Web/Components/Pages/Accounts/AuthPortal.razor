@@ -235,6 +235,7 @@
 
     protected override void OnInitialized()
     {
+        Firestore.OnSyncStateChanged += HandleSyncStateChanged;
         RegBranchId = UserContext.CurrentBranchId;
         var uri = Nav.Uri.ToLowerInvariant();
         if (uri.EndsWith("/register")) ActiveTab = "register";
@@ -341,11 +342,6 @@
         var res = await AccountService.RequestPasswordResetViaEmailAsync(email, Configuration["Firebase:WebApiKey"]);
         IsSuccess = res.Success;
         Feedback = res.Message;
-    }
-
-    protected override void OnInitialized()
-    {
-        Firestore.OnSyncStateChanged += HandleSyncStateChanged;
     }
 
     private void HandleSyncStateChanged() => _ = InvokeAsync(StateHasChanged);
