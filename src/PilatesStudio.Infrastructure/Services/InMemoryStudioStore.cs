@@ -205,7 +205,7 @@ public sealed class InMemoryStudioStore
             Id = "br-hcm-01",
             Name = "SORA Pilates & Yoga",
             Address = "P20 Đường D4, Trấn Biên, Biên Hòa",
-            Phone = "0888738519"
+            Phone = "0925251779"
         });
 
         Rooms.AddRange(new[]
