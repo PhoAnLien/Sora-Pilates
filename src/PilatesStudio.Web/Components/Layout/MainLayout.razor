@@ -362,7 +362,7 @@
             }
             catch { }
 
-            // Refresh JWT mỗi 1 phút khi người dùng đang hoạt động
+            // Refresh JWT mỗi 5 phút khi người dùng đang hoạt động (nhẹ tải SignalR trên Render)
             _refreshTimer = new System.Threading.Timer(async _ =>
             {
                 if (_disposed || !UserContext.IsAuthenticated) return;
@@ -394,7 +394,7 @@
                     });
                 }
                 catch { }
-            }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+            }, null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
         }
     }
 

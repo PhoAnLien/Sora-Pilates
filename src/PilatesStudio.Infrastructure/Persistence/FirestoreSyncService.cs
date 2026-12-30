@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
@@ -50,7 +52,8 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly List<FirestoreChangeListener> _listeners = new();
     private readonly object _listenerLock = new();
-    private Timer? _periodicRefreshTimer;
+    private readonly Dictionary<string, Dictionary<string, string>> _docHashes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _hashLock = new();
     private int _pendingWrites;
     private bool _realtimeStarted;
     private volatile bool _quotaExhausted;
@@ -70,7 +73,8 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         bool IsDelete,
         string CollectionName,
         string? DocumentId,
-        List<(string Id, Dictionary<string, object?> Data)>? Upserts);
+        List<(string Id, string Hash, Dictionary<string, object?> Data)>? Upserts,
+        List<string>? StaleIdsToDelete = null);
 
     public FirestoreSyncService(string? credentialsPath = null)
     {
@@ -139,22 +143,12 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 return;
             }
 
-            // Bước 2: Chỉ nạp các bảng nghiệp vụ đang hoạt động (bỏ các bảng cũ không còn dùng để tiết kiệm lượt đọc Firestore)
+            // Bước 2: Chỉ nạp các bảng phụ không dùng Realtime Listener (12 bảng chính được nạp đúng 1 lần qua Realtime Listener, không đọc trùng 2 lần!)
             var loaders = new Func<Task>[]
             {
-                () => LoadCollectionAsync("packageDefinitions", store.PackageDefinitions, store.SyncLock),
                 () => LoadCollectionAsync("branches", store.Branches, store.SyncLock),
-                () => LoadCollectionAsync("rooms", store.Rooms, store.SyncLock),
-                () => LoadCollectionAsync("instructors", store.Instructors, store.SyncLock),
-                () => LoadCollectionAsync("members", store.Members, store.SyncLock),
-                () => LoadCollectionAsync("memberPackages", store.MemberPackages, store.SyncLock),
-                () => LoadCollectionAsync("classSessions", store.Sessions, store.SyncLock),
-                () => LoadCollectionAsync("bookings", store.Bookings, store.SyncLock),
-                () => LoadCollectionAsync("vouchers", store.Vouchers, store.SyncLock),
-                () => LoadCollectionAsync("studioPromotions", store.StudioPromotions, store.SyncLock),
                 () => LoadCollectionAsync("voucherRedemptions", store.VoucherRedemptions, store.SyncLock),
                 () => LoadCollectionAsync("registrationOrders", store.RegistrationOrders, store.SyncLock),
-                () => LoadCollectionAsync("newsArticles", store.NewsArticles, store.SyncLock),
                 () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock, maxDocs: 500),
                 () => LoadCollectionAsync("leads", store.Leads, store.SyncLock),
                 () => LoadCollectionAsync("waitlistEntries", store.Waitlist, store.SyncLock),
@@ -164,8 +158,6 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock, maxDocs: 300),
                 () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock, maxDocs: 400),
                 () => LoadCollectionAsync("staffAlerts", store.StaffAlerts, store.SyncLock),
-                () => LoadCollectionAsync("faceIdDevices", store.FaceIdDevices, store.SyncLock),
-                () => LoadCollectionAsync("faceIdProfiles", store.MemberFaceProfiles, store.SyncLock),
                 () => LoadCollectionAsync("faceIdLogs", store.FaceIdCheckInLogs, store.SyncLock, maxDocs: 300)
             };
 
@@ -184,6 +176,14 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
             });
 
             await Task.WhenAll(tasks);
+
+            // Mở 13 Realtime Listener ngay trong bước khởi động và chờ snapshot đầu tiên (tối đa 10 giây) — mỗi bảng chính chỉ đọc đúng 1 lần
+            var initialListenerTasks = StartRealtimeSyncInternal(store);
+            if (initialListenerTasks.Count > 0)
+            {
+                await Task.WhenAny(Task.WhenAll(initialListenerTasks), Task.Delay(TimeSpan.FromSeconds(10)));
+            }
+
             IsInitialSyncCompleted = true;
             LastInitialSyncUtc = DateTimeOffset.UtcNow;
         }
@@ -201,96 +201,51 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
     }
 
     /// <summary>
-    /// Lắng nghe Realtime cho 12 bảng nghiệp vụ cốt lõi (gói tập, tài khoản, học viên, lịch lớp, booking, voucher, tin tức, Face ID)
-    /// kết hợp vòng đồng bộ toàn phần mỗi 45 giây để Local và Render luôn hiển thị khớp 100% dữ liệu mới nhất.
+    /// Lắng nghe Realtime cho 13 bảng nghiệp vụ cốt lõi (chỉ tốn lượt đọc khi có dữ liệu thay đổi thật).
+    /// Đã bỏ vòng lặp quét bảng phụ định kỳ để tránh tốn lượt đọc khi server chạy 24/7 cùng Keep-Alive.
     /// </summary>
     public void StartRealtimeSync(InMemoryStudioStore store)
     {
-        if (_db is null || _quotaExhausted) return;
+        _ = StartRealtimeSyncInternal(store);
+    }
+
+    private List<Task> StartRealtimeSyncInternal(InMemoryStudioStore store)
+    {
+        var firstSnapshotTasks = new List<Task>();
+        if (_db is null || _quotaExhausted) return firstSnapshotTasks;
 
         lock (_listenerLock)
         {
-            if (_realtimeStarted) return;
+            if (_realtimeStarted) return firstSnapshotTasks;
             _realtimeStarted = true;
 
-            RegisterListener("packageDefinitions", store.PackageDefinitions, store);
-            RegisterListener("users", store.UserAccounts, store);
-            RegisterListener("members", store.Members, store);
-            RegisterListener("memberPackages", store.MemberPackages, store);
-            RegisterListener("classSessions", store.Sessions, store);
-            RegisterListener("bookings", store.Bookings, store);
-            RegisterListener("vouchers", store.Vouchers, store);
-            RegisterListener("studioPromotions", store.StudioPromotions, store);
-            RegisterListener("newsArticles", store.NewsArticles, store);
-            RegisterListener("instructors", store.Instructors, store);
-            RegisterListener("rooms", store.Rooms, store);
-            RegisterListener("faceIdDevices", store.FaceIdDevices, store);
-            RegisterListener("faceIdProfiles", store.MemberFaceProfiles, store);
-
-            _periodicRefreshTimer = new Timer(async _ =>
-            {
-                if (_quotaExhausted || Volatile.Read(ref _pendingWrites) > 0) return;
-                try
-                {
-                    await RefreshSecondaryCollectionsAsync(store);
-                }
-                catch { }
-            }, null, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15));
+            firstSnapshotTasks.Add(RegisterListener("packageDefinitions", store.PackageDefinitions, store));
+            firstSnapshotTasks.Add(RegisterListener("users", store.UserAccounts, store));
+            firstSnapshotTasks.Add(RegisterListener("members", store.Members, store));
+            firstSnapshotTasks.Add(RegisterListener("memberPackages", store.MemberPackages, store));
+            firstSnapshotTasks.Add(RegisterListener("classSessions", store.Sessions, store));
+            firstSnapshotTasks.Add(RegisterListener("bookings", store.Bookings, store));
+            firstSnapshotTasks.Add(RegisterListener("vouchers", store.Vouchers, store));
+            firstSnapshotTasks.Add(RegisterListener("studioPromotions", store.StudioPromotions, store));
+            firstSnapshotTasks.Add(RegisterListener("newsArticles", store.NewsArticles, store));
+            firstSnapshotTasks.Add(RegisterListener("instructors", store.Instructors, store));
+            firstSnapshotTasks.Add(RegisterListener("rooms", store.Rooms, store));
+            firstSnapshotTasks.Add(RegisterListener("faceIdDevices", store.FaceIdDevices, store));
+            firstSnapshotTasks.Add(RegisterListener("faceIdProfiles", store.MemberFaceProfiles, store));
         }
+
+        return firstSnapshotTasks;
     }
 
-    /// <summary>
-    /// Chỉ làm mới định kỳ (5 phút/lần) các bảng phụ không có Realtime Listener — giảm >90% lượt đọc Firestore (DATA-002).
-    /// </summary>
-    private async Task RefreshSecondaryCollectionsAsync(InMemoryStudioStore store)
+    private Task RegisterListener<T>(string collectionName, List<T> targetList, InMemoryStudioStore store)
     {
-        if (_db is null) return;
-        store.SetPersistenceSuppressed(true);
-        try
-        {
-            var loaders = new Func<Task>[]
-            {
-                () => LoadCollectionAsync("branches", store.Branches, store.SyncLock),
-                () => LoadCollectionAsync("voucherRedemptions", store.VoucherRedemptions, store.SyncLock),
-                () => LoadCollectionAsync("registrationOrders", store.RegistrationOrders, store.SyncLock),
-                () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock, maxDocs: 500),
-                () => LoadCollectionAsync("leads", store.Leads, store.SyncLock),
-                () => LoadCollectionAsync("waitlistEntries", store.Waitlist, store.SyncLock),
-                () => LoadCollectionAsync("classRatings", store.ClassRatings, store.SyncLock),
-                () => LoadCollectionAsync("ratingFollowUps", store.RatingFollowUps, store.SyncLock),
-                () => LoadCollectionAsync("notificationTemplates", store.NotificationTemplates, store.SyncLock),
-                () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock, maxDocs: 300),
-                () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock, maxDocs: 400),
-                () => LoadCollectionAsync("staffAlerts", store.StaffAlerts, store.SyncLock),
-                () => LoadCollectionAsync("faceIdLogs", store.FaceIdCheckInLogs, store.SyncLock, maxDocs: 300)
-            };
-
-            using var throttler = new SemaphoreSlim(4, 4);
-            var tasks = loaders.Select(async loader =>
-            {
-                await throttler.WaitAsync();
-                try { await loader(); }
-                finally { throttler.Release(); }
-            });
-            await Task.WhenAll(tasks);
-            LastInitialSyncUtc = DateTimeOffset.UtcNow;
-        }
-        finally
-        {
-            store.SetPersistenceSuppressed(false);
-            try { OnSyncStateChanged?.Invoke(); } catch { }
-            store.NotifyStoreChanged();
-        }
-    }
-
-    private void RegisterListener<T>(string collectionName, List<T> targetList, InMemoryStudioStore store)
-    {
-        if (_db is null) return;
+        if (_db is null) return Task.CompletedTask;
+        var firstLoaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             var listener = _db.Collection(collectionName).Listen(snapshot =>
             {
-                if (Volatile.Read(ref _pendingWrites) > 0) return;
+                if (Volatile.Read(ref _pendingWrites) > 0 && firstLoaded.Task.IsCompleted) return;
 
                 var loaded = DeserializeSnapshot<T>(collectionName, snapshot);
                 lock (store.SyncLock)
@@ -298,15 +253,19 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                     targetList.Clear();
                     targetList.AddRange(loaded);
                 }
+                RecordLoadedHashes(collectionName, loaded);
                 LastInitialSyncUtc = DateTimeOffset.UtcNow;
+                firstLoaded.TrySetResult();
                 store.NotifyStoreChanged();
             });
             _listeners.Add(listener);
         }
         catch (Exception ex)
         {
+            firstLoaded.TrySetResult();
             Console.WriteLine($"[Firestore] Không thể mở Realtime Listener cho '{collectionName}': {ex.Message}");
         }
+        return firstLoaded.Task;
     }
 
     public void EnqueueCollectionsSync(InMemoryStudioStore store, IEnumerable<string> collectionNames)
@@ -318,10 +277,39 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         {
             foreach (var colName in collectionNames.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                var upserts = SnapshotCollectionForWrite(store, colName);
-                if (upserts is not null)
+                var allDocs = SnapshotCollectionForWrite(store, colName);
+                if (allDocs is null) continue;
+
+                var changedUpserts = new List<(string Id, string Hash, Dictionary<string, object?> Data)>();
+                List<string>? staleIds = null;
+
+                lock (_hashLock)
                 {
-                    workItems.Add(new PersistenceWorkItem(false, colName, null, upserts));
+                    _docHashes.TryGetValue(colName, out var knownHashes);
+                    var activeIds = new HashSet<string>(StringComparer.Ordinal);
+
+                    foreach (var doc in allDocs)
+                    {
+                        activeIds.Add(doc.Id);
+                        if (knownHashes is null
+                            || !knownHashes.TryGetValue(doc.Id, out var prevHash)
+                            || !string.Equals(prevHash, doc.Hash, StringComparison.Ordinal))
+                        {
+                            changedUpserts.Add(doc);
+                        }
+                    }
+
+                    if (ExactMirrorCollections.Contains(colName) && knownHashes is not null)
+                    {
+                        var removed = knownHashes.Keys.Where(k => !activeIds.Contains(k)).ToList();
+                        if (removed.Count > 0)
+                            staleIds = removed;
+                    }
+                }
+
+                if (changedUpserts.Count > 0 || (staleIds is not null && staleIds.Count > 0))
+                {
+                    workItems.Add(new PersistenceWorkItem(false, colName, null, changedUpserts, staleIds));
                 }
             }
         }
@@ -390,43 +378,59 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 if (item.IsDelete && !string.IsNullOrWhiteSpace(item.DocumentId))
                 {
                     await col.Document(item.DocumentId).DeleteAsync();
+                    lock (_hashLock)
+                    {
+                        if (_docHashes.TryGetValue(item.CollectionName, out var map))
+                            map.Remove(item.DocumentId);
+                    }
                     return;
                 }
 
-                if (item.Upserts is not null)
+                const int batchSize = 400;
+                if (item.Upserts is not null && item.Upserts.Count > 0)
                 {
-                    var activeIds = new HashSet<string>(StringComparer.Ordinal);
-                    // Gom theo lô WriteBatch nguyên tử (tối đa 400 document/batch) thay vì ghi lẻ từng bản ghi (DATA-001)
-                    const int batchSize = 400;
+                    // Chỉ ghi đúng các bản ghi thực sự thay đổi (Diff-Write) theo lô WriteBatch nguyên tử
                     for (var i = 0; i < item.Upserts.Count; i += batchSize)
                     {
                         var batch = _db.StartBatch();
                         var end = Math.Min(i + batchSize, item.Upserts.Count);
                         for (var j = i; j < end; j++)
                         {
-                            var (id, dict) = item.Upserts[j];
-                            activeIds.Add(id);
+                            var (id, _, dict) = item.Upserts[j];
                             batch.Set(col.Document(id), dict, SetOptions.MergeAll);
                         }
                         await batch.CommitAsync();
                     }
 
-                    // Đối với các bảng danh mục, tự động dọn sạch các bản ghi cũ đã bị xóa trong Store
-                    if (ExactMirrorCollections.Contains(item.CollectionName))
+                    lock (_hashLock)
                     {
-                        var staleRefs = new List<DocumentReference>();
-                        await foreach (var docRef in col.ListDocumentsAsync())
+                        if (!_docHashes.TryGetValue(item.CollectionName, out var map))
                         {
-                            if (!activeIds.Contains(docRef.Id))
-                                staleRefs.Add(docRef);
+                            map = new Dictionary<string, string>(StringComparer.Ordinal);
+                            _docHashes[item.CollectionName] = map;
                         }
-                        for (var i = 0; i < staleRefs.Count; i += batchSize)
+                        foreach (var (id, hash, _) in item.Upserts)
+                            map[id] = hash;
+                    }
+                }
+
+                if (item.StaleIdsToDelete is not null && item.StaleIdsToDelete.Count > 0)
+                {
+                    for (var i = 0; i < item.StaleIdsToDelete.Count; i += batchSize)
+                    {
+                        var delBatch = _db.StartBatch();
+                        var end = Math.Min(i + batchSize, item.StaleIdsToDelete.Count);
+                        for (var j = i; j < end; j++)
+                            delBatch.Delete(col.Document(item.StaleIdsToDelete[j]));
+                        await delBatch.CommitAsync();
+                    }
+
+                    lock (_hashLock)
+                    {
+                        if (_docHashes.TryGetValue(item.CollectionName, out var map))
                         {
-                            var delBatch = _db.StartBatch();
-                            var end = Math.Min(i + batchSize, staleRefs.Count);
-                            for (var j = i; j < end; j++)
-                                delBatch.Delete(staleRefs[j]);
-                            await delBatch.CommitAsync();
+                            foreach (var staleId in item.StaleIdsToDelete)
+                                map.Remove(staleId);
                         }
                     }
                 }
@@ -439,7 +443,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         }
     }
 
-    private static List<(string Id, Dictionary<string, object?> Data)>? SnapshotCollectionForWrite(InMemoryStudioStore store, string collectionName)
+    private static List<(string Id, string Hash, Dictionary<string, object?> Data)>? SnapshotCollectionForWrite(InMemoryStudioStore store, string collectionName)
     {
         return collectionName switch
         {
@@ -480,21 +484,49 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         };
     }
 
-    private static List<(string Id, Dictionary<string, object?> Data)> SerializeList<T>(IEnumerable<T> items, Func<T, string> getId)
+    private static List<(string Id, string Hash, Dictionary<string, object?> Data)> SerializeList<T>(IEnumerable<T> items, Func<T, string> getId)
     {
-        var list = new List<(string, Dictionary<string, object?>)>();
+        var list = new List<(string, string, Dictionary<string, object?>)>();
         foreach (var item in items)
         {
             var id = getId(item);
             if (string.IsNullOrWhiteSpace(id)) continue;
             var json = JsonSerializer.Serialize(item);
+            var hash = ComputeHash(json);
             using var doc = JsonDocument.Parse(json);
             if (ToClrObject(doc.RootElement) is Dictionary<string, object?> dict)
             {
-                list.Add((id, dict));
+                list.Add((id, hash, dict));
             }
         }
         return list;
+    }
+
+    private static string ComputeHash(string json)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+
+    private void RecordLoadedHashes<T>(string collectionName, IEnumerable<T> items)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            try
+            {
+                var json = JsonSerializer.Serialize(item);
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("Id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+                {
+                    var id = idProp.GetString();
+                    if (!string.IsNullOrWhiteSpace(id))
+                        map[id] = ComputeHash(json);
+                }
+            }
+            catch { }
+        }
+        lock (_hashLock)
+        {
+            _docHashes[collectionName] = map;
+        }
     }
 
     private async Task LoadCollectionAsync<T>(string collectionName, List<T> targetList, object syncLock, int? maxDocs = null)
@@ -516,6 +548,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 targetList.Clear();
                 targetList.AddRange(loaded);
             }
+            RecordLoadedHashes(collectionName, loaded);
         }
         catch (Exception ex)
         {
