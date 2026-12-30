@@ -211,6 +211,7 @@ else
                 }
                 else
                 {
+                    var pagedLogs = logs.ToPaged(LogsPage, LogsPageSize);
                     <div class="table-responsive">
                         <table class="data-table">
                             <thead>
@@ -223,7 +224,7 @@ else
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach (var log in logs)
+                                @foreach (var log in pagedLogs.Items)
                                 {
                                     <tr>
                                         <td style="white-space:nowrap;">
@@ -252,6 +253,9 @@ else
                             </tbody>
                         </table>
                     </div>
+                    <Pager Page="LogsPage" PageSize="LogsPageSize" TotalCount="pagedLogs.TotalCount"
+                           PageChanged="p => LogsPage = p"
+                           PageSizeChanged="s => { LogsPageSize = s; LogsPage = 1; }" />
                 }
             </div>
         </div>
@@ -352,7 +356,10 @@ else
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var m in filteredMembers)
+                            @{
+                                var pagedFilteredMembers = filteredMembers.ToPaged(MappingPage, MappingPageSize);
+                            }
+                            @foreach (var m in pagedFilteredMembers.Items)
                             {
                                 var fp = profiles.FirstOrDefault(p => p.MemberId == m.Id);
                                 <tr>
@@ -409,6 +416,9 @@ else
                         </tbody>
                     </table>
                 </div>
+                <Pager Page="MappingPage" PageSize="MappingPageSize" TotalCount="filteredMembers.Count"
+                       PageChanged="p => MappingPage = p"
+                       PageSizeChanged="s => { MappingPageSize = s; MappingPage = 1; }" />
             </div>
         </div>
     }
@@ -614,6 +624,10 @@ else
 
 @code {
     [SupplyParameterFromQuery(Name = "memberId")] public string? QueryMemberId { get; set; }
+    private int LogsPage { get; set; } = 1;
+    private int LogsPageSize { get; set; } = 8;
+    private int MappingPage { get; set; } = 1;
+    private int MappingPageSize { get; set; } = 8;
     private string ActiveTab { get; set; } = "sync";
     private bool IsBusy { get; set; }
 

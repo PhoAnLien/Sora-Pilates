@@ -20,6 +20,7 @@
 </div>
 
 @{
+    var todayLocal = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
     var targetMemberId = UserContext.CurrentMemberId;
     var packages = ScheduleService.GetMemberPackages(targetMemberId);
     var ledger = ScheduleService.GetMemberSessionLedger(targetMemberId);
@@ -36,11 +37,37 @@
         .Where(b => b.Booking.Status == BookingStatus.Confirmed && b.Session.Session.EndTime >= UserContext.SimulatedNow)
         .OrderBy(b => b.Session.Session.StartTime)
         .ToList();
+    var warningPackages = packages
+        .Where(p => !p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= todayLocal
+            && ((p.ExpiryDate.DayNumber - todayLocal.DayNumber) <= 7 || p.RemainingSessions <= 2))
+        .OrderBy(p => p.ExpiryDate)
+        .ToList();
 }
 
 @if (!string.IsNullOrWhiteSpace(FeedbackMessage))
 {
     <div class="alert @(FeedbackSuccess ? "alert-success" : "alert-danger")">@FeedbackMessage</div>
+}
+
+@if (warningPackages.Count > 0)
+{
+    <div class="alert alert-warning" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+        <div>
+            <strong>Lưu ý gói tập sắp hết hạn / sắp hết buổi:</strong>
+            <div style="margin-top:4px; font-size:13px;">
+                @foreach (var wp in warningPackages)
+                {
+                    var daysLeft = wp.ExpiryDate.DayNumber - todayLocal.DayNumber;
+                    <div>
+                        • <strong>@wp.PackageName</strong>: còn <strong>@wp.RemainingSessions/@wp.TotalSessions buổi</strong>
+                        · Hạn dùng <strong>@wp.ExpiryDate.ToString("dd/MM/yyyy")</strong>
+                        @(daysLeft == 0 ? " (hết hạn hôm nay)" : daysLeft <= 7 ? $" (còn {daysLeft} ngày)" : "")
+                    </div>
+                }
+            </div>
+        </div>
+        <a class="btn btn-primary btn-sm" href="payments/register">Gia hạn / Mua thêm gói</a>
+    </div>
 }
 
 @if (upcomingBookings.Count > 0)
@@ -163,27 +190,76 @@
 
     <div>
         <div class="card">
-            <h3 style="margin-top:0;">Các gói tập đang sở hữu</h3>
-            @foreach (var p in packages)
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                <h3 style="margin:0;">Các gói tập đang sở hữu (@packages.Count)</h3>
+                <a class="btn btn-outline btn-sm" href="payments/register">Mua / Gia hạn</a>
+            </div>
+            @if (packages.Count == 0)
             {
-                <div style="padding:10px 12px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-                        <strong>@p.PackageName</strong>
-                        <div>
-                            <StatusBadge FormatOfClass="p.Format" />
-                            <span class="badge badge-open">Còn @p.RemainingSessions / @p.TotalSessions buổi</span>
+                <div style="padding:14px; text-align:center; color:var(--text-muted); font-size:13px;">
+                    Bạn chưa có gói tập nào. Bấm <strong>Mua / Gia hạn</strong> để chọn gói phù hợp.
+                </div>
+            }
+            else
+            {
+                @foreach (var p in packages)
+                {
+                    var usedSessions = Math.Max(0, p.TotalSessions - p.RemainingSessions);
+                    var daysLeft = p.ExpiryDate.DayNumber - todayLocal.DayNumber;
+                    var isExpired = !p.IsFrozen && todayLocal > p.ExpiryDate;
+                    var isExpiringSoon = !p.IsFrozen && !isExpired && p.RemainingSessions > 0 && daysLeft <= 7;
+                    var isLowSessions = !p.IsFrozen && !isExpired && p.RemainingSessions > 0 && p.RemainingSessions <= 2;
+
+                    <div style="padding:11px 13px; border:1px solid @(isExpiringSoon || isLowSessions ? "var(--warning)" : "var(--border)"); border-radius:8px; margin-bottom:8px; background:@(p.IsFrozen ? "var(--surface-alt)" : "#fff");">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <strong>@p.PackageName</strong>
+                            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                                <StatusBadge FormatOfClass="p.Format" />
+                                @if (p.IsFrozen)
+                                {
+                                    <span class="badge badge-warn">Đang bảo lưu đến @p.FrozenUntilDate?.ToString("dd/MM/yyyy")</span>
+                                }
+                                else if (isExpired)
+                                {
+                                    <span class="badge badge-full">Đã hết hạn</span>
+                                }
+                                else if (p.RemainingSessions == 0)
+                                {
+                                    <span class="badge badge-muted">Đã dùng hết</span>
+                                }
+                                else if (isExpiringSoon)
+                                {
+                                    <span class="badge badge-warn">Sắp hết hạn (@(daysLeft == 0 ? "hôm nay" : $"còn {daysLeft} ngày"))</span>
+                                }
+                                else if (isLowSessions)
+                                {
+                                    <span class="badge badge-warn">Sắp hết buổi</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-open">Đang hoạt động</span>
+                                }
+                            </div>
+                        </div>
+                        <div style="font-size:12.5px; margin-top:6px; display:flex; gap:12px; flex-wrap:wrap;">
+                            <span>Đã dùng: <strong>@usedSessions buổi</strong></span>
+                            <span>Còn lại: <strong style="color:var(--primary);">@p.RemainingSessions / @p.TotalSessions buổi</strong></span>
+                            <span>Hạn dùng: <strong>@p.ExpiryDate.ToString("dd/MM/yyyy")</strong></span>
+                        </div>
+                        <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
+                            Dùng chọn lớp hình thức <strong>@ClassScheduleRules.FormatShort(p.Format)</strong>@(p.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? " · Hết hạn không bảo lưu sẽ thu hồi buổi dư" : "")
                         </div>
                     </div>
-                    <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
-                        Hạn dùng: <strong>@p.ExpiryDate.ToString("dd/MM/yyyy")</strong> · Dùng chọn lớp hình thức <strong>@ClassScheduleRules.FormatShort(p.Format)</strong>@(p.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? " (Hết hạn không bảo lưu sẽ mất buổi còn dư)" : "")
-                    </div>
-                </div>
+                }
             }
         </div>
 
+        @{
+            var pagedLedger = ledger.ToPaged(LedgerPage, LedgerPageSize);
+        }
         <div class="card">
-            <h3 style="margin-top:0;">Lịch sử biến động buổi tập</h3>
-            <div style="max-height:320px; overflow-y:auto;">
+            <h3 style="margin-top:0;">Lịch sử biến động buổi tập (@ledger.Count)</h3>
+            <div class="table-wrap">
                 <table class="data-table">
                     <thead>
                         <tr>
@@ -194,7 +270,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var entry in ledger)
+                        @foreach (var entry in pagedLedger.Items)
                         {
                             <tr>
                                 <td style="font-size:11.5px;">@entry.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</td>
@@ -208,9 +284,9 @@
                     </tbody>
                 </table>
             </div>
-            <Pager Page="HistoryPage" PageSize="HistoryPageSize" TotalCount="pagedTrainingHistory.TotalCount"
-                   PageChanged="p => HistoryPage = p"
-                   PageSizeChanged="s => { HistoryPageSize = s; HistoryPage = 1; }" />
+            <Pager Page="LedgerPage" PageSize="LedgerPageSize" TotalCount="pagedLedger.TotalCount"
+                   PageChanged="p => LedgerPage = p"
+                   PageSizeChanged="s => { LedgerPageSize = s; LedgerPage = 1; }" />
         </div>
     </div>
 </div>
@@ -222,6 +298,8 @@
     private BookingStatus? FilterStatus { get; set; }
     private int HistoryPage { get; set; } = 1;
     private int HistoryPageSize { get; set; } = 6;
+    private int LedgerPage { get; set; } = 1;
+    private int LedgerPageSize { get; set; } = 8;
     private string? FeedbackMessage { get; set; }
     private bool FeedbackSuccess { get; set; }
 

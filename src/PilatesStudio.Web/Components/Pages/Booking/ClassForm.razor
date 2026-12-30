@@ -101,16 +101,6 @@ else
                         }
                     </select>
                 </div>
-                <div class="form-group">
-                    <label>Trợ giảng (Tùy chọn)</label>
-                    <select class="form-control" @bind="Form.AssistantInstructorId">
-                        <option value="">-- Không có --</option>
-                        @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId).Where(i => i.Id != Form.InstructorId))
-                        {
-                            <option value="@ins.Id">@ins.FullName</option>
-                        }
-                    </select>
-                </div>
             </div>
 
             <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
@@ -189,8 +179,18 @@ else
 
             <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
             <details class="advanced-panel">
-                <summary>Tùy chọn nâng cao: Hạn mở/đóng đăng ký, hủy miễn phí &amp; ghi chú</summary>
-                <div class="form-grid">
+                <summary>Tùy chọn nâng cao: Trợ giảng, hạn mở/đóng đăng ký, hủy miễn phí &amp; ghi chú</summary>
+                <div class="form-grid" style="margin-top:10px;">
+                    <div class="form-group">
+                        <label>Trợ giảng (Tùy chọn)</label>
+                        <select class="form-control" @bind="Form.AssistantInstructorId">
+                            <option value="">-- Không có --</option>
+                            @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId).Where(i => i.Id != Form.InstructorId))
+                            {
+                                <option value="@ins.Id">@ins.FullName</option>
+                            }
+                        </select>
+                    </div>
                     <div class="form-group">
                         <label>Mở đăng ký trước (ngày) *</label>
                         <input type="number" class="form-control" min="1" max="30" @bind="Form.OpenDaysBefore" />

@@ -59,62 +59,71 @@ else
 
     @if (canEdit && UserContext.CurrentRole == UserRole.Manager && ShowPackageForm)
     {
-        <div class="card" style="margin-bottom:18px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
-                <h3 style="margin:0;">@(IsEditingExisting ? $"Cập nhật Gói tập ({EditModel.Id})" : "Tạo Gói tập mới")</h3>
-                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowPackageForm = false">Đóng</button>
-            </div>
-            <div class="form-grid">
-                <div class="form-group">
-                    <label>Tên gói tập *</label>
-                    <input class="form-control" @bind="EditModel.Name" placeholder="VD: Gói 1-2 Duo (12 buổi / 1 tháng)" />
+        <div class="sora-modal-backdrop" @onclick="() => ShowPackageForm = false">
+            <div class="sora-modal" style="max-width:580px; width:94%; max-height:90vh; overflow-y:auto;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+                    <h3 style="margin:0;">@(IsEditingExisting ? "Cập nhật Gói tập" : "Tạo Gói tập mới")</h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowPackageForm = false">✕</button>
                 </div>
-                <div class="form-group">
-                    <label>Hình thức gói *</label>
-                    <select class="form-control" value="@EditModel.Format" @onchange="OnPackageFormatChanged">
-                        @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
-                        {
-                            <option value="@fmt">@ClassScheduleRules.FormatLabel(fmt)</option>
-                        }
-                    </select>
+                <div class="form-grid">
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Tên gói tập *</label>
+                        <input class="form-control" @bind="EditModel.Name" placeholder="VD: Gói 1-2 Duo (12 buổi / 1 tháng)" />
+                    </div>
+                    <div class="form-group">
+                        <label>Hình thức gói *</label>
+                        <select class="form-control" value="@EditModel.Format" @onchange="OnPackageFormatChanged">
+                            @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
+                            {
+                                <option value="@fmt">@ClassScheduleRules.FormatLabel(fmt)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Học phí niêm yết (VNĐ) *</label>
+                        <input type="number" class="form-control" step="50000" @bind="EditModel.PriceVnd" />
+                    </div>
+                    <div class="form-group">
+                        <label>Số buổi tập *</label>
+                        <input type="number" class="form-control" min="1" max="999" @bind="EditModel.TotalSessions" />
+                    </div>
+                    <div class="form-group">
+                        <label>@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? "Thời hạn cố định (30 ngày)" : "Thời hạn (Ngày) *")</label>
+                        <input type="number" class="form-control" min="1" max="365" @bind="EditModel.ValidityDays" disabled="@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour)" />
+                    </div>
                 </div>
-                <div class="form-group">
-                    <label>Phân loại gói</label>
-                    <select class="form-control" @bind="EditModel.Type">
-                        @foreach (var pt in Enum.GetValues<PackageType>())
-                        {
-                            <option value="@pt">@pt</option>
-                        }
-                    </select>
+
+                <details class="advanced-panel" style="margin-top:12px;">
+                    <summary>Tùy chọn nâng cao (Phân loại, số lần bảo lưu, giới hạn/ngày)</summary>
+                    <div class="form-grid" style="margin-top:10px;">
+                        <div class="form-group">
+                            <label>Phân loại gói</label>
+                            <select class="form-control" @bind="EditModel.Type">
+                                <option value="@PackageType.SessionPack">Gói theo buổi</option>
+                                <option value="@PackageType.Monthly">Gói theo tháng</option>
+                                <option value="@PackageType.PrivatePack">Gói Private 1-1</option>
+                                <option value="@PackageType.Trial">Buổi tập thử</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Giới hạn lớp / ngày</label>
+                            <input type="number" class="form-control" min="1" max="5" @bind="EditModel.MaxBookingsPerDay" />
+                        </div>
+                        <div class="form-group">
+                            <label>Số lần bảo lưu tối đa</label>
+                            <input type="number" class="form-control" min="0" max="5" @bind="EditModel.MaxFreezeCount" />
+                        </div>
+                        <div class="form-group">
+                            <label>Ghi chú / Lý do đổi giá</label>
+                            <input class="form-control" @bind="ChangeReason" placeholder="VD: Cập nhật bảng giá tháng mới..." />
+                        </div>
+                    </div>
+                </details>
+
+                <div class="action-row" style="justify-content:flex-end; margin-top:16px;">
+                    <button type="button" class="btn btn-outline" @onclick="() => ShowPackageForm = false">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="HandleSavePackageDef">@(IsEditingExisting ? "Lưu cập nhật" : "Tạo gói tập")</button>
                 </div>
-                <div class="form-group">
-                    <label>Số buổi tập *</label>
-                    <input type="number" class="form-control" min="1" max="999" @bind="EditModel.TotalSessions" />
-                </div>
-                <div class="form-group">
-                    <label>@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? "Thời hạn cố định (1 tháng)" : "Thời hạn (Ngày) *")</label>
-                    <input type="number" class="form-control" min="1" max="365" @bind="EditModel.ValidityDays" disabled="@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour)" />
-                </div>
-                <div class="form-group">
-                    <label>Học phí niêm yết (VNĐ) *</label>
-                    <input type="number" class="form-control" step="50000" @bind="EditModel.PriceVnd" />
-                </div>
-                <div class="form-group">
-                    <label>Giới hạn lớp / ngày</label>
-                    <input type="number" class="form-control" min="1" max="5" @bind="EditModel.MaxBookingsPerDay" />
-                </div>
-                <div class="form-group">
-                    <label>Số lần bảo lưu tối đa</label>
-                    <input type="number" class="form-control" min="0" max="5" @bind="EditModel.MaxFreezeCount" />
-                </div>
-                <div class="form-group">
-                    <label>Lý do tạo / đổi giá gói *</label>
-                    <input class="form-control" @bind="ChangeReason" placeholder="VD: Cập nhật bảng giá tháng mới..." />
-                </div>
-            </div>
-            <div class="action-row" style="margin-top:12px;">
-                <button type="button" class="btn btn-primary" @onclick="HandleSavePackageDef">@(IsEditingExisting ? "Lưu cập nhật" : "Tạo gói tập")</button>
-                <button type="button" class="btn btn-outline" @onclick="ResetEdit">Làm mới</button>
             </div>
         </div>
     }

@@ -32,6 +32,7 @@ public interface IStudioOperationsService
     (long TuitionVnd, long DiscountVnd, long VatVnd, long FinalVnd, string PromoNote) CalculateRegistrationPrice(string packageDefinitionId, string? voucherCode, bool includeVat, string? memberId = null);
     ServiceResult<string> RegisterPackageAndPay(DirectPackageRegistrationRequest request);
     ServiceResult<string> CreatePendingBankTransferOrder(DirectPackageRegistrationRequest request, string transferSessionCode);
+    ServiceResult<bool> CancelPendingBankTransferOrder(string transferSessionCode, string reason);
     ServiceResult<string> ConfirmBankTransferByWebhook(string transferContent, long amountVnd, string? externalTransactionId = null);
     bool IsBankTransferOrderPaid(string transferSessionCode);
     IReadOnlyList<(PackageRegistrationOrder Order, Member Member)> GetRegistrationOrders(string branchId, bool onlyDebt = false);

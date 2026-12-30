@@ -25,7 +25,8 @@ else
         Form.MemberId = UserContext.CurrentMemberId;
     }
 
-    var priceCalc = OpsService.CalculateRegistrationPrice(Form.PackageDefinitionId, Form.VoucherCode, Form.IncludeVat8Percent, Form.MemberId);
+    Form.IncludeVat8Percent = false;
+    var priceCalc = OpsService.CalculateRegistrationPrice(Form.PackageDefinitionId, Form.VoucherCode, false, Form.MemberId);
     var voucherCheck = OpsService.ValidateVoucher(Form.VoucherCode, Form.PackageDefinitionId, Form.MemberId);
     var selectedPkg = catalog.FirstOrDefault(p => p.Id == Form.PackageDefinitionId);
     var selectedMember = members.FirstOrDefault(m => m.Id == Form.MemberId);
@@ -49,7 +50,7 @@ else
                     : "Đăng ký gói & Thu học phí")
             </h1>
             <p class="page-subtitle">
-                Chọn gói tập theo hình thức (1-1, 1-2, 1-4) · Áp mã ưu đãi Voucher · Thanh toán đủ 100% tại quầy hoặc chuyển khoản
+                Chọn gói tập · Áp mã ưu đãi · Thanh toán chuyển khoản QR hoặc thu tại quầy
             </p>
         </div>
         <div class="action-row">
@@ -60,25 +61,31 @@ else
         </div>
     </div>
 
-    @if (activeStudioPromos.Count > 0)
-    {
-        <div class="alert alert-success" style="margin-bottom:14px;">
-            <strong>Ưu đãi SORA đang tự động áp dụng:</strong>
-            <div style="margin-top:4px; display:flex; flex-direction:column; gap:3px; font-size:13px;">
-                @foreach (var pr in activeStudioPromos)
-                {
-                    <div>• <strong>@pr.Name</strong>: @pr.AnnouncementText</div>
-                }
-            </div>
-        </div>
-    }
+    <div class="faceid-tabs" role="tablist">
+        <button type="button" role="tab" class="faceid-tab @(ActiveTab == "checkout" ? "active" : "")" @onclick='() => ActiveTab = "checkout"'>
+            Đăng ký &amp; Thanh toán
+        </button>
+        <button type="button" role="tab" class="faceid-tab @(ActiveTab == "orders" ? "active" : "")" @onclick='() => ActiveTab = "orders"'>
+            Lịch sử phiếu thu (@allOrders.Count)
+        </button>
+    </div>
 
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
     {
         <div class="alert @(StatusSuccess ? "alert-success" : "alert-danger")">@StatusMessage</div>
     }
 
-    <div class="reg-checkout-grid">
+    @if (ActiveTab == "checkout")
+    {
+        @if (activeStudioPromos.Count > 0)
+        {
+            <div class="alert alert-success" style="margin-bottom:14px; font-size:13px;">
+                <strong>Ưu đãi tự động đang áp dụng:</strong>
+                @string.Join(" · ", activeStudioPromos.Select(pr => pr.Name))
+            </div>
+        }
+
+        <div class="reg-checkout-grid">
         @* CỘT TRÁI: CHỌN KHÁCH HÀNG, GÓI TẬP & THANH TOÁN *@
         <div class="card">
             <h3 style="margin-top:0; margin-bottom:12px;">1. Chọn Khách hàng &amp; Gói tập</h3>
@@ -156,22 +163,14 @@ else
                 </div>
             </div>
 
-            <div class="form-group" style="margin-top:14px;">
-                <label>Chế độ kích hoạt gói</label>
-                <select class="form-control" @bind="Form.ActivationMode">
-                    <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay sau khi đóng học phí</option>
-                    <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên</option>
-                </select>
-            </div>
-
-            <hr style="border:0; border-top:1px solid var(--border); margin:18px 0;" />
-            <h3 style="margin-top:0; margin-bottom:12px;">2. Ưu đãi Voucher &amp; Hình thức thu phí</h3>
+            <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
+            <h3 style="margin-top:0; margin-bottom:12px;">2. Mã ưu đãi &amp; Thanh toán</h3>
 
             <div class="form-grid">
                 <div class="form-group">
-                    <label>Mã Voucher ưu đãi</label>
+                    <label>Mã Voucher (Tùy chọn)</label>
                     <div style="display:flex; gap:6px;">
-                        <input class="form-control" placeholder="Nhập mã ưu đãi (VD: WELCOME10...)" value="@Form.VoucherCode" @onchange="OnVoucherInputChanged" />
+                        <input class="form-control" placeholder="Nhập mã nếu có..." value="@Form.VoucherCode" @onchange="OnVoucherInputChanged" />
                         @if (!string.IsNullOrWhiteSpace(Form.VoucherCode))
                         {
                             <button type="button" class="btn btn-outline btn-sm" @onclick="() => ApplyVoucherCode(null)">Xóa</button>
@@ -180,10 +179,10 @@ else
                     @if (availableVouchers.Count > 0)
                     {
                         <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">
-                            @foreach (var v in availableVouchers.Take(5))
+                            @foreach (var v in availableVouchers.Take(3))
                             {
                                 <button type="button" class="btn btn-outline btn-xs" @onclick="() => ApplyVoucherCode(v.Code)">
-                                    @v.Code (còn @v.RemainingUses)
+                                    @v.Code
                                 </button>
                             }
                         </div>
@@ -200,37 +199,38 @@ else
                     <label>Phương thức thanh toán</label>
                     <select class="form-control" @bind="Form.PaymentMethod">
                         <option value="@PaymentMethod.VietQrTransfer">Chuyển khoản ngân hàng</option>
-                        <option value="@PaymentMethod.CardPos">Thẻ ngân hàng / Máy POS</option>
-                        <option value="@PaymentMethod.Cash">Tiền mặt tại quầy</option>
-                        <option value="@PaymentMethod.VNPay">Ví VNPay</option>
-                        <option value="@PaymentMethod.MoMo">Ví MoMo</option>
-                        <option value="@PaymentMethod.ZaloPay">Ví ZaloPay</option>
+                        <option value="@PaymentMethod.Cash">Thu tại quầy</option>
                     </select>
                 </div>
             </div>
 
-            <div class="reg-checkbox-group">
-                <label>
-                    <input type="checkbox" @bind="Form.ChainAfterCurrentPackage" />
-                    <span>Tự động nối tiếp hạn dùng nếu khách đang còn gói cũ</span>
-                </label>
-                <label>
-                    <input type="checkbox" checked="@Form.IncludeVat8Percent" @onchange="OnVatChanged" />
-                    <span>Tính thuế VAT 8%</span>
-                </label>
-                <label>
-                    <input type="checkbox" @bind="Form.RequestElectronicInvoice" />
-                    <span>Xuất hóa đơn điện tử</span>
-                </label>
-            </div>
-
-            @if (Form.RequestElectronicInvoice)
-            {
+            <details class="advanced-panel" style="margin-top:14px;">
+                <summary>Tùy chọn thêm (Kích hoạt sau, nối tiếp gói cũ, hóa đơn điện tử)</summary>
                 <div class="form-group" style="margin-top:10px;">
-                    <label>Thông tin xuất hóa đơn điện tử (Tên đơn vị, MST, Địa chỉ, Email nhận HĐ)</label>
-                    <input class="form-control" @bind="Form.TaxBuyerInfo" placeholder="VD: Công ty TNHH ABC - MST: 0312345678..." />
+                    <label>Chế độ kích hoạt gói</label>
+                    <select class="form-control" @bind="Form.ActivationMode">
+                        <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay sau khi đóng học phí</option>
+                        <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên</option>
+                    </select>
                 </div>
-            }
+                <div class="reg-checkbox-group" style="margin-top:10px;">
+                    <label>
+                        <input type="checkbox" @bind="Form.ChainAfterCurrentPackage" />
+                        <span>Tự động nối tiếp hạn dùng nếu khách đang còn gói cũ</span>
+                    </label>
+                    <label>
+                        <input type="checkbox" @bind="Form.RequestElectronicInvoice" />
+                        <span>Xuất hóa đơn điện tử</span>
+                    </label>
+                </div>
+                @if (Form.RequestElectronicInvoice)
+                {
+                    <div class="form-group" style="margin-top:10px;">
+                        <label>Thông tin xuất hóa đơn điện tử (Tên đơn vị, MST, Địa chỉ, Email)</label>
+                        <input class="form-control" @bind="Form.TaxBuyerInfo" placeholder="VD: Công ty TNHH ABC - MST: 0312345678..." />
+                    </div>
+                }
+            </details>
         </div>
 
         @* CỘT PHẢI: TÓM TẮT PHIẾU ĐĂNG KÝ GỌN ĐẸP, BÁM DÍNH KHI CUỘN *@
@@ -275,13 +275,6 @@ else
                             @priceCalc.PromoNote
                         </div>
                     }
-                    @if (Form.IncludeVat8Percent)
-                    {
-                        <div class="reg-summary-row">
-                            <span>Thuế VAT (8%)</span>
-                            <span>+@priceCalc.VatVnd.ToString("N0") đ</span>
-                        </div>
-                    }
                 </div>
 
                 <div class="reg-summary-total">
@@ -291,55 +284,6 @@ else
                     </div>
                 </div>
 
-                @if (Form.PaymentMethod == PaymentMethod.VietQrTransfer)
-                {
-                    var cleanPhone = new string((selectedMember?.Phone ?? selectedMember?.Id ?? "HV").Where(char.IsLetterOrDigit).ToArray());
-                    var transferMemo = $"{PaymentSessionCode} {cleanPhone}";
-                    var qrAmount = Math.Max(0, priceCalc.FinalVnd);
-                    var bankCfg = GetBankTransferConfig();
-                    var dynamicQrUrl = BuildDynamicQrUrl(bankCfg, qrAmount, transferMemo);
-
-                    <div class="reg-transfer-box">
-                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
-                            <div class="reg-transfer-title" style="margin:0;">QR chuyển khoản động theo phiên</div>
-                            <button type="button" class="btn btn-outline btn-xs" @onclick="RegeneratePaymentSession">Đổi mã phiên</button>
-                        </div>
-
-                        @if (!string.IsNullOrWhiteSpace(dynamicQrUrl))
-                        {
-                            <div style="text-align:center; background:#fff; padding:10px; border-radius:10px; border:1px solid var(--border); margin:8px 0;">
-                                <img src="@dynamicQrUrl" alt="Mã QR chuyển khoản động @PaymentSessionCode" style="max-width:210px; width:100%; height:auto; display:block; margin:0 auto;" />
-                                <div style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">
-                                    @bankCfg.BankName · <strong>@bankCfg.AccountNumber</strong> · @bankCfg.AccountName
-                                </div>
-                            </div>
-                        }
-                        else
-                        {
-                            <div style="padding:10px 12px; background:#fff; border:1px dashed var(--sora-gold); border-radius:8px; margin:8px 0; font-size:12px; color:var(--text-muted); text-align:center;">
-                                <strong style="color:var(--sora-olive-deep); display:block; margin-bottom:3px;">Chưa cấu hình tài khoản ngân hàng</strong>
-                                Điền <code>BankTransfer</code> trong <code>appsettings.json</code> (BankBin, AccountNumber, AccountName) để tự động hiển thị mã QR động cho phiên này.
-                            </div>
-                        }
-
-                        <div class="reg-transfer-line">Mã phiên: <code>@PaymentSessionCode</code></div>
-                        <div class="reg-transfer-line">Số tiền: <strong>@qrAmount.ToString("N0") VNĐ</strong></div>
-                        <div class="reg-transfer-line">Nội dung CK: <code>@transferMemo</code></div>
-                        <div class="action-row" style="margin-top:8px;">
-                            <button type="button" class="btn btn-outline btn-xs" @onclick="() => CopyTransferMemoAsync(transferMemo)">
-                                Sao chép nội dung CK
-                            </button>
-                            <button type="button" class="btn btn-outline btn-xs" @onclick="OpenQrPaymentModal">
-                                Phóng to mã QR
-                            </button>
-                        </div>
-                        @if (!string.IsNullOrWhiteSpace(CopyNotice))
-                        {
-                            <div style="margin-top:6px; font-size:12px; color:var(--success); font-weight:600;">@CopyNotice</div>
-                        }
-                    </div>
-                }
-
                 @if (canWrite)
                 {
                     <div class="reg-submit-stack">
@@ -348,8 +292,9 @@ else
                             <button type="button"
                                     class="btn btn-primary"
                                     style="width:100%;"
+                                    disabled="@(selectedPkg is null || selectedMember is null)"
                                     @onclick="OpenQrPaymentModal">
-                                Thanh toán chuyển khoản &amp; Hiện mã QR phiên
+                                Xác nhận &amp; Chuyển sang thanh toán QR →
                             </button>
                         }
                         else
@@ -357,90 +302,34 @@ else
                             <button type="button"
                                     class="btn btn-primary"
                                     style="width:100%;"
+                                    disabled="@(selectedPkg is null || selectedMember is null)"
                                     @onclick="() => HandleRegisterPackageAsync(selectedMember?.FullName, selectedPkg?.Name, priceCalc.FinalVnd)">
-                                Xác nhận đăng ký &amp; Cấp @(selectedPkg?.TotalSessions ?? 0) buổi
+                                Xác nhận thu tại quầy &amp; Cấp @(selectedPkg?.TotalSessions ?? 0) buổi
                             </button>
                         }
                     </div>
                 }
             </div>
         </aside>
-    </div>
-
-    @if (ShowQrPaymentModal && canWrite)
-    {
-        var cleanPhoneModal = new string((selectedMember?.Phone ?? selectedMember?.Id ?? "HV").Where(char.IsLetterOrDigit).ToArray());
-        var modalMemo = $"{PaymentSessionCode} {cleanPhoneModal}";
-        var modalAmount = Math.Max(0, priceCalc.FinalVnd);
-        var modalBankCfg = GetBankTransferConfig();
-        var modalQrUrl = BuildDynamicQrUrl(modalBankCfg, modalAmount, modalMemo);
-
-        <div class="sora-modal-backdrop" @onclick="() => ShowQrPaymentModal = false">
-            <div class="sora-modal" style="max-width:470px; width:94%;" @onclick:stopPropagation="true">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
-                    <div>
-                        <h3 style="margin:0; color:var(--primary);">Mã QR Chuyển khoản theo phiên</h3>
-                        <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
-                            Mã phiên: <code>@PaymentSessionCode</code> · Khách: <strong>@(selectedMember?.FullName ?? "-")</strong>
-                        </div>
-                    </div>
-                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowQrPaymentModal = false">✕</button>
-                </div>
-
-                @if (!string.IsNullOrWhiteSpace(modalQrUrl))
-                {
-                    <div style="text-align:center; background:#fff; padding:14px; border-radius:12px; border:1px solid var(--border); margin-bottom:12px;">
-                        <img src="@modalQrUrl" alt="QR chuyển khoản động @PaymentSessionCode" style="max-width:260px; width:100%; height:auto; display:block; margin:0 auto;" />
-                        <div style="font-size:12.5px; color:var(--sora-olive-deep); margin-top:8px;">
-                            <strong>@modalBankCfg.BankName</strong> · STK: <code>@modalBankCfg.AccountNumber</code><br />
-                            Chủ TK: <strong>@modalBankCfg.AccountName</strong>
-                        </div>
-                    </div>
-                }
-                else
-                {
-                    <div style="padding:18px; background:var(--sora-linen); border:1px dashed var(--sora-gold); border-radius:10px; text-align:center; margin-bottom:12px; font-size:13px;">
-                        <strong style="display:block; color:var(--sora-olive-deep); margin-bottom:4px;">Khung QR động sẵn sàng kết nối ngân hàng</strong>
-                        Điền <code>BankBin</code>, <code>AccountNumber</code>, <code>AccountName</code> trong mục <code>BankTransfer</code> của <code>appsettings.json</code> để tự động hiển thị mã QR cho số tiền <strong>@modalAmount.ToString("N0") VNĐ</strong>.
-                    </div>
-                }
-
-                <div style="padding:11px 14px; background:var(--sora-ivory); border:1px solid var(--border); border-radius:10px; font-size:13px; display:flex; flex-direction:column; gap:5px; margin-bottom:14px;">
-                    <div style="display:flex; justify-content:space-between;"><span>Gói tập:</span><strong>@(selectedPkg?.Name ?? "-")</strong></div>
-                    <div style="display:flex; justify-content:space-between;"><span>Số tiền chính xác:</span><strong style="color:var(--primary); font-size:15px;">@modalAmount.ToString("N0") VNĐ</strong></div>
-                    <div style="display:flex; justify-content:space-between; gap:8px;"><span>Nội dung CK:</span><code>@modalMemo</code></div>
-                </div>
-
-                <div class="action-row" style="justify-content:space-between;">
-                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => CopyTransferMemoAsync(modalMemo)">
-                        Sao chép nội dung CK
-                    </button>
-                    <div class="action-row">
-                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowQrPaymentModal = false">Đóng</button>
-                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => ConfirmQrPaymentAndRegisterAsync(selectedMember?.FullName, selectedPkg?.Name, modalAmount, modalMemo)">
-                            Đã nhận chuyển khoản → Cấp gói
-                        </button>
-                    </div>
-                </div>
-            </div>
         </div>
     }
-
-    @* KHỐI FULL-WIDTH BÊN DƯỚI: LỊCH SỬ PHIẾU ĐĂNG KÝ GÓI & TẢI EXCEL *@
-    <div class="card" style="margin-top:20px;">
-        <div class="reg-orders-head">
-            <div>
-                <h3 style="margin:0;">Lịch sử Phiếu đăng ký gói (@filteredOrders.Count phiếu)</h3>
-                <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
-                    Tra cứu phiếu đã thu tiền và tải danh sách Excel hoặc biên nhận cho khách hàng
+    else
+    {
+        @* TAB 2: LỊCH SỬ PHIẾU THU & XUẤT EXCEL *@
+        <div class="card">
+            <div class="reg-orders-head">
+                <div>
+                    <h3 style="margin:0;">Lịch sử Phiếu đăng ký gói (@filteredOrders.Count phiếu)</h3>
+                    <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
+                        Tra cứu phiếu đã thu tiền và tải danh sách Excel hoặc biên nhận cho khách hàng
+                    </div>
+                </div>
+                <div class="action-row">
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ExportOrdersCsvAsync(filteredOrders)" disabled="@(filteredOrders.Count == 0)">
+                        Tải Excel (.csv)
+                    </button>
                 </div>
             </div>
-            <div class="action-row">
-                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ExportOrdersCsvAsync(filteredOrders)" disabled="@(filteredOrders.Count == 0)">
-                    Tải Excel (.csv)
-                </button>
-            </div>
-        </div>
 
         <div style="margin-bottom:12px; max-width:340px;">
             <input type="search"
@@ -501,6 +390,10 @@ else
                                 {
                                     <span class="badge badge-warn">Chờ chuyển khoản</span>
                                 }
+                                else if (item.Order.Status == RegistrationPaymentStatus.Voided)
+                                {
+                                    <span class="badge badge-muted">Đã hủy phiên</span>
+                                }
                                 else
                                 {
                                     <span class="badge badge-open">Đã thanh toán</span>
@@ -519,11 +412,118 @@ else
         <Pager Page="OrderPage" PageSize="OrderPageSize" TotalCount="pagedOrders.TotalCount"
                PageChanged="p => OrderPage = p"
                PageSizeChanged="s => { OrderPageSize = s; OrderPage = 1; }" />
-    </div>
+        </div>
+    }
+
+    @if (ShowQrPaymentModal && canWrite)
+    {
+        var cleanPhoneModal = new string((selectedMember?.Phone ?? selectedMember?.Id ?? "HV").Where(char.IsLetterOrDigit).ToArray());
+        var modalMemo = $"{PaymentSessionCode} {cleanPhoneModal}";
+        var modalAmount = Math.Max(0, priceCalc.FinalVnd);
+        var modalBankCfg = GetBankTransferConfig();
+        var modalQrUrl = BuildDynamicQrUrl(modalBankCfg, modalAmount, modalMemo);
+        var mm = QrRemainingSeconds / 60;
+        var ss = QrRemainingSeconds % 60;
+        var isStaffOrManager = UserContext.CurrentRole is UserRole.Manager or UserRole.Staff;
+
+        <div class="sora-modal-backdrop">
+            <div class="sora-modal" style="max-width:480px; width:94%;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+                    <div>
+                        <h3 style="margin:0; color:var(--primary);">Thanh toán chuyển khoản QR</h3>
+                        <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
+                            Mã phiên: <code>@PaymentSessionCode</code> · Khách: <strong>@(selectedMember?.FullName ?? "-")</strong>
+                        </div>
+                    </div>
+                    @if (QrSessionExpired)
+                    {
+                        <span class="badge badge-full">Hết hiệu lực</span>
+                    }
+                    else
+                    {
+                        <span class="badge @(QrRemainingSeconds <= 120 ? "badge-full" : "badge-warn")">
+                            Hiệu lực: @($"{mm:D2}:{ss:D2}")
+                        </span>
+                    }
+                </div>
+
+                @if (QrSessionExpired)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:14px; text-align:center;">
+                        <strong>Mã QR đã hết hiệu lực (quá 10 phút)</strong><br />
+                        Phiên chuyển khoản <code>@PaymentSessionCode</code> đã tự động hủy để tránh sai lệch đối soát.
+                        Vui lòng bấm <strong>Tạo mã QR mới</strong> hoặc <strong>Đổi gói</strong>.
+                    </div>
+                }
+                else
+                {
+                    @if (!string.IsNullOrWhiteSpace(modalQrUrl))
+                    {
+                        <div style="text-align:center; background:#fff; padding:14px; border-radius:12px; border:1px solid var(--border); margin-bottom:12px;">
+                            <img src="@modalQrUrl" alt="QR chuyển khoản động @PaymentSessionCode" style="max-width:250px; width:100%; height:auto; display:block; margin:0 auto;" />
+                            <div style="font-size:12.5px; color:var(--sora-olive-deep); margin-top:8px;">
+                                <strong>@modalBankCfg.BankName</strong> · STK: <code>@modalBankCfg.AccountNumber</code><br />
+                                Chủ TK: <strong>@modalBankCfg.AccountName</strong>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="padding:18px; background:var(--sora-linen); border:1px dashed var(--sora-gold); border-radius:10px; text-align:center; margin-bottom:12px; font-size:13px;">
+                            <strong style="display:block; color:var(--sora-olive-deep); margin-bottom:4px;">Khung QR động sẵn sàng kết nối ngân hàng</strong>
+                            Điền <code>BankBin</code>, <code>AccountNumber</code>, <code>AccountName</code> trong mục <code>BankTransfer</code> của <code>appsettings.json</code> để tự động hiển thị mã QR cho số tiền <strong>@modalAmount.ToString("N0") VNĐ</strong>.
+                        </div>
+                    }
+
+                    <div style="padding:11px 14px; background:var(--sora-ivory); border:1px solid var(--border); border-radius:10px; font-size:13px; display:flex; flex-direction:column; gap:5px; margin-bottom:12px;">
+                        <div style="display:flex; justify-content:space-between;"><span>Gói tập:</span><strong>@(selectedPkg?.Name ?? "-")</strong></div>
+                        <div style="display:flex; justify-content:space-between;"><span>Số tiền chính xác:</span><strong style="color:var(--primary); font-size:15px;">@modalAmount.ToString("N0") VNĐ</strong></div>
+                        <div style="display:flex; justify-content:space-between; gap:8px;"><span>Nội dung CK:</span><code>@modalMemo</code></div>
+                    </div>
+
+                    <div style="font-size:12px; color:var(--text-muted); margin-bottom:12px; text-align:center;">
+                        Hệ thống đang tự động kiểm tra giao dịch chuyển khoản. Vui lòng giữ đúng nội dung <code>@PaymentSessionCode</code>.
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(CopyNotice))
+                    {
+                        <div style="margin-bottom:10px; font-size:12px; color:var(--success); font-weight:600; text-align:center;">@CopyNotice</div>
+                    }
+                }
+
+                <div class="action-row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                    <button type="button" class="btn btn-outline-danger btn-sm" @onclick="CancelQrSessionAndChangePackageAsync">
+                        Đổi gói / Hủy phiên
+                    </button>
+                    <div class="action-row">
+                        @if (QrSessionExpired)
+                        {
+                            <button type="button" class="btn btn-primary btn-sm" @onclick="OpenQrPaymentModal">
+                                Tạo mã QR mới
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => CopyTransferMemoAsync(modalMemo)">
+                                Sao chép nội dung CK
+                            </button>
+                            @if (isStaffOrManager)
+                            {
+                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => ConfirmQrPaymentAndRegisterAsync(selectedMember?.FullName, selectedPkg?.Name, modalAmount, modalMemo)">
+                                    Đã nhận tiền → Cấp gói
+                                </button>
+                            }
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
     [SupplyParameterFromQuery(Name = "memberId")] public string? QueryMemberId { get; set; }
+    private string ActiveTab { get; set; } = "checkout";
     private DirectPackageRegistrationRequest Form { get; set; } = new()
     {
         MemberId = "",
@@ -532,8 +532,11 @@ else
     };
     private string? StatusMessage { get; set; }
     private bool StatusSuccess { get; set; }
+    private const int QrValiditySeconds = 600; // 10 phút hiệu lực mỗi phiên QR
     private string? CopyNotice { get; set; }
     private bool ShowQrPaymentModal { get; set; }
+    private bool QrSessionExpired { get; set; }
+    private int QrRemainingSeconds { get; set; } = QrValiditySeconds;
     private string PaymentSessionCode { get; set; } = GeneratePaymentSessionCode();
     private System.Threading.Timer? _qrPollTimer;
     private volatile bool _disposed;
@@ -541,9 +544,25 @@ else
 
     private void OpenQrPaymentModal()
     {
+        _qrPollTimer?.Dispose();
+        _qrPollTimer = null;
+
+        PaymentSessionCode = GeneratePaymentSessionCode();
+        CopyNotice = null;
+        QrSessionExpired = false;
+        QrRemainingSeconds = QrValiditySeconds;
+
         Form.BranchId = UserContext.CurrentBranchId;
         Form.PaymentMethod = PaymentMethod.VietQrTransfer;
-        OpsService.CreatePendingBankTransferOrder(Form, PaymentSessionCode);
+        var pendingRes = OpsService.CreatePendingBankTransferOrder(Form, PaymentSessionCode);
+        if (!pendingRes.Success)
+        {
+            StatusSuccess = false;
+            StatusMessage = pendingRes.Message;
+            Dialog.Notify(pendingRes.Message, false);
+            return;
+        }
+
         ShowQrPaymentModal = true;
         StartQrAutoCheckTimer();
     }
@@ -551,10 +570,13 @@ else
     private void StartQrAutoCheckTimer()
     {
         _qrPollTimer?.Dispose();
+        var tick = 0;
         _qrPollTimer = new System.Threading.Timer(_ =>
         {
-            if (_disposed || !ShowQrPaymentModal) return;
-            if (OpsService.IsBankTransferOrderPaid(PaymentSessionCode))
+            if (_disposed || !ShowQrPaymentModal || QrSessionExpired) return;
+
+            tick++;
+            if (tick % 3 == 0 && OpsService.IsBankTransferOrderPaid(PaymentSessionCode))
             {
                 _qrPollTimer?.Dispose();
                 _qrPollTimer = null;
@@ -568,8 +590,49 @@ else
                     PaymentSessionCode = GeneratePaymentSessionCode();
                     StateHasChanged();
                 });
+                return;
             }
-        }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+
+            _ = InvokeAsync(() =>
+            {
+                if (_disposed || !ShowQrPaymentModal || QrSessionExpired) return;
+                QrRemainingSeconds = Math.Max(0, QrRemainingSeconds - 1);
+                if (QrRemainingSeconds <= 0)
+                {
+                    QrSessionExpired = true;
+                    _qrPollTimer?.Dispose();
+                    _qrPollTimer = null;
+                    OpsService.CancelPendingBankTransferOrder(PaymentSessionCode, "Hết thời gian hiệu lực mã QR (10 phút)");
+                    Dialog.NotifyWarning($"Phiên thanh toán {PaymentSessionCode} đã hết hiệu lực và tự động hủy.");
+                }
+                StateHasChanged();
+            });
+        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private async Task CancelQrSessionAndChangePackageAsync()
+    {
+        if (!QrSessionExpired)
+        {
+            if (!await Dialog.ConfirmAsync(
+                "Hủy phiên & Đổi gói tập",
+                $"Hủy phiên chuyển khoản {PaymentSessionCode} để quay lại chọn gói tập khác?",
+                "Hủy phiên & Đổi gói",
+                "Tiếp tục thanh toán",
+                isDanger: true))
+            {
+                return;
+            }
+            OpsService.CancelPendingBankTransferOrder(PaymentSessionCode, "Người dùng chọn Đổi gói / Hủy phiên thanh toán");
+        }
+
+        _qrPollTimer?.Dispose();
+        _qrPollTimer = null;
+        ShowQrPaymentModal = false;
+        QrSessionExpired = false;
+        CopyNotice = null;
+        PaymentSessionCode = GeneratePaymentSessionCode();
+        Dialog.Notify("Đã hủy phiên thanh toán cũ. Bạn có thể chọn lại gói tập.", true);
     }
 
     private sealed record BankTransferInfo(string BankBin, string BankName, string AccountNumber, string AccountName);
@@ -675,15 +738,10 @@ else
         RecalcPaidNow();
     }
 
-    private void OnVatChanged(ChangeEventArgs e)
-    {
-        Form.IncludeVat8Percent = (bool)(e.Value ?? false);
-        RecalcPaidNow();
-    }
-
     private void RecalcPaidNow()
     {
-        var calc = OpsService.CalculateRegistrationPrice(Form.PackageDefinitionId, Form.VoucherCode, Form.IncludeVat8Percent, Form.MemberId);
+        Form.IncludeVat8Percent = false;
+        var calc = OpsService.CalculateRegistrationPrice(Form.PackageDefinitionId, Form.VoucherCode, false, Form.MemberId);
         Form.PaidNowVnd = calc.FinalVnd;
     }
 

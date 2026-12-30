@@ -431,12 +431,15 @@ else
                 }
             </div>
 
+            @{
+                var pagedLedger = ledger.ToPaged(LedgerPage, LedgerPageSize);
+            }
             <div class="card">
-                <h3 style="margin-top:0;">📒 Sổ buổi tập đối soát</h3>
+                <h3 style="margin-top:0;">📒 Sổ buổi tập đối soát (@ledger.Count)</h3>
                 <p style="font-size:12px; color:var(--text-muted);">
                     Mọi biến động (+đăng ký, −đặt lớp, +hoàn hủy, ±điều chỉnh thủ công) đều được ghi nhận đầy đủ. Số buổi còn lại = Tổng các dòng.
                 </p>
-                <div style="max-height:420px; overflow-y:auto;">
+                <div class="table-wrap">
                     <table class="data-table">
                         <thead>
                             <tr>
@@ -447,7 +450,7 @@ else
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var entry in ledger)
+                            @foreach (var entry in pagedLedger.Items)
                             {
                                 <tr>
                                     <td style="font-size:11.5px;">@entry.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</td>
@@ -464,13 +467,17 @@ else
                         </tbody>
                     </table>
                 </div>
+                <Pager Page="LedgerPage" PageSize="LedgerPageSize" TotalCount="pagedLedger.TotalCount"
+                       PageChanged="p => LedgerPage = p"
+                       PageSizeChanged="s => { LedgerPageSize = s; LedgerPage = 1; }" />
             </div>
         </div>
     }
     else if (ActiveTab == "History")
     {
+        var pagedBookings = bookings.ToPaged(HistoryPage, HistoryPageSize);
         <div class="card">
-            <h3 style="margin-top:0;">🗓️ Lịch sử đặt lịch &amp; Tham dự của @m.FullName</h3>
+            <h3 style="margin-top:0;">🗓️ Lịch sử đặt lịch &amp; Tham dự của @m.FullName (@bookings.Count)</h3>
             <div class="table-wrap">
                 <table class="data-table">
                     <thead>
@@ -483,7 +490,7 @@ else
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var b in bookings)
+                        @foreach (var b in pagedBookings.Items)
                         {
                             <tr>
                                 <td><strong>@b.Session.Session.StartTime.ToString("dd/MM/yyyy HH:mm")</strong></td>
@@ -496,6 +503,9 @@ else
                     </tbody>
                 </table>
             </div>
+            <Pager Page="HistoryPage" PageSize="HistoryPageSize" TotalCount="pagedBookings.TotalCount"
+                   PageChanged="p => HistoryPage = p"
+                   PageSizeChanged="s => { HistoryPageSize = s; HistoryPage = 1; }" />
         </div>
     }
 
@@ -549,6 +559,10 @@ else
 
 @code {
     [Parameter] public string MemberId { get; set; } = "";
+    private int LedgerPage { get; set; } = 1;
+    private int LedgerPageSize { get; set; } = 8;
+    private int HistoryPage { get; set; } = 1;
+    private int HistoryPageSize { get; set; } = 8;
     [SupplyParameterFromQuery(Name = "edit")] public string? EditQuery { get; set; }
     private string ActiveTab { get; set; } = "Overview";
     private bool IsEditingMemberInfo { get; set; }

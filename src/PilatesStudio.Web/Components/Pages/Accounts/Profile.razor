@@ -17,6 +17,7 @@
         <a class="btn btn-outline btn-sm" href="login">Đổi tài khoản / Đăng nhập</a>
         @if (UserContext.CurrentRole == UserRole.Member)
         {
+            <a class="btn btn-outline btn-sm" href="booking/my-bookings">Gói tập &amp; Lịch sử tập →</a>
             <a class="btn btn-primary btn-sm" href="booking/schedule">Đặt lớp mới</a>
         }
     </div>
@@ -111,8 +112,16 @@
         </div>
     </div>
 
+    var todayLocal = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+
     <div class="card">
-        <h3>Gói tập của tôi</h3>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h3 style="margin:0;">Gói tập của tôi</h3>
+            <div class="action-row">
+                <a class="btn btn-outline btn-sm" href="booking/my-bookings">Chi tiết gói &amp; Sổ buổi tập →</a>
+                <a class="btn btn-primary btn-sm" href="payments/register">Mua / Gia hạn gói</a>
+            </div>
+        </div>
         @if (myPackages.Count == 0)
         {
             <p class="text-muted">Bạn chưa có gói tập nào. <a href="payments/register" class="inline-link">Đăng ký gói tập →</a></p>
@@ -125,7 +134,7 @@
                         <tr>
                             <th>Tên gói</th>
                             <th>Hình thức</th>
-                            <th>Còn lại</th>
+                            <th>Đã dùng / Còn lại</th>
                             <th>Hạn sử dụng</th>
                             <th>Trạng thái</th>
                         </tr>
@@ -133,19 +142,37 @@
                     <tbody>
                         @foreach (var pkg in myPackages)
                         {
+                            var used = Math.Max(0, pkg.TotalSessions - pkg.RemainingSessions);
+                            var daysLeft = pkg.ExpiryDate.DayNumber - todayLocal.DayNumber;
+                            var isExpired = !pkg.IsFrozen && todayLocal > pkg.ExpiryDate;
                             <tr>
                                 <td><strong>@pkg.PackageName</strong></td>
                                 <td><StatusBadge FormatOfClass="pkg.Format" /></td>
-                                <td><strong>@pkg.RemainingSessions / @pkg.TotalSessions buổi</strong></td>
+                                <td>
+                                    <span>Đã dùng <strong>@used</strong></span> ·
+                                    <span>Còn <strong style="color:var(--primary);">@pkg.RemainingSessions / @pkg.TotalSessions buổi</strong></span>
+                                </td>
                                 <td>@pkg.ExpiryDate.ToString("dd/MM/yyyy")</td>
                                 <td>
                                     @if (pkg.IsFrozen)
                                     {
                                         <span class="badge badge-warn">Đang bảo lưu</span>
                                     }
+                                    else if (isExpired)
+                                    {
+                                        <span class="badge badge-full">Đã hết hạn</span>
+                                    }
                                     else if (pkg.RemainingSessions <= 0)
                                     {
                                         <span class="badge badge-muted">Đã hết buổi</span>
+                                    }
+                                    else if (daysLeft <= 7)
+                                    {
+                                        <span class="badge badge-warn">Sắp hết hạn (@(daysLeft == 0 ? "hôm nay" : $"còn {daysLeft} ngày"))</span>
+                                    }
+                                    else if (pkg.RemainingSessions <= 2)
+                                    {
+                                        <span class="badge badge-warn">Sắp hết buổi</span>
                                     }
                                     else
                                     {
@@ -162,7 +189,10 @@
 
     <div class="two-col">
         <div class="card">
-            <h3>Lịch sử tập gần đây</h3>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                <h3 style="margin:0;">Lịch sử tập gần đây</h3>
+                <a class="btn btn-outline btn-sm" href="booking/my-bookings">Xem đầy đủ &amp; Lọc →</a>
+            </div>
             @if (history.Items.Count == 0)
             {
                 <p class="text-muted">Chưa có lịch sử buổi tập.</p>

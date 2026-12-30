@@ -1117,6 +1117,43 @@ public sealed class StudioOperationsService : IStudioOperationsService
         }
     }
 
+    public ServiceResult<bool> CancelPendingBankTransferOrder(string transferSessionCode, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(transferSessionCode))
+            return ServiceResult<bool>.Fail("Mã phiên chuyển khoản không hợp lệ.");
+
+        var cleanCode = transferSessionCode.Trim();
+        lock (_store.SyncLock)
+        {
+            var order = _store.RegistrationOrders.FirstOrDefault(o =>
+                o.Status == RegistrationPaymentStatus.PendingTransfer &&
+                string.Equals(o.BankReferenceCode, cleanCode, StringComparison.OrdinalIgnoreCase));
+
+            if (order is null)
+                return ServiceResult<bool>.Ok(false, "Phiên chuyển khoản không còn ở trạng thái chờ.");
+
+            order.Status = RegistrationPaymentStatus.Voided;
+            order.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            order.UpdatedBy = _user.IsAuthenticated ? _user.CurrentActorName : "System";
+
+            _store.AppendAuditLog(new AuditLogEntry
+            {
+                ActorName = order.UpdatedBy ?? "System",
+                ActorRole = _user.IsAuthenticated ? _user.CurrentRole : UserRole.Manager,
+                Action = "CANCEL_PENDING_TRANSFER",
+                EntityType = "PackageRegistrationOrder",
+                EntityId = order.Id,
+                Reason = string.IsNullOrWhiteSpace(reason) ? "Hủy phiên chuyển khoản QR" : reason,
+                BeforeValue = "PendingTransfer",
+                AfterValue = "Voided",
+                TimestampUtc = DateTimeOffset.UtcNow
+            });
+
+            _store.MarkChanged("registrationOrders", "auditLogs");
+            return ServiceResult<bool>.Ok(true, $"Đã hủy phiên chuyển khoản {cleanCode}.");
+        }
+    }
+
     public ServiceResult<string> ConfirmBankTransferByWebhook(string transferContent, long amountVnd, string? externalTransactionId = null)
     {
         if (string.IsNullOrWhiteSpace(transferContent) || amountVnd <= 0)
