@@ -35,6 +35,7 @@ builder.Services
     .AddStudioRateLimiting()
     .AddStudioJwtAuthentication(builder.Configuration, builder.Environment)
     .AddStudioApplicationServices();
+builder.Services.AddHostedService<RenderKeepAliveService>();
 
 var app = builder.Build();
 app.TriggerFirestoreStartupSync();

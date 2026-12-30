@@ -22,6 +22,13 @@ public sealed class InMemoryStudioStore
     public string AuditLogFilePath { get; } = Path.Combine(AppContext.BaseDirectory, "logs", "sora-audit-log.txt");
 
     public object SyncLock { get; } = new();
+    public event Action? OnStoreChanged;
+
+    public void NotifyStoreChanged()
+    {
+        try { OnStoreChanged?.Invoke(); } catch { }
+    }
+
     public void AttachPersistence(IStudioPersistenceNotifier? persistence) => _persistence = persistence;
     public void SetPersistenceSuppressed(bool suppressed) => _suppressPersistence = suppressed;
 
@@ -88,6 +95,7 @@ public sealed class InMemoryStudioStore
         {
             _persistence.EnqueueCollectionsSync(this, collections);
         }
+        NotifyStoreChanged();
     }
 
     public void MarkDeleted(string collectionName, string documentId)
@@ -96,6 +104,7 @@ public sealed class InMemoryStudioStore
         {
             _persistence.EnqueueDocumentDelete(collectionName, documentId);
         }
+        NotifyStoreChanged();
     }
 
     /// <summary>

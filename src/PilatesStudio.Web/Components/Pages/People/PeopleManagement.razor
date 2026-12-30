@@ -772,6 +772,7 @@ else
 
     // Tab 1: Học viên
     private string MemberSearchKeyword { get; set; } = "";
+    private string _pendingMemberSearch = "";
     private string SegmentFilter { get; set; } = "All";
     private int MemberPage { get; set; } = 1;
     private int MemberPageSize { get; set; } = 8;
@@ -781,9 +782,12 @@ else
 
     // Tab 3: Nhân viên & Quản trị
     private string StaffSearchKeyword { get; set; } = "";
+    private string _pendingStaffSearch = "";
     private string StaffRoleFilter { get; set; } = "";
     private int StaffPage { get; set; } = 1;
     private int StaffPageSize { get; set; } = 8;
+    private System.Threading.Timer? _searchDebounceTimer;
+    private volatile bool _disposed;
 
     // Modals & Forms
     private bool ShowCreateMemberModal { get; set; }
@@ -878,8 +882,19 @@ else
     // ---- Tab 1 Helpers ----
     private void HandleMemberSearchInput(ChangeEventArgs e)
     {
-        MemberSearchKeyword = e.Value?.ToString() ?? "";
-        MemberPage = 1;
+        _pendingMemberSearch = e.Value?.ToString() ?? "";
+        _searchDebounceTimer?.Dispose();
+        _searchDebounceTimer = new System.Threading.Timer(_ =>
+        {
+            if (_disposed) return;
+            _ = InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                MemberSearchKeyword = _pendingMemberSearch;
+                MemberPage = 1;
+                StateHasChanged();
+            });
+        }, null, 250, Timeout.Infinite);
     }
 
     private void SetSegment(string seg)
@@ -1064,8 +1079,19 @@ else
     // ---- Tab 3 Helpers ----
     private void HandleStaffSearchInput(ChangeEventArgs e)
     {
-        StaffSearchKeyword = e.Value?.ToString() ?? "";
-        StaffPage = 1;
+        _pendingStaffSearch = e.Value?.ToString() ?? "";
+        _searchDebounceTimer?.Dispose();
+        _searchDebounceTimer = new System.Threading.Timer(_ =>
+        {
+            if (_disposed) return;
+            _ = InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                StaffSearchKeyword = _pendingStaffSearch;
+                StaffPage = 1;
+                StateHasChanged();
+            });
+        }, null, 250, Timeout.Infinite);
     }
 
     private void SetStaffRoleFilter(string roleStr)
@@ -1198,6 +1224,8 @@ else
 
     public void Dispose()
     {
+        _disposed = true;
+        _searchDebounceTimer?.Dispose();
         UserContext.OnContextChanged -= Refresh;
         Nav.LocationChanged -= HandleLocationChanged;
     }

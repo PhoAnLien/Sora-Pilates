@@ -60,6 +60,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
     public string? LastSyncError { get; private set; }
     public DateTimeOffset? LastInitialSyncUtc { get; private set; }
     public string? CredentialSource { get; private set; }
+    public event Action? OnSyncStateChanged;
     public int ActiveListenerCount
     {
         get { lock (_listenerLock) return _listeners.Count; }
@@ -154,18 +155,18 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 () => LoadCollectionAsync("voucherRedemptions", store.VoucherRedemptions, store.SyncLock),
                 () => LoadCollectionAsync("registrationOrders", store.RegistrationOrders, store.SyncLock),
                 () => LoadCollectionAsync("newsArticles", store.NewsArticles, store.SyncLock),
-                () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock),
+                () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock, maxDocs: 500),
                 () => LoadCollectionAsync("leads", store.Leads, store.SyncLock),
                 () => LoadCollectionAsync("waitlistEntries", store.Waitlist, store.SyncLock),
                 () => LoadCollectionAsync("classRatings", store.ClassRatings, store.SyncLock),
                 () => LoadCollectionAsync("ratingFollowUps", store.RatingFollowUps, store.SyncLock),
                 () => LoadCollectionAsync("notificationTemplates", store.NotificationTemplates, store.SyncLock),
-                () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock),
-                () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock),
+                () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock, maxDocs: 300),
+                () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock, maxDocs: 400),
                 () => LoadCollectionAsync("staffAlerts", store.StaffAlerts, store.SyncLock),
                 () => LoadCollectionAsync("faceIdDevices", store.FaceIdDevices, store.SyncLock),
                 () => LoadCollectionAsync("faceIdProfiles", store.MemberFaceProfiles, store.SyncLock),
-                () => LoadCollectionAsync("faceIdLogs", store.FaceIdCheckInLogs, store.SyncLock)
+                () => LoadCollectionAsync("faceIdLogs", store.FaceIdCheckInLogs, store.SyncLock, maxDocs: 300)
             };
 
             using var throttler = new SemaphoreSlim(MaxConcurrentReads, MaxConcurrentReads);
@@ -194,6 +195,8 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         finally
         {
             store.SetPersistenceSuppressed(false);
+            try { OnSyncStateChanged?.Invoke(); } catch { }
+            store.NotifyStoreChanged();
         }
     }
 
@@ -210,19 +213,19 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
             if (_realtimeStarted) return;
             _realtimeStarted = true;
 
-            RegisterListener("packageDefinitions", store.PackageDefinitions, store.SyncLock);
-            RegisterListener("users", store.UserAccounts, store.SyncLock);
-            RegisterListener("members", store.Members, store.SyncLock);
-            RegisterListener("memberPackages", store.MemberPackages, store.SyncLock);
-            RegisterListener("classSessions", store.Sessions, store.SyncLock);
-            RegisterListener("bookings", store.Bookings, store.SyncLock);
-            RegisterListener("vouchers", store.Vouchers, store.SyncLock);
-            RegisterListener("studioPromotions", store.StudioPromotions, store.SyncLock);
-            RegisterListener("newsArticles", store.NewsArticles, store.SyncLock);
-            RegisterListener("instructors", store.Instructors, store.SyncLock);
-            RegisterListener("rooms", store.Rooms, store.SyncLock);
-            RegisterListener("faceIdDevices", store.FaceIdDevices, store.SyncLock);
-            RegisterListener("faceIdProfiles", store.MemberFaceProfiles, store.SyncLock);
+            RegisterListener("packageDefinitions", store.PackageDefinitions, store);
+            RegisterListener("users", store.UserAccounts, store);
+            RegisterListener("members", store.Members, store);
+            RegisterListener("memberPackages", store.MemberPackages, store);
+            RegisterListener("classSessions", store.Sessions, store);
+            RegisterListener("bookings", store.Bookings, store);
+            RegisterListener("vouchers", store.Vouchers, store);
+            RegisterListener("studioPromotions", store.StudioPromotions, store);
+            RegisterListener("newsArticles", store.NewsArticles, store);
+            RegisterListener("instructors", store.Instructors, store);
+            RegisterListener("rooms", store.Rooms, store);
+            RegisterListener("faceIdDevices", store.FaceIdDevices, store);
+            RegisterListener("faceIdProfiles", store.MemberFaceProfiles, store);
 
             _periodicRefreshTimer = new Timer(async _ =>
             {
@@ -250,17 +253,16 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 () => LoadCollectionAsync("branches", store.Branches, store.SyncLock),
                 () => LoadCollectionAsync("voucherRedemptions", store.VoucherRedemptions, store.SyncLock),
                 () => LoadCollectionAsync("registrationOrders", store.RegistrationOrders, store.SyncLock),
-                () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock),
+                () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock, maxDocs: 500),
                 () => LoadCollectionAsync("leads", store.Leads, store.SyncLock),
                 () => LoadCollectionAsync("waitlistEntries", store.Waitlist, store.SyncLock),
-                () => LoadCollectionAsync("refunds", store.RefundRequests, store.SyncLock),
                 () => LoadCollectionAsync("classRatings", store.ClassRatings, store.SyncLock),
                 () => LoadCollectionAsync("ratingFollowUps", store.RatingFollowUps, store.SyncLock),
                 () => LoadCollectionAsync("notificationTemplates", store.NotificationTemplates, store.SyncLock),
-                () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock),
-                () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock),
+                () => LoadCollectionAsync("notificationLogs", store.NotificationLogs, store.SyncLock, maxDocs: 300),
+                () => LoadCollectionAsync("auditLogs", store.AuditLogs, store.SyncLock, maxDocs: 400),
                 () => LoadCollectionAsync("staffAlerts", store.StaffAlerts, store.SyncLock),
-                () => LoadCollectionAsync("faceIdLogs", store.FaceIdCheckInLogs, store.SyncLock)
+                () => LoadCollectionAsync("faceIdLogs", store.FaceIdCheckInLogs, store.SyncLock, maxDocs: 300)
             };
 
             using var throttler = new SemaphoreSlim(4, 4);
@@ -276,10 +278,12 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         finally
         {
             store.SetPersistenceSuppressed(false);
+            try { OnSyncStateChanged?.Invoke(); } catch { }
+            store.NotifyStoreChanged();
         }
     }
 
-    private void RegisterListener<T>(string collectionName, List<T> targetList, object syncLock)
+    private void RegisterListener<T>(string collectionName, List<T> targetList, InMemoryStudioStore store)
     {
         if (_db is null) return;
         try
@@ -289,12 +293,13 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 if (Volatile.Read(ref _pendingWrites) > 0) return;
 
                 var loaded = DeserializeSnapshot<T>(collectionName, snapshot);
-                lock (syncLock)
+                lock (store.SyncLock)
                 {
                     targetList.Clear();
                     targetList.AddRange(loaded);
                 }
                 LastInitialSyncUtc = DateTimeOffset.UtcNow;
+                store.NotifyStoreChanged();
             });
             _listeners.Add(listener);
         }
@@ -492,13 +497,18 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
         return list;
     }
 
-    private async Task LoadCollectionAsync<T>(string collectionName, List<T> targetList, object syncLock)
+    private async Task LoadCollectionAsync<T>(string collectionName, List<T> targetList, object syncLock, int? maxDocs = null)
     {
         if (_db is null) return;
 
         try
         {
-            var snapshot = await _db.Collection(collectionName).GetSnapshotAsync();
+            Query query = _db.Collection(collectionName);
+            if (maxDocs.HasValue && maxDocs.Value > 0)
+            {
+                query = query.Limit(maxDocs.Value);
+            }
+            var snapshot = await query.GetSnapshotAsync();
             var loaded = DeserializeSnapshot<T>(collectionName, snapshot);
 
             lock (syncLock)

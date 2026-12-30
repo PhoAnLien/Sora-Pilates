@@ -1,13 +1,16 @@
 @page "/login"
 @page "/register"
 @page "/forgot-password"
+@using PilatesStudio.Infrastructure.Persistence
 @inject IAccountService AccountService
 @inject IStudioScheduleService ScheduleService
 @inject ICurrentUserContext UserContext
+@inject FirestoreSyncService Firestore
 @inject PilatesStudio.Web.Extensions.JwtTokenService JwtService
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject IConfiguration Configuration
+@implements IDisposable
 
 <div class="auth-showcase-wrap">
     <div class="auth-split-shell">
@@ -63,6 +66,25 @@
                 <button type="button" class="auth-tab-btn @(ActiveTab == "register" ? "active" : "")" @onclick='() => SwitchTab("register")'>Đăng ký</button>
             </div>
 
+            @{
+                var isDbSyncing = Firestore.IsConnected && !Firestore.IsInitialSyncCompleted && string.IsNullOrWhiteSpace(Firestore.LastSyncError);
+                var isDbQuotaExceeded = !string.IsNullOrWhiteSpace(Firestore.LastSyncError)
+                    && Firestore.LastSyncError.Contains("ResourceExhausted", StringComparison.OrdinalIgnoreCase);
+            }
+
+            @if (isDbSyncing)
+            {
+                <div class="alert alert-info">
+                    Đang kết nối và tải dữ liệu từ hệ thống (vui lòng đợi vài giây)...
+                </div>
+            }
+            else if (isDbQuotaExceeded)
+            {
+                <div class="alert alert-danger">
+                    Cơ sở dữ liệu tạm chạm giới hạn hạn mức đọc miễn phí trong ngày (Quota exceeded). Vui lòng thử lại sau khi Firebase làm mới hạn mức.
+                </div>
+            }
+
             @if (!string.IsNullOrWhiteSpace(Feedback))
             {
                 <div class="alert @(IsSuccess ? "alert-success" : "alert-danger")">@Feedback</div>
@@ -98,8 +120,8 @@
                             </div>
                         </div>
 
-                        <button type="submit" class="btn btn-primary auth-submit-btn">
-                            Đăng nhập
+                        <button type="submit" class="btn btn-primary auth-submit-btn" disabled="@isDbSyncing">
+                            @(isDbSyncing ? "Đang tải dữ liệu..." : "Đăng nhập")
                         </button>
 
                         <div class="auth-helper-row">
@@ -319,5 +341,17 @@
         var res = await AccountService.RequestPasswordResetViaEmailAsync(email, Configuration["Firebase:WebApiKey"]);
         IsSuccess = res.Success;
         Feedback = res.Message;
+    }
+
+    protected override void OnInitialized()
+    {
+        Firestore.OnSyncStateChanged += HandleSyncStateChanged;
+    }
+
+    private void HandleSyncStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Firestore.OnSyncStateChanged -= HandleSyncStateChanged;
     }
 }

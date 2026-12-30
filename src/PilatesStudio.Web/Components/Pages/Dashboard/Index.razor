@@ -601,6 +601,8 @@ else
 
     private HashSet<string> PinnedIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     private UserRole? _loadedPinnedRole;
+    private System.Threading.Timer? _liveRefreshDebounce;
+    private volatile bool _disposed;
 
     protected override void OnInitialized()
     {
@@ -609,6 +611,18 @@ else
         FlexRoomId = ScheduleService.GetRooms(UserContext.CurrentBranchId).FirstOrDefault()?.Id ?? "";
         PinnedIds = new HashSet<string>(SoraNavigationCatalog.GetDefaultPinnedIds(UserContext.CurrentRole), StringComparer.OrdinalIgnoreCase);
         UserContext.OnContextChanged += Refresh;
+        StudioStore.OnStoreChanged += HandleStoreChanged;
+    }
+
+    private void HandleStoreChanged()
+    {
+        if (_disposed) return;
+        _liveRefreshDebounce?.Dispose();
+        _liveRefreshDebounce = new System.Threading.Timer(_ =>
+        {
+            if (_disposed) return;
+            _ = InvokeAsync(StateHasChanged);
+        }, null, 1000, Timeout.Infinite);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -717,6 +731,9 @@ else
 
     public void Dispose()
     {
+        _disposed = true;
+        _liveRefreshDebounce?.Dispose();
         UserContext.OnContextChanged -= Refresh;
+        StudioStore.OnStoreChanged -= HandleStoreChanged;
     }
 }

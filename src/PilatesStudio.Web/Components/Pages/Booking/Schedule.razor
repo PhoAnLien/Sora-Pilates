@@ -1,6 +1,8 @@
 @page "/booking/schedule"
+@using PilatesStudio.Infrastructure.Services
 @inject ICurrentUserContext UserContext
 @inject IStudioScheduleService ScheduleService
+@inject InMemoryStudioStore StudioStore
 @inject SoraDialogService Dialog
 @implements IDisposable
 
@@ -510,6 +512,7 @@ else
         WeekStartMonday = GetMondayOfWeek(DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime));
         StaffBookingMemberId = ScheduleService.GetMembers(UserContext.CurrentBranchId).FirstOrDefault()?.Id ?? "";
         UserContext.OnContextChanged += Refresh;
+        StudioStore.OnStoreChanged += HandleStoreChanged;
     }
 
     private static DateOnly GetMondayOfWeek(DateOnly d)
@@ -747,8 +750,31 @@ else
         }
     }
 
+    private System.Threading.Timer? _liveRefreshDebounce;
+    private volatile bool _disposed;
+
+    private void HandleStoreChanged()
+    {
+        if (_disposed) return;
+        _liveRefreshDebounce?.Dispose();
+        _liveRefreshDebounce = new System.Threading.Timer(_ =>
+        {
+            if (_disposed) return;
+            _ = InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                if (SelectedSession is not null)
+                    SelectedSession = ScheduleService.GetSessionDetail(SelectedSession.Session.Id);
+                StateHasChanged();
+            });
+        }, null, 1000, Timeout.Infinite);
+    }
+
     public void Dispose()
     {
+        _disposed = true;
+        _liveRefreshDebounce?.Dispose();
         UserContext.OnContextChanged -= Refresh;
+        StudioStore.OnStoreChanged -= HandleStoreChanged;
     }
 }
