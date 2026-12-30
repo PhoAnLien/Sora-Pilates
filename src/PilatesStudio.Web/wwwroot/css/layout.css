@@ -746,7 +746,7 @@ details.nav-more[open]>summary {
 }
 
 .page-transition {
-    animation: soraPageIn 0.42s var(--ease-luxury) both;
+    animation: soraPageIn 0.42s var(--ease-luxury) backwards;
 }
 
 .page-header {

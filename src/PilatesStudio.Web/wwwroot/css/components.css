@@ -1288,8 +1288,9 @@ table.data-table tbody tr:hover {
     align-items: center;
     justify-content: center;
     padding: var(--space-2);
-    z-index: 120;
-    animation: soraPageIn 0.2s ease both;
+    overflow-y: auto;
+    z-index: 2000;
+    animation: soraPageIn 0.2s ease backwards;
 }
 
 .sora-modal {
@@ -1300,8 +1301,10 @@ table.data-table tbody tr:hover {
     box-shadow: var(--shadow-float);
     max-width: 500px;
     width: 100%;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
     padding: var(--space-3);
-    animation: soraPageIn 0.28s var(--ease-luxury) both;
+    animation: soraPageIn 0.28s var(--ease-luxury) backwards;
 }
 
 .week-swipe-hint {
