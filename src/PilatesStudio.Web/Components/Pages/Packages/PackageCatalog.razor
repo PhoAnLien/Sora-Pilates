@@ -16,7 +16,7 @@ else
             <span class="sora-script-kicker" style="font-size:1.7rem; display:block; margin-bottom:2px;">Lựa chọn hành trình</span>
             <h1>Bảng giá gói tập</h1>
             <p class="page-subtitle">
-                Các gói tập theo Loại lớp 1-1, 1-2 và 1-4 · Gói 1-2 và 1-4 có thời hạn 1 tháng (30 ngày)
+                Các gói tập linh hoạt theo Loại lớp 1-1, 1-2 và 1-4
             </p>
         </div>
         <div class="action-row">
@@ -68,7 +68,7 @@ else
                 <div class="form-grid">
                     <div class="form-group" style="grid-column: 1 / -1;">
                         <label>Tên gói tập *</label>
-                        <input class="form-control" @bind="EditModel.Name" placeholder="VD: Gói 1-2 Duo (12 buổi / 1 tháng)" />
+                        <input class="form-control" @bind="EditModel.Name" placeholder="VD: Gói 1-2 Duo (12 buổi)" />
                     </div>
                     <div class="form-group">
                         <label>Hình thức gói *</label>
@@ -87,9 +87,19 @@ else
                         <label>Số buổi tập *</label>
                         <input type="number" class="form-control" min="1" max="999" @bind="EditModel.TotalSessions" />
                     </div>
-                    <div class="form-group">
-                        <label>@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? "Thời hạn cố định (30 ngày)" : "Thời hạn (Ngày) *")</label>
-                        <input type="number" class="form-control" min="1" max="365" @bind="EditModel.ValidityDays" disabled="@(EditModel.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour)" />
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Thời hạn sử dụng (Ngày) *</label>
+                        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+                            @foreach (var days in new[] { 30, 60, 90, 120, 180 })
+                            {
+                                <button type="button"
+                                        class="btn @(EditModel.ValidityDays == days ? "btn-primary" : "btn-outline") btn-sm"
+                                        @onclick="() => EditModel.ValidityDays = days">
+                                    @days ngày
+                                </button>
+                            }
+                        </div>
+                        <input type="number" class="form-control" min="1" max="730" @bind="EditModel.ValidityDays" placeholder="Hoặc nhập số ngày tùy chọn..." />
                     </div>
                 </div>
 
@@ -128,12 +138,63 @@ else
         </div>
     }
 
+    var count11 = catalog.Count(p => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToOne);
+    var count12 = catalog.Count(p => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToTwo);
+    var count14 = catalog.Count(p => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToFour);
+    var countTrial = catalog.Count(p => p.Type == PackageType.Trial);
+    var filteredCatalog = catalog
+        .Where(p => SelectedFormatFilter switch
+        {
+            "11" => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToOne,
+            "12" => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToTwo,
+            "14" => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToFour,
+            "trial" => p.Type == PackageType.Trial,
+            _ => true
+        })
+        .Where(p => string.IsNullOrWhiteSpace(SearchKeyword)
+            || p.Name.Contains(SearchKeyword.Trim(), StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    <div class="card pkg-filter-bar" style="padding:12px 16px; margin-bottom:18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div class="pkg-filter-pills" role="tablist" aria-label="Lọc theo loại gói tập">
+                <button type="button" class="pkg-filter-pill @(SelectedFormatFilter == "all" ? "is-active" : "")" @onclick='() => SelectedFormatFilter = "all"'>
+                    Tất cả (@catalog.Count)
+                </button>
+                <button type="button" class="pkg-filter-pill tone-11 @(SelectedFormatFilter == "11" ? "is-active" : "")" @onclick='() => SelectedFormatFilter = "11"'>
+                    <span class="pkg-tone-dot"></span> Lớp 1-1 (@count11)
+                </button>
+                <button type="button" class="pkg-filter-pill tone-12 @(SelectedFormatFilter == "12" ? "is-active" : "")" @onclick='() => SelectedFormatFilter = "12"'>
+                    <span class="pkg-tone-dot"></span> Lớp 1-2 (@count12)
+                </button>
+                <button type="button" class="pkg-filter-pill tone-14 @(SelectedFormatFilter == "14" ? "is-active" : "")" @onclick='() => SelectedFormatFilter = "14"'>
+                    <span class="pkg-tone-dot"></span> Lớp 1-4 (@count14)
+                </button>
+                @if (countTrial > 0)
+                {
+                    <button type="button" class="pkg-filter-pill tone-trial @(SelectedFormatFilter == "trial" ? "is-active" : "")" @onclick='() => SelectedFormatFilter = "trial"'>
+                        <span class="pkg-tone-dot"></span> Tập thử (@countTrial)
+                    </button>
+                }
+            </div>
+            <input class="form-control" style="max-width:240px;" placeholder="Tìm tên gói tập..." @bind="SearchKeyword" @bind:event="oninput" />
+        </div>
+    </div>
+
     <div class="week-swipe-hint">← Lướt ngang để xem các gói tập →</div>
+    @if (filteredCatalog.Count == 0)
+    {
+        <div class="card" style="text-align:center; padding:28px; color:var(--text-muted);">
+            Không tìm thấy gói tập nào phù hợp với bộ lọc hiện tại.
+        </div>
+    }
+    else
+    {
     <div class="package-grid">
         @{
             var pkgIdx = 0;
         }
-        @foreach (var pkg in catalog)
+        @foreach (var pkg in filteredCatalog)
         {
             pkgIdx++;
             var revealDelay = ((pkgIdx - 1) % 6) + 1;
@@ -161,28 +222,33 @@ else
                     }
                     @if (pkgPromo is not null && pkgDisc > 0)
                     {
+                        var discountTag = pkgPromo.DiscountType == VoucherDiscountType.Percent
+                            ? $"−{pkgPromo.DiscountValue}% (−{pkgDisc:N0} đ)"
+                            : $"−{pkgDisc:N0} đ";
                         <div style="margin-bottom:6px;">
-                            <span class="badge badge-open">@pkgPromo.Name (−@pkgDisc.ToString("N0") đ)</span>
+                            <span class="badge badge-open">@pkgPromo.Name (@discountTag)</span>
                         </div>
-                        <div style="font-size:1.55rem; font-weight:700; font-variant-numeric:tabular-nums; color:var(--primary); margin-bottom:12px; letter-spacing:-0.015em; line-height:1.15;">
-                            @finalPrice.ToString("N0") <span style="font-size:0.82rem; font-weight:600; color:var(--text-muted);">VNĐ</span>
-                            <span style="font-size:0.9rem; color:var(--text-muted); text-decoration:line-through; margin-left:6px; font-weight:500;">@pkg.PriceVnd.ToString("N0") đ</span>
+                        <div class="pkg-price-block has-discount">
+                            <div class="pkg-price-original">
+                                Giá gốc: <span>@pkg.PriceVnd.ToString("N0") VNĐ</span>
+                            </div>
+                            <div class="pkg-price-final">
+                                @finalPrice.ToString("N0") <span class="pkg-price-unit">VNĐ</span>
+                            </div>
                         </div>
                     }
                     else
                     {
-                        <div style="font-size:1.55rem; font-weight:700; font-variant-numeric:tabular-nums; color:var(--primary); margin-bottom:12px; letter-spacing:-0.015em; line-height:1.15;">
-                            @pkg.PriceVnd.ToString("N0") <span style="font-size:0.82rem; font-weight:600; color:var(--text-muted);">VNĐ</span>
+                        <div class="pkg-price-block">
+                            <div class="pkg-price-final">
+                                @pkg.PriceVnd.ToString("N0") <span class="pkg-price-unit">VNĐ</span>
+                            </div>
                         </div>
                     }
                     <div style="font-size:13px; color:var(--text-muted); line-height:1.7; border-top:1px dashed rgba(188, 146, 80, 0.38); padding-top:12px;">
                         <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Hình thức chọn lớp: <strong>Lớp @ClassScheduleRules.FormatLabel(pkg.Format)</strong></div>
-                        <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Số buổi tập: <strong>@pkg.TotalSessions buổi</strong> · Thời hạn: <strong>@(pkg.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? "1 tháng (30 ngày)" : $"{pkg.ValidityDays} ngày")</strong></div>
+                        <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Số buổi tập: <strong>@pkg.TotalSessions buổi</strong> · Thời hạn: <strong>@pkg.ValidityDays ngày</strong></div>
                         <div><span style="color:var(--sora-gold-deep);" aria-hidden="true">✦</span> Bảo lưu tối đa <strong>@pkg.MaxFreezeCount lần</strong> (≤ @pkg.MaxFreezeDays ngày)</div>
-                        @if (pkg.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour)
-                        {
-                            <div style="color:var(--accent-hover);"><span aria-hidden="true">✦</span> Hết tháng nếu không bảo lưu sẽ mất buổi còn dư</div>
-                        }
                     </div>
                 </div>
                 <div class="action-row" style="margin-top:18px;">
@@ -196,6 +262,7 @@ else
             </div>
         }
     </div>
+    }
 }
 
 @if (ConsultPackageName is not null)
@@ -254,13 +321,16 @@ else
             ConsultPackageName = null;
         }
     }
+    private string SelectedFormatFilter { get; set; } = "all";
+    private string SearchKeyword { get; set; } = "";
+
     private PackageDefinition EditModel { get; set; } = new()
     {
-        Name = "Gói 1-4 Nhóm nhỏ (10 buổi / 1 tháng)",
+        Name = "Gói 1-4 Nhóm nhỏ (10 buổi)",
         Type = PackageType.SessionPack,
         Format = ClassFormat.OneToFour,
         TotalSessions = 10,
-        ValidityDays = 30,
+        ValidityDays = 90,
         PriceVnd = 4_200_000
     };
     private string ChangeReason { get; set; } = "Cập nhật danh mục gói tập";
@@ -280,10 +350,6 @@ else
         if (Enum.TryParse<ClassFormat>(e.Value?.ToString(), out var fmt))
         {
             EditModel.Format = fmt;
-            if (fmt is ClassFormat.OneToTwo or ClassFormat.OneToFour)
-            {
-                EditModel.ValidityDays = 30;
-            }
         }
     }
 
@@ -327,7 +393,7 @@ else
             Type = PackageType.SessionPack,
             Format = ClassFormat.OneToFour,
             TotalSessions = 10,
-            ValidityDays = 30,
+            ValidityDays = 90,
             PriceVnd = 4_200_000
         };
         ChangeReason = "Tạo gói tập mới";

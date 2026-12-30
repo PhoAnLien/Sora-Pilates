@@ -150,8 +150,11 @@ else
                             </div>
                             @if (pkgPromo is not null && pkgPromoDisc > 0)
                             {
+                                var regDiscLabel = pkgPromo.DiscountType == VoucherDiscountType.Percent
+                                    ? $"−{pkgPromo.DiscountValue}% (−{pkgPromoDisc:N0} đ)"
+                                    : $"−{pkgPromoDisc:N0} đ";
                                 <div style="font-size:11.5px; font-weight:600; color:var(--success);">
-                                    Tự động áp: @pkgPromo.Name (−@pkgPromoDisc.ToString("N0") đ)
+                                    Tự động áp: @pkgPromo.Name (@regDiscLabel)
                                 </div>
                             }
                             <div class="reg-pkg-meta">

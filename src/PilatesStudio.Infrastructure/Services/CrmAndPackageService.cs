@@ -520,9 +520,7 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
             if (string.IsNullOrWhiteSpace(reason))
                 return ServiceResult<string>.Fail("Bắt buộc nhập lý do khi tạo hoặc đổi giá gói tập.");
 
-            var effectiveValidityDays = def.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour
-                ? 30
-                : def.ValidityDays;
+            var effectiveValidityDays = def.ValidityDays;
 
             lock (_store.SyncLock)
             {
@@ -676,7 +674,7 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                     }
                 }
 
-                var validityDays = def.Format is ClassFormat.OneToTwo or ClassFormat.OneToFour ? 30 : def.ValidityDays;
+                var validityDays = def.ValidityDays;
                 var expiry = startDate.AddDays(validityDays);
                 var mp = new MemberPackage
                 {
