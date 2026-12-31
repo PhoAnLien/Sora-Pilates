@@ -910,7 +910,7 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
                 {
                     MemberId = pkg.MemberId,
                     MemberPackageId = pkg.Id,
-                    TransactionType = SessionTransactionType.Refund,
+                    TransactionType = SessionTransactionType.ManualAdjustment,
                     DeltaSessions = addedSessions,
                     ReferenceId = $"RFDPKG-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
                     Reason = $"{actionLabel} — Lý do: {cleanReason}",
