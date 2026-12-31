@@ -56,10 +56,14 @@ else
     long? prevCollectedVnd = null;
     int periodOrdersCount = 0;
 
+    var periodPayments = new List<PaymentTransaction>();
+    var revenueByPackage = new List<(string PackageName, ClassFormat? Format, int PaymentCount, long CashVnd, long TransferVnd, long TotalVnd, long DebtVnd)>();
+
     if (canSeeRevenue)
     {
         var allOrders = OpsService.GetRegistrationOrders(UserContext.CurrentBranchId);
         var allPayments = OpsService.GetPaymentTransactions(UserContext.CurrentBranchId);
+        var orderMap = allOrders.ToDictionary(x => x.Order.Id, x => x.Order, StringComparer.OrdinalIgnoreCase);
 
         var filteredOrders = allOrders
             .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
@@ -68,9 +72,10 @@ else
 
         if (ReportPeriod != "all")
         {
-            periodCollectedVnd = allPayments
+            periodPayments = allPayments
                 .Where(p => IsWithinPeriod(DateOnly.FromDateTime(p.PaidAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
-                .Sum(p => p.AmountVnd);
+                .ToList();
+            periodCollectedVnd = periodPayments.Sum(p => p.AmountVnd);
 
             if (prevFrom.HasValue && prevTo.HasValue)
             {
@@ -81,8 +86,28 @@ else
         }
         else
         {
-            periodCollectedVnd = allPayments.Sum(p => p.AmountVnd);
+            periodPayments = allPayments.ToList();
+            periodCollectedVnd = periodPayments.Sum(p => p.AmountVnd);
         }
+
+        // Thống kê doanh thu thực nhận theo từng gói tập (tách Tiền mặt / Chuyển khoản & Công nợ)
+        var debtByPkgName = (ReportPeriod == "all" ? allOrders : filteredOrders)
+            .GroupBy(x => string.IsNullOrWhiteSpace(x.Order.PackageName) ? "Gói khác" : x.Order.PackageName)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Order.DebtAmountVnd), StringComparer.OrdinalIgnoreCase);
+
+        revenueByPackage = periodPayments
+            .GroupBy(p => string.IsNullOrWhiteSpace(p.PackageNameSnapshot) ? "Gói khác" : p.PackageNameSnapshot)
+            .Select(g =>
+            {
+                var firstOrderId = g.First().RegistrationOrderId;
+                ClassFormat? fmt = orderMap.TryGetValue(firstOrderId, out var ord) ? ord.Format : null;
+                var cash = g.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountVnd);
+                var ck = g.Where(p => p.Method != PaymentMethod.Cash).Sum(p => p.AmountVnd);
+                var debt = debtByPkgName.TryGetValue(g.Key, out var d) ? d : 0;
+                return (PackageName: g.Key, Format: fmt, PaymentCount: g.Count(), CashVnd: cash, TransferVnd: ck, TotalVnd: cash + ck, DebtVnd: debt);
+            })
+            .OrderByDescending(x => x.TotalVnd)
+            .ToList();
     }
 
     var todayDate = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
@@ -244,6 +269,77 @@ else
             <div class="rpt-kpi-delta">Đã bán @metrics.TotalSessionsSold · Đã dùng @metrics.TotalSessionsUsed</div>
         </article>
     </section>
+
+    @* 3B. THỐNG KÊ DOANH THU CHI TIẾT THEO TỪNG GÓI TẬP *@
+    @if (canSeeRevenue)
+    {
+        <section class="card" style="margin-bottom:16px;">
+            <div class="rpt-section-head">
+                <div>
+                    <h2 class="rpt-section-title">Doanh thu thực nhận theo từng gói tập</h2>
+                    <p class="rpt-section-desc">Phân bổ doanh thu theo từng gói trong kỳ đang chọn (tách Tiền mặt, Chuyển khoản và Công nợ còn lại).</p>
+                </div>
+                <div style="font-size:13px; color:var(--text-muted);">
+                    Tổng kỳ: <strong style="color:var(--primary); font-size:1rem;">@FormatVnd(periodCollectedVnd)</strong>
+                </div>
+            </div>
+
+            @if (revenueByPackage.Count == 0)
+            {
+                <div class="rpt-empty-note">Chưa có giao dịch thu tiền nào trong kỳ này.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Gói tập</th>
+                                <th>Lượt thu</th>
+                                <th>Tiền mặt</th>
+                                <th>Chuyển khoản</th>
+                                <th>Doanh thu thực nhận</th>
+                                <th>Tỷ trọng</th>
+                                <th>Công nợ còn</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in revenueByPackage)
+                            {
+                                var sharePct = periodCollectedVnd > 0
+                                    ? Math.Round(100.0 * row.TotalVnd / periodCollectedVnd, 1)
+                                    : 0.0;
+                                <tr>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                            <strong>@row.PackageName</strong>
+                                            @if (row.Format.HasValue)
+                                            {
+                                                <StatusBadge FormatOfClass="row.Format.Value" />
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>@row.PaymentCount lần</td>
+                                    <td>@row.CashVnd.ToString("N0", ViCulture) đ</td>
+                                    <td>@row.TransferVnd.ToString("N0", ViCulture) đ</td>
+                                    <td><strong style="color:var(--primary);">@row.TotalVnd.ToString("N0", ViCulture) đ</strong></td>
+                                    <td style="min-width:120px;">
+                                        <div style="font-size:12px; font-weight:600; margin-bottom:3px;">@sharePct.ToString("0.#", ViCulture)%</div>
+                                        <div class="cap-bar"><div class="cap-bar-fill" style="width:@(Math.Min(100, (int)Math.Round(sharePct)))%;"></div></div>
+                                    </td>
+                                    <td>
+                                        <strong style="color:@(row.DebtVnd > 0 ? "var(--danger)" : "var(--text-muted)");">
+                                            @row.DebtVnd.ToString("N0", ViCulture) đ
+                                        </strong>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
 
     @* 4. BIỂU ĐỒ CHÍNH DUY NHẤT + 2 DÒNG TÓM TẮT NHANH *@
     <section class="card rpt-main-chart-card">
