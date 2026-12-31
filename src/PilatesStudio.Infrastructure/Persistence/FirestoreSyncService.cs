@@ -149,6 +149,10 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
                 () => LoadCollectionAsync("branches", store.Branches, store.SyncLock),
                 () => LoadCollectionAsync("voucherRedemptions", store.VoucherRedemptions, store.SyncLock),
                 () => LoadCollectionAsync("registrationOrders", store.RegistrationOrders, store.SyncLock),
+                () => LoadCollectionAsync("payments", store.Payments, store.SyncLock),
+                () => LoadCollectionAsync("bankTransactions", store.BankTransactions, store.SyncLock),
+                () => LoadCollectionAsync("refunds", store.RefundRequests, store.SyncLock),
+                () => LoadCollectionAsync("cashierShiftClosures", store.ShiftClosures, store.SyncLock),
                 () => LoadCollectionAsync("sessionLedger", store.SessionLedger, store.SyncLock, maxDocs: 500),
                 () => LoadCollectionAsync("leads", store.Leads, store.SyncLock),
                 () => LoadCollectionAsync("waitlistEntries", store.Waitlist, store.SyncLock),
@@ -186,6 +190,7 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
 
             IsInitialSyncCompleted = true;
             LastInitialSyncUtc = DateTimeOffset.UtcNow;
+            store.EnsurePaymentLedgerBackfilled();
         }
         catch (Exception ex)
         {
@@ -463,6 +468,8 @@ public sealed class FirestoreSyncService : IStudioPersistenceNotifier
             "studioPromotions" => SerializeList(store.StudioPromotions, x => x.Id),
             "voucherRedemptions" => SerializeList(store.VoucherRedemptions, x => x.Id),
             "registrationOrders" => SerializeList(store.RegistrationOrders, x => x.Id),
+            "payments" => SerializeList(store.Payments, x => x.Id),
+            "bankTransactions" => SerializeList(store.BankTransactions, x => x.Id),
             "refunds" => SerializeList(store.RefundRequests, x => x.Id),
             "cashierShiftClosures" => SerializeList(store.ShiftClosures, x => x.Id),
             "classRatings" => SerializeList(store.ClassRatings, x => x.Id),

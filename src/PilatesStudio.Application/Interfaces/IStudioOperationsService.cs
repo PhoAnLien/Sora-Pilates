@@ -32,11 +32,15 @@ public interface IStudioOperationsService
     (long TuitionVnd, long DiscountVnd, long VatVnd, long FinalVnd, string PromoNote) CalculateRegistrationPrice(string packageDefinitionId, string? voucherCode, bool includeVat, string? memberId = null);
     ServiceResult<string> RegisterPackageAndPay(DirectPackageRegistrationRequest request);
     ServiceResult<string> CreatePendingBankTransferOrder(DirectPackageRegistrationRequest request, string transferSessionCode);
+    ServiceResult<string> ConfirmPendingBankTransferManually(string transferSessionCode, long? actualAmountVnd = null, string? note = null);
     ServiceResult<bool> CancelPendingBankTransferOrder(string transferSessionCode, string reason);
     ServiceResult<string> ConfirmBankTransferByWebhook(string transferContent, long amountVnd, string? externalTransactionId = null);
     bool IsBankTransferOrderPaid(string transferSessionCode);
     IReadOnlyList<(PackageRegistrationOrder Order, Member Member)> GetRegistrationOrders(string branchId, bool onlyDebt = false);
-    ServiceResult<bool> CollectDebtPayment(string orderId, long amountVnd, PaymentMethod method);
+    IReadOnlyList<PaymentTransaction> GetPaymentTransactions(string branchId, string? monthKey = null, PaymentMethod? methodFilter = null, string? memberId = null);
+    IReadOnlyList<BankTransactionRecord> GetBankTransactions(string? monthKey = null, BankTransactionMatchStatus? statusFilter = null);
+    ServiceResult<bool> MatchBankTransactionManually(string bankTxId, string orderId, string note);
+    ServiceResult<bool> CollectDebtPayment(string orderId, long amountVnd, PaymentMethod method, string? note = null, string? referenceCode = null);
     IReadOnlyList<(RefundRequest Refund, Member Member, PackageRegistrationOrder Order)> GetRefundRequests(string branchId);
     ServiceResult<string> ProposeRefund(CreateRefundRequestDto request);
     ServiceResult<bool> ReviewRefund(string refundId, bool approve, string managerNote);

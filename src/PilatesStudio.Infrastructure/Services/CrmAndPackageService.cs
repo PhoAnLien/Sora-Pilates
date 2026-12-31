@@ -848,6 +848,96 @@ public sealed class CrmAndPackageService : ICrmAndPackageService
         }
     }
 
+    public ServiceResult<bool> RefundOrRestoreMemberPackage(RefundPackageSessionsRequest req)
+    {
+        try
+        {
+            // Cả Quản lý và Nhân viên đều có quyền hoàn buổi / hoàn gói cho học viên kèm lý do
+            if (!_user.IsAuthenticated || _user.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+                return ServiceResult<bool>.Fail("Bảo mật: Chỉ Quản lý hoặc Nhân viên mới có quyền hoàn buổi / hoàn gói cho học viên.");
+
+            if (string.IsNullOrWhiteSpace(req.Reason))
+                return ServiceResult<bool>.Fail("Bắt buộc nhập lý do khi hoàn buổi / hoàn gói tập.");
+
+            if (!req.RestoreFullPackage && req.SessionsToRefund <= 0)
+                return ServiceResult<bool>.Fail("Số buổi hoàn phải lớn hơn 0.");
+
+            if (req.ExtraValidityDays < 0 || req.ExtraValidityDays > 365)
+                return ServiceResult<bool>.Fail("Số ngày gia hạn thêm phải từ 0 đến 365 ngày.");
+
+            lock (_store.SyncLock)
+            {
+                var pkg = _store.MemberPackages.FirstOrDefault(p => p.Id == req.MemberPackageId);
+                if (pkg is null) return ServiceResult<bool>.Fail("Không tìm thấy gói tập của học viên.");
+
+                var member = _store.Members.FirstOrDefault(m => m.Id == pkg.MemberId);
+                if (_user.CurrentRole != UserRole.Manager && member is not null && !string.Equals(member.BranchId, _user.CurrentBranchId, StringComparison.OrdinalIgnoreCase))
+                    return ServiceResult<bool>.Fail("Bảo mật: Không được thao tác gói tập của chi nhánh khác.");
+
+                var beforeRemaining = pkg.RemainingSessions;
+                var beforeExpiry = pkg.ExpiryDate;
+                int addedSessions;
+                string actionLabel;
+
+                if (req.RestoreFullPackage)
+                {
+                    addedSessions = Math.Max(0, pkg.TotalSessions - pkg.RemainingSessions);
+                    if (addedSessions == 0)
+                        addedSessions = pkg.TotalSessions; // Nếu còn nguyên thì cộng thêm 1 chu kỳ trọn gói
+                    pkg.RemainingSessions += addedSessions;
+                    var def = _store.PackageDefinitions.FirstOrDefault(d => d.Id == pkg.PackageDefinitionId);
+                    var restoreDays = req.ExtraValidityDays > 0 ? req.ExtraValidityDays : (def?.ValidityDays ?? 30);
+                    var today = DateOnly.FromDateTime(_user.SimulatedNow.DateTime);
+                    var baseDate = pkg.ExpiryDate >= today ? pkg.ExpiryDate : today;
+                    pkg.ExpiryDate = baseDate.AddDays(restoreDays);
+                    actionLabel = $"Hoàn cả gói (+{addedSessions} buổi, hạn mới {pkg.ExpiryDate:dd/MM/yyyy})";
+                }
+                else
+                {
+                    addedSessions = req.SessionsToRefund;
+                    pkg.RemainingSessions += addedSessions;
+                    if (req.ExtraValidityDays > 0)
+                    {
+                        var today = DateOnly.FromDateTime(_user.SimulatedNow.DateTime);
+                        var baseDate = pkg.ExpiryDate >= today ? pkg.ExpiryDate : today;
+                        pkg.ExpiryDate = baseDate.AddDays(req.ExtraValidityDays);
+                    }
+                    actionLabel = $"Hoàn {addedSessions} buổi" + (req.ExtraValidityDays > 0 ? $" (gia hạn tới {pkg.ExpiryDate:dd/MM/yyyy})" : "");
+                }
+
+                var cleanReason = Sanitize(req.Reason);
+                _store.SessionLedger.Insert(0, new SessionLedgerEntry
+                {
+                    MemberId = pkg.MemberId,
+                    MemberPackageId = pkg.Id,
+                    TransactionType = SessionTransactionType.Refund,
+                    DeltaSessions = addedSessions,
+                    ReferenceId = $"RFDPKG-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                    Reason = $"{actionLabel} — Lý do: {cleanReason}",
+                    PerformedBy = _user.CurrentActorName,
+                    CreatedAtUtc = _user.SimulatedNow.ToUniversalTime()
+                });
+
+                RecordAudit(
+                    req.RestoreFullPackage ? "RESTORE_FULL_PACKAGE" : "REFUND_PACKAGE_SESSIONS",
+                    "MemberPackage",
+                    pkg.Id,
+                    cleanReason,
+                    $"Còn {beforeRemaining} buổi (Hạn {beforeExpiry:dd/MM/yyyy})",
+                    $"Còn {pkg.RemainingSessions} buổi (Hạn {pkg.ExpiryDate:dd/MM/yyyy})");
+
+                _store.MarkChanged("memberPackages", "sessionLedger", "auditLogs");
+                return ServiceResult<bool>.Ok(
+                    true,
+                    $"Đã {actionLabel} cho gói '{pkg.PackageName}' của {member?.FullName ?? pkg.MemberId}. Số buổi hiện tại: {pkg.RemainingSessions} buổi.");
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<bool>.Fail(ex.Message);
+        }
+    }
+
     public ServiceResult<bool> AdjustSessionsManually(ManualSessionAdjustRequest req)
     {
         try

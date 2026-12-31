@@ -562,6 +562,28 @@
     color: #8A6522;
 }
 
+.package-showcase-card.pkg-tone-yoga {
+    border-top-color: #2E7D5B;
+    border-color: rgba(46, 125, 91, 0.30);
+    background: linear-gradient(180deg, #F1FAF5 0%, var(--sora-ivory) 55%);
+}
+.package-showcase-card.pkg-tone-yoga .pkg-price-final {
+    color: #1F5E43;
+}
+
+.badge-fmt-yoga {
+    background: #E4F5EC;
+    color: #1F5E43;
+    border: 1px solid #A8DFC1;
+}
+
+.chip-dot.fmt-yoga {
+    background: #2E7D5B;
+}
+
+.pkg-filter-pill.tone-yoga .pkg-tone-dot { background: #2E7D5B; }
+.pkg-filter-pill.tone-yoga.is-active { background: #2E7D5B; border-color: #2E7D5B; }
+
 .pkg-price-block {
     margin-bottom: 12px;
 }

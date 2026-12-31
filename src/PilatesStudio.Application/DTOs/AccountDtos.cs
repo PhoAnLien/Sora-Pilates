@@ -9,8 +9,9 @@ public sealed class CreateMemberAccountRequest
     public string FullName { get; set; } = "";
     public string Phone { get; set; } = "";
     public string Email { get; set; } = "";
-    public DateOnly? BirthDate { get; set; } = new(1996, 8, 20);
-    public string Gender { get; set; } = "Nữ";
+    public string InitialPassword { get; set; } = "";
+    public DateOnly? BirthDate { get; set; }
+    public string Gender { get; set; } = "";
     public string EmergencyContact { get; set; } = "";
     public string Source { get; set; } = "Vãng lai";
     public string? InitialPackageDefinitionId { get; set; } // Tùy chọn: tạo tài khoản kèm đăng ký gói ngay tại quầy

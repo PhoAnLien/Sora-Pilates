@@ -67,6 +67,18 @@ public sealed class ManualSessionAdjustRequest
     public string Reason { get; set; } = ""; // Bắt buộc (Mục 2.2 & 3.3)
 }
 
+public sealed class RefundPackageSessionsRequest
+{
+    public string MemberPackageId { get; set; } = "";
+    /// <summary>
+    /// true = Hoàn toàn bộ gói (phục hồi về đủ TotalSessions & gia hạn nếu cần); false = Hoàn theo số buổi tùy chỉnh.
+    /// </summary>
+    public bool RestoreFullPackage { get; set; }
+    public int SessionsToRefund { get; set; } = 1;
+    public int ExtraValidityDays { get; set; } = 0;
+    public string Reason { get; set; } = "";
+}
+
 public sealed record MemberSummaryDto(
     Member Member,
     int TotalRemainingSessions,

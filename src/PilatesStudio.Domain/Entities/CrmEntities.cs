@@ -145,6 +145,11 @@ public class Member : AuditableEntity
 
     public bool HadTrialSession { get; set; }
 
+    /// <summary>
+    /// Tổng công nợ học phí hiện tại của học viên (tự động đồng bộ theo các khoản phải thu và lần thu).
+    /// </summary>
+    public long TotalDebtVnd { get; set; }
+
     // Navigation properties (Code-First)
     [ForeignKey(nameof(BranchId))]
     public Branch? Branch { get; set; }

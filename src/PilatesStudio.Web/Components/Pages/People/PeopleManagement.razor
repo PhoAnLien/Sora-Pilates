@@ -570,7 +570,7 @@ else
                     <button type="button" class="btn btn-outline btn-sm" @onclick="CloseCreateMemberModal">✕</button>
                 </div>
                 <p style="font-size:12.5px; color:var(--text-muted); margin-top:0;">
-                    Điền Họ tên, Số điện thoại và Email để tạo hồ sơ học viên cùng mật khẩu tạm một lần. Sau khi tạo có thể chuyển thẳng sang thu phí / bán gói tập.
+                    Điền đầy đủ thông tin đồng bộ với trang Đăng ký tài khoản. Học viên sẽ bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên.
                 </p>
 
                 <div class="form-grid">
@@ -583,12 +583,29 @@ else
                         <input class="form-control" @bind="MemberForm.Phone" placeholder="VD: 0915 888 999" />
                     </div>
                     <div class="form-group">
-                        <label>Email</label>
+                        <label>Ngày tháng năm sinh *</label>
+                        <input type="date" class="form-control" @bind="MemberForm.BirthDate" />
+                    </div>
+                    <div class="form-group">
+                        <label>Giới tính (tùy chọn)</label>
+                        <select class="form-control" @bind="MemberForm.Gender">
+                            <option value="">-- Chọn giới tính --</option>
+                            <option value="Nữ">Nữ</option>
+                            <option value="Nam">Nam</option>
+                            <option value="Khác">Khác</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Email đăng nhập *</label>
                         <input type="email" class="form-control" @bind="MemberForm.Email" placeholder="tran.le@gmail.com" />
                     </div>
                     <div class="form-group">
                         <label>Mã Face ID trên máy (Tùy chọn)</label>
                         <input class="form-control" @bind="NewMemberFaceIdCode" placeholder="VD: 1001, FACE-01 (có thể gán sau)" />
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Mật khẩu ban đầu (tùy chọn — để trống sẽ tự sinh mật khẩu tạm)</label>
+                        <input type="text" class="form-control" @bind="MemberForm.InitialPassword" placeholder="Tối thiểu 6 ký tự hoặc để trống để tự sinh..." />
                     </div>
                 </div>
 
@@ -680,7 +697,7 @@ else
                 <div style="margin-top:12px;">
                     <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:6px;">Hình thức lớp phụ trách</label>
                     <div style="display:flex; gap:14px; flex-wrap:wrap;">
-                        @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
+                        @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour, ClassFormat.Yoga })
                         {
                             var isChecked = InstructorForm.AllowedFormats.Contains(fmt);
                             <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">

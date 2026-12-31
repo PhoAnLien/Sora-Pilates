@@ -8,9 +8,10 @@ namespace PilatesStudio.Domain.Rules;
 /// </summary>
 public static class ClassScheduleRules
 {
-    public const int DefaultInstructorBreakMinutes = 10;
+    public const int DefaultInstructorBreakMinutes = 0; // Đã bỏ yêu cầu nghỉ 10 phút giữa 2 lớp của HLV
     public const int AdvanceBookingRequiredHours = 2; // Đóng đăng ký trực tuyến trước giờ học 2 giờ để học viên dễ dàng chọn lớp
     public const int PrivateOrDuoAdvanceBookingHours = 2;
+    public const int MaxYogaCapacity = 50;
 
     public static int GetRequiredAdvanceHours(ClassFormat format) => AdvanceBookingRequiredHours;
 
@@ -20,6 +21,7 @@ public static class ClassScheduleRules
         ClassFormat.OneToTwo => 2,
         ClassFormat.OneToFour => 4,
         ClassFormat.OneToSix => 6,
+        ClassFormat.Yoga => MaxYogaCapacity,
         _ => 4
     };
 
@@ -29,6 +31,7 @@ public static class ClassScheduleRules
         ClassFormat.OneToTwo => "1-2",
         ClassFormat.OneToFour => "1-4",
         ClassFormat.OneToSix => "1-6",
+        ClassFormat.Yoga => "Yoga",
         _ => "1-4"
     };
 
@@ -38,14 +41,18 @@ public static class ClassScheduleRules
         ClassFormat.OneToTwo => "1-2 (1 HLV : 2 HV)",
         ClassFormat.OneToFour => "1-4 (1 HLV : 4 HV)",
         ClassFormat.OneToSix => "1-6 (1 HLV : 6 HV)",
+        ClassFormat.Yoga => "Yoga (Sĩ số linh hoạt)",
         _ => "1-4 (1 HLV : 4 HV)"
     };
 
     public static (int DefaultCapacity, int DefaultFreeCancelHours, int OpenDaysBefore, int CloseMinutesBefore) GetDefaultsForFormat(ClassFormat format, int roomReformerCapacity)
     {
+        if (format == ClassFormat.Yoga)
+        {
+            return (12, 6, 30, GetRequiredAdvanceHours(format) * 60);
+        }
         var cap = Math.Min(GetFormatCapacity(format), Math.Max(1, roomReformerCapacity));
         var freeCancel = format == ClassFormat.OneToOne ? 12 : 6;
-        // Lớp 1-2 & 1-4 mở sẵn theo tháng (30 ngày); đóng đăng ký trực tuyến trước 2 giờ (120 phút)
         var openDays = format is ClassFormat.OneToFour or ClassFormat.OneToTwo ? 30 : 14;
         return (cap, freeCancel, openDays, GetRequiredAdvanceHours(format) * 60);
     }
@@ -59,6 +66,7 @@ public static class ClassScheduleRules
             ClassType.Private => (1, 12, 14, 120),
             ClassType.SemiPrivate => (Math.Min(2, roomReformerCapacity), 6, 30, 120),
             ClassType.Trial => (Math.Min(4, roomReformerCapacity), 6, 14, 120),
+            ClassType.Yoga => (12, 6, 30, 120),
             _ => (Math.Min(4, roomReformerCapacity), 6, 30, 120)
         };
     }
@@ -108,12 +116,16 @@ public static class ClassScheduleRules
                 errors.Add("Không thể tạo hoặc xếp lớp ở thời điểm trong quá khứ (Quản lý cần nhập lý do nếu ghi bù).");
         }
 
-        var maxRoomLimit = candidate.ClassType == ClassType.Mat ? room.ReformerCapacity + 4 : room.ReformerCapacity;
+        var maxRoomLimit = candidate.Format == ClassFormat.Yoga
+            ? MaxYogaCapacity
+            : (candidate.ClassType == ClassType.Mat ? room.ReformerCapacity + 4 : room.ReformerCapacity);
         var formatLimit = GetFormatCapacity(candidate.Format);
         if (candidate.MaxCapacity < 1 || candidate.MaxCapacity > maxRoomLimit)
-            errors.Add($"Sức chứa tối đa ({candidate.MaxCapacity}) vượt quá giới hạn phòng '{room.Name}' ({maxRoomLimit} máy/chỗ).");
+            errors.Add(candidate.Format == ClassFormat.Yoga
+                ? $"Sức chứa lớp Yoga phải từ 1 đến {MaxYogaCapacity} học viên."
+                : $"Sức chứa tối đa ({candidate.MaxCapacity}) vượt quá giới hạn phòng '{room.Name}' ({maxRoomLimit} máy/chỗ).");
 
-        if (candidate.MaxCapacity > formatLimit)
+        if (candidate.Format != ClassFormat.Yoga && candidate.MaxCapacity > formatLimit)
             errors.Add($"Lớp hình thức {FormatShort(candidate.Format)} có sức chứa tối đa không vượt quá {formatLimit} học viên.");
 
         if (candidate.Format == ClassFormat.OneToOne && candidate.MaxCapacity != 1)
@@ -140,24 +152,24 @@ public static class ClassScheduleRules
 
             if (other.InstructorId == candidate.InstructorId || other.AssistantInstructorId == candidate.InstructorId)
             {
-                var bufferedStart = other.StartTime.AddMinutes(-breakMinutes);
-                var bufferedEnd = other.EndTime.AddMinutes(breakMinutes);
+                var bufferedStart = breakMinutes > 0 ? other.StartTime.AddMinutes(-breakMinutes) : other.StartTime;
+                var bufferedEnd = breakMinutes > 0 ? other.EndTime.AddMinutes(breakMinutes) : other.EndTime;
                 if (candidate.StartTime < bufferedEnd && candidate.EndTime > bufferedStart)
                 {
                     var otherLocal = other.StartTime.ToOffset(TimeSpan.FromHours(7));
-                    errors.Add($"Trùng lịch giảng viên {instructor.FullName} với lớp '{other.TitleVi}' ({otherLocal:dd/MM HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}, cần nghỉ {breakMinutes} phút giữa 2 lớp).");
+                    errors.Add($"[HLV:{instructor.FullName}|{other.TitleVi}|{otherLocal:HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}] {otherLocal:dd/MM}");
                 }
             }
 
             if (!string.IsNullOrWhiteSpace(candidate.AssistantInstructorId)
                 && (other.InstructorId == candidate.AssistantInstructorId || other.AssistantInstructorId == candidate.AssistantInstructorId))
             {
-                var bufferedStart = other.StartTime.AddMinutes(-breakMinutes);
-                var bufferedEnd = other.EndTime.AddMinutes(breakMinutes);
+                var bufferedStart = breakMinutes > 0 ? other.StartTime.AddMinutes(-breakMinutes) : other.StartTime;
+                var bufferedEnd = breakMinutes > 0 ? other.EndTime.AddMinutes(breakMinutes) : other.EndTime;
                 if (candidate.StartTime < bufferedEnd && candidate.EndTime > bufferedStart)
                 {
                     var otherLocal = other.StartTime.ToOffset(TimeSpan.FromHours(7));
-                    errors.Add($"Trùng lịch trợ giảng với lớp '{other.TitleVi}' ({otherLocal:dd/MM HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}, cần nghỉ {breakMinutes} phút giữa 2 lớp).");
+                    errors.Add($"[Trợ giảng|Trùng|{other.TitleVi}|{otherLocal:HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}] {otherLocal:dd/MM}");
                 }
             }
 
@@ -166,12 +178,68 @@ public static class ClassScheduleRules
                 if (candidate.StartTime < other.EndTime && candidate.EndTime > other.StartTime)
                 {
                     var otherLocal = other.StartTime.ToOffset(TimeSpan.FromHours(7));
-                    errors.Add($"Trùng phòng tập với lớp '{other.TitleVi}' ({otherLocal:dd/MM HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}).");
+                    errors.Add($"[Phòng:{room.Name}|{other.TitleVi}|{otherLocal:HH:mm}–{other.EndTime.ToOffset(TimeSpan.FromHours(7)):HH:mm}] {otherLocal:dd/MM}");
                 }
             }
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// Gom nhóm các lỗi trùng lịch lặp lại thành câu ngắn gọn, dễ đọc cho người dùng.
+    /// </summary>
+    public static List<string> CompactValidationErrors(IEnumerable<string> rawErrors)
+    {
+        var result = new List<string>();
+        var grouped = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var groupOrder = new List<string>();
+
+        foreach (var err in rawErrors)
+        {
+            if (err.StartsWith('[') && err.Contains("] "))
+            {
+                var closeIdx = err.IndexOf("] ", StringComparison.Ordinal);
+                var header = err[1..closeIdx];
+                var datePart = err[(closeIdx + 2)..].Trim();
+                if (!grouped.TryGetValue(header, out var dates))
+                {
+                    dates = new List<string>();
+                    grouped[header] = dates;
+                    groupOrder.Add(header);
+                }
+                if (!dates.Contains(datePart))
+                    dates.Add(datePart);
+            }
+            else if (!result.Contains(err))
+            {
+                result.Add(err);
+            }
+        }
+
+        foreach (var header in groupOrder)
+        {
+            var dates = grouped[header];
+            var shownDates = dates.Count <= 5
+                ? string.Join(", ", dates)
+                : $"{string.Join(", ", dates.Take(5))} (+{dates.Count - 5} buổi khác)";
+
+            var parts = header.Split('|');
+            if (parts.Length >= 3)
+            {
+                var target = parts[0].Replace("HLV:", "Trùng HLV ").Replace("Phòng:", "Trùng phòng ");
+                var classTitle = parts[1];
+                var timeRange = parts[^1];
+                var countSuffix = dates.Count > 1 ? $" ({dates.Count} buổi)" : "";
+                result.Add($"{target}{countSuffix}: {shownDates} · {timeRange} (lớp '{classTitle}')");
+            }
+            else
+            {
+                result.Add($"{header}: {shownDates}");
+            }
+        }
+
+        return result;
     }
 
     public static string FormatDayOfWeekVi(DayOfWeek day) => day switch

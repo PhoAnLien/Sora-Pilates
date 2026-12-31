@@ -1,7 +1,9 @@
 @page "/packages/catalog"
+@using PilatesStudio.Infrastructure.Services
 @inject ICurrentUserContext UserContext
 @inject ICrmAndPackageService CrmService
 @inject IStudioOperationsService OpsService
+@inject InMemoryStudioStore StudioStore
 @inject SoraDialogService Dialog
 @implements IDisposable
 
@@ -16,7 +18,7 @@ else
             <span class="sora-script-kicker" style="font-size:1.7rem; display:block; margin-bottom:2px;">Lựa chọn hành trình</span>
             <h1>Bảng giá gói tập</h1>
             <p class="page-subtitle">
-                Các gói tập linh hoạt theo Loại lớp 1-1, 1-2 và 1-4
+                Các gói tập linh hoạt theo bộ môn Pilates (1-1, 1-2, 1-4) và Yoga (tách biệt)
             </p>
         </div>
         <div class="action-row">
@@ -73,7 +75,7 @@ else
                     <div class="form-group">
                         <label>Hình thức gói *</label>
                         <select class="form-control" value="@EditModel.Format" @onchange="OnPackageFormatChanged">
-                            @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
+                            @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour, ClassFormat.Yoga })
                             {
                                 <option value="@fmt">@ClassScheduleRules.FormatLabel(fmt)</option>
                             }
@@ -141,6 +143,7 @@ else
     var count11 = catalog.Count(p => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToOne);
     var count12 = catalog.Count(p => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToTwo);
     var count14 = catalog.Count(p => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToFour);
+    var countYoga = catalog.Count(p => p.Type != PackageType.Trial && p.Format == ClassFormat.Yoga);
     var countTrial = catalog.Count(p => p.Type == PackageType.Trial);
     var filteredCatalog = catalog
         .Where(p => SelectedFormatFilter switch
@@ -148,6 +151,7 @@ else
             "11" => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToOne,
             "12" => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToTwo,
             "14" => p.Type != PackageType.Trial && p.Format == ClassFormat.OneToFour,
+            "yoga" => p.Type != PackageType.Trial && p.Format == ClassFormat.Yoga,
             "trial" => p.Type == PackageType.Trial,
             _ => true
         })
@@ -169,6 +173,9 @@ else
                 </button>
                 <button type="button" class="pkg-filter-pill tone-14 @(SelectedFormatFilter == "14" ? "is-active" : "")" @onclick='() => SelectedFormatFilter = "14"'>
                     <span class="pkg-tone-dot"></span> Lớp 1-4 (@count14)
+                </button>
+                <button type="button" class="pkg-filter-pill tone-yoga @(SelectedFormatFilter == "yoga" ? "is-active" : "")" @onclick='() => SelectedFormatFilter = "yoga"'>
+                    <span class="pkg-tone-dot"></span> Yoga (@countYoga)
                 </button>
                 @if (countTrial > 0)
                 {
@@ -204,6 +211,7 @@ else
                 {
                     ClassFormat.OneToOne => "pkg-tone-11",
                     ClassFormat.OneToTwo => "pkg-tone-12",
+                    ClassFormat.Yoga => "pkg-tone-yoga",
                     _ => "pkg-tone-14"
                 };
             <div class="package-showcase-card @toneClass" data-reveal data-delay="@revealDelay">
@@ -225,14 +233,15 @@ else
                         var discountTag = pkgPromo.DiscountType == VoucherDiscountType.Percent
                             ? $"−{pkgPromo.DiscountValue}% (−{pkgDisc:N0} đ)"
                             : $"−{pkgDisc:N0} đ";
-                        <div style="margin-bottom:6px;">
-                            <span class="badge badge-open">@pkgPromo.Name (@discountTag)</span>
+                        <div style="margin-bottom:8px;">
+                            <span class="badge badge-open" style="font-size:12px;">🎉 @pkgPromo.Name · @discountTag</span>
                         </div>
                         <div class="pkg-price-block has-discount">
                             <div class="pkg-price-original">
                                 Giá gốc: <span>@pkg.PriceVnd.ToString("N0") VNĐ</span>
                             </div>
                             <div class="pkg-price-final">
+                                <span style="font-size:0.78rem; font-weight:600; color:var(--success); display:block; margin-bottom:2px;">Giá đã giảm</span>
                                 @finalPrice.ToString("N0") <span class="pkg-price-unit">VNĐ</span>
                             </div>
                         </div>
@@ -343,6 +352,7 @@ else
     protected override void OnInitialized()
     {
         UserContext.OnContextChanged += Refresh;
+        StudioStore.OnStoreChanged += Refresh;
     }
 
     private void OnPackageFormatChanged(ChangeEventArgs e)
@@ -434,6 +444,7 @@ else
     public void Dispose()
     {
         UserContext.OnContextChanged -= Refresh;
+        StudioStore.OnStoreChanged -= Refresh;
     }
 }
 

@@ -59,9 +59,7 @@ else
     if (canSeeRevenue)
     {
         var allOrders = OpsService.GetRegistrationOrders(UserContext.CurrentBranchId);
-        var allRefunds = OpsService.GetRefundRequests(UserContext.CurrentBranchId)
-            .Where(x => x.Refund.Status == RefundApprovalStatus.ApprovedAndRefunded)
-            .ToList();
+        var allPayments = OpsService.GetPaymentTransactions(UserContext.CurrentBranchId);
 
         var filteredOrders = allOrders
             .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
@@ -70,21 +68,20 @@ else
 
         if (ReportPeriod != "all")
         {
-            var filteredRefunds = allRefunds
-                .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Refund.RequestedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
-                .Sum(x => x.Refund.RefundAmountVnd);
-            periodCollectedVnd = filteredOrders.Sum(x => x.Order.PaidAmountVnd) - filteredRefunds;
+            periodCollectedVnd = allPayments
+                .Where(p => IsWithinPeriod(DateOnly.FromDateTime(p.PaidAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), periodFrom, periodTo))
+                .Sum(p => p.AmountVnd);
 
             if (prevFrom.HasValue && prevTo.HasValue)
             {
-                var prevOrdersPaid = allOrders
-                    .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), prevFrom, prevTo))
-                    .Sum(x => x.Order.PaidAmountVnd);
-                var prevRefundsSum = allRefunds
-                    .Where(x => IsWithinPeriod(DateOnly.FromDateTime(x.Refund.RequestedAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), prevFrom, prevTo))
-                    .Sum(x => x.Refund.RefundAmountVnd);
-                prevCollectedVnd = prevOrdersPaid - prevRefundsSum;
+                prevCollectedVnd = allPayments
+                    .Where(p => IsWithinPeriod(DateOnly.FromDateTime(p.PaidAtUtc.ToOffset(TimeSpan.FromHours(7)).DateTime), prevFrom, prevTo))
+                    .Sum(p => p.AmountVnd);
             }
+        }
+        else
+        {
+            periodCollectedVnd = allPayments.Sum(p => p.AmountVnd);
         }
     }
 

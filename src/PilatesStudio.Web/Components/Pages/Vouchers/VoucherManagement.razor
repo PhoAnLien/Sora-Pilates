@@ -455,6 +455,30 @@ else
                     </label>
                 </div>
 
+                @{
+                    var samplePkg = PromoForm.ApplyToAllPackages
+                        ? packageCatalog.FirstOrDefault()
+                        : packageCatalog.FirstOrDefault(p => p.Id == PromoForm.TargetPackageDefinitionId);
+                    var previewOrig = samplePkg?.PriceVnd ?? 4_800_000;
+                    var previewDisc = PromoForm.DiscountType == VoucherDiscountType.Percent
+                        ? (PromoForm.MaxDiscountVnd > 0 ? Math.Min(previewOrig * Math.Clamp(PromoForm.DiscountValue, 0, 100) / 100, PromoForm.MaxDiscountVnd) : previewOrig * Math.Clamp(PromoForm.DiscountValue, 0, 100) / 100)
+                        : Math.Min(previewOrig, Math.Max(0, PromoForm.DiscountValue));
+                    var previewFinal = Math.Max(0, previewOrig - previewDisc);
+                }
+                <div style="margin-top:12px; padding:12px 14px; border-radius:10px; background:linear-gradient(135deg, #FBF7F0 0%, #F3F8F2 100%); border:1px dashed var(--sora-gold);">
+                    <div style="font-size:11.5px; font-weight:700; color:var(--sora-gold-deep); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:4px;">
+                        Xem trước hiển thị giá @(samplePkg is not null ? $"({samplePkg.Name})" : "(Gói mẫu)")
+                    </div>
+                    <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
+                        <span style="font-size:13px; color:var(--text-muted); text-decoration:line-through;">@previewOrig.ToString("N0") đ</span>
+                        <strong style="font-size:1.25rem; color:var(--primary);">@previewFinal.ToString("N0") VNĐ</strong>
+                        @if (previewDisc > 0)
+                        {
+                            <span class="badge badge-open">Tiết kiệm @previewDisc.ToString("N0") đ</span>
+                        }
+                    </div>
+                </div>
+
                 <div class="action-row" style="margin-top:14px;">
                     <button type="button" class="btn btn-primary" @onclick="HandleSavePromotion">
                         @(string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId) ? "Lưu & Áp dụng ưu đãi" : "Lưu cập nhật")
@@ -467,64 +491,101 @@ else
             </div>
 
             <div class="card">
-                <h3 style="margin-top:0;">Danh sách Ưu đãi tự động (@promotions.Count)</h3>
+                @{
+                    var todayVn = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+                }
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+                    <div>
+                        <h3 style="margin:0;">Các phiên sự kiện giảm giá (@promotions.Count)</h3>
+                        <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                            Tự động hiển thị giá gốc &amp; giá đã giảm trên Bảng giá gói tập và trang Thanh toán
+                        </div>
+                    </div>
+                </div>
+
                 @if (promotions.Count == 0)
                 {
-                    <div style="padding:20px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:8px;">
-                        Chưa có chương trình ưu đãi tự động nào. Tạo ở cột bên trái để tự động giảm giá &amp; thông báo cho khách.
+                    <div style="padding:28px 20px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:12px; border:1px dashed var(--border);">
+                        <div style="font-weight:700; color:var(--primary); margin-bottom:4px;">Chưa có sự kiện giảm giá nào</div>
+                        <div style="font-size:12.5px;">Tạo sự kiện ở cột bên trái để tự động giảm giá cho toàn bộ gói hoặc một gói chỉ định.</div>
                     </div>
                 }
                 else
                 {
-                    <div class="table-wrap">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th>Chương trình &amp; Phạm vi</th>
-                                    <th>Mức giảm &amp; Thời hạn</th>
-                                    <th>Trạng thái</th>
-                                    <th>Thao tác</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var pr in promotions)
-                                {
-                                    var pkgName = pr.ApplyToAllPackages
-                                        ? "Tất cả gói tập"
-                                        : (packageCatalog.FirstOrDefault(p => p.Id == pr.TargetPackageDefinitionId)?.Name ?? "Gói chỉ định");
-                                    <tr>
-                                        <td>
-                                            <strong>@pr.Name</strong>
-                                            <div style="font-size:12px; color:var(--primary);">Áp dụng: @pkgName</div>
-                                            <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">@pr.AnnouncementText</div>
-                                        </td>
-                                        <td>
-                                            <strong>@(pr.DiscountType == VoucherDiscountType.Percent ? $"Giảm {pr.DiscountValue}%" : $"Giảm {pr.DiscountValue:N0} đ")</strong>
-                                            <div style="font-size:11.5px; color:var(--text-muted);">@pr.ValidFrom.ToString("dd/MM/yyyy") → @pr.ValidUntil.ToString("dd/MM/yyyy")</div>
-                                        </td>
-                                        <td>
-                                            @if (pr.IsActive)
+                    <div style="display:flex; flex-direction:column; gap:12px;">
+                        @foreach (var pr in promotions)
+                        {
+                            var isAll = pr.ApplyToAllPackages || string.IsNullOrWhiteSpace(pr.TargetPackageDefinitionId);
+                            var pkgName = isAll
+                                ? "Tất cả gói tập tại Studio"
+                                : (packageCatalog.FirstOrDefault(p => p.Id == pr.TargetPackageDefinitionId)?.Name ?? "Gói chỉ định");
+                            var isEffectiveNow = pr.IsEffectiveOn(todayVn);
+                            var isUpcoming = pr.IsActive && todayVn < pr.ValidFrom;
+                            var isExpired = todayVn > pr.ValidUntil;
+                            var borderAccent = isEffectiveNow ? "#2E7D5B" : isUpcoming ? "#BC9250" : "#C5C0B4";
+
+                            <div style="border:1px solid var(--border); border-left:4px solid @borderAccent; border-radius:12px; padding:14px 16px; background:@(isEffectiveNow ? "linear-gradient(180deg, #F4FAF6 0%, #FFFFFF 100%)" : "var(--surface)"); box-shadow:0 4px 14px -8px rgba(44,51,29,0.12);">
+                                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                                    <div style="flex:1; min-width:200px;">
+                                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+                                            @if (isEffectiveNow)
                                             {
-                                                <span class="badge badge-open">Đang bật</span>
+                                                <span class="badge badge-open">● Đang áp dụng</span>
                                             }
-                                            else
+                                            else if (!pr.IsActive)
                                             {
                                                 <span class="badge badge-muted">Tạm dừng</span>
                                             }
-                                        </td>
-                                        <td>
-                                            <div class="action-row">
-                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => EditPromotion(pr)">Sửa</button>
-                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => TogglePromotion(pr.Id, !pr.IsActive)">
-                                                    @(pr.IsActive ? "Tạm dừng" : "Bật lại")
-                                                </button>
-                                                <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeletePromotionAsync(pr)">Xóa</button>
-                                            </div>
-                                        </td>
-                                    </tr>
+                                            else if (isUpcoming)
+                                            {
+                                                <span class="badge badge-warn">Sắp diễn ra</span>
+                                            }
+                                            else if (isExpired)
+                                            {
+                                                <span class="badge badge-full">Đã kết thúc</span>
+                                            }
+                                            <span class="badge @(isAll ? "badge-info" : "badge-muted")">@(isAll ? "Toàn hệ thống" : "Gói chỉ định")</span>
+                                            @if (pr.AllowStackWithVoucher)
+                                            {
+                                                <span class="badge badge-muted">+ Cộng dồn Voucher</span>
+                                            }
+                                        </div>
+                                        <div style="font-size:1.05rem; font-weight:700; color:var(--primary);">@pr.Name</div>
+                                        <div style="font-size:12.5px; color:var(--sora-olive); margin-top:2px;">Phạm vi: <strong>@pkgName</strong></div>
+                                    </div>
+
+                                    <div style="text-align:right; background:var(--sora-ivory); border:1px solid rgba(188,146,80,0.45); border-radius:10px; padding:8px 12px; min-width:128px;">
+                                        <div style="font-size:1.2rem; font-weight:800; color:@(isEffectiveNow ? "#1F5E43" : "var(--primary)"); line-height:1.1;">
+                                            @(pr.DiscountType == VoucherDiscountType.Percent ? $"−{pr.DiscountValue}%" : $"−{pr.DiscountValue:N0} đ")
+                                        </div>
+                                        @if (pr.DiscountType == VoucherDiscountType.Percent && pr.MaxDiscountVnd > 0)
+                                        {
+                                            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">Tối đa @pr.MaxDiscountVnd.ToString("N0") đ</div>
+                                        }
+                                    </div>
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(pr.AnnouncementText))
+                                {
+                                    <div style="font-size:12.5px; color:var(--text-muted); margin-top:8px; padding-top:8px; border-top:1px dashed var(--border);">
+                                        @pr.AnnouncementText
+                                    </div>
                                 }
-                            </tbody>
-                        </table>
+
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;">
+                                    <span style="font-size:12px; color:var(--text-muted);">
+                                        Thời gian: <strong>@pr.ValidFrom.ToString("dd/MM/yyyy")</strong> → <strong>@pr.ValidUntil.ToString("dd/MM/yyyy")</strong>
+                                    </span>
+                                    <div class="action-row">
+                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => EditPromotion(pr)">Chỉnh sửa</button>
+                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => TogglePromotion(pr.Id, !pr.IsActive)">
+                                            @(pr.IsActive ? "Tạm dừng" : "Bật lại")
+                                        </button>
+                                        <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeletePromotionAsync(pr)">Xóa</button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
                     </div>
                 }
             </div>

@@ -24,6 +24,10 @@ else
         <div class="action-row">
             <button type="button" class="btn @(ViewMode == "Week" ? "btn-primary" : "btn-outline")" @onclick='() => ViewMode = "Week"'>Lịch Tuần</button>
             <button type="button" class="btn @(ViewMode == "Day" ? "btn-primary" : "btn-outline")" @onclick='() => ViewMode = "Day"'>Danh sách</button>
+            @if (UserContext.IsAuthenticated && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+            {
+                <a class="btn btn-outline" href="payments">Thu tiền &amp; Công nợ</a>
+            }
             @if (UserContext.IsAuthenticated && PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.ClassAndInstructorSchedule))
             {
                 <a class="btn btn-accent" href="booking/create">+ Mở lớp mới</a>
@@ -52,7 +56,7 @@ else
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
                 <div>
                     <h3 style="margin:0;">Gói tập hiện có của bạn</h3>
-                    <div style="font-size:12px; color:var(--text-muted);">Hạn gói 1-2 và 1-4 là 1 tháng — nếu không bảo lưu trước khi hết hạn, số buổi còn dư sẽ hết hiệu lực</div>
+                    <div style="font-size:12px; color:var(--text-muted);">Gói Pilates và gói Yoga tách biệt — mỗi gói đặt đúng lớp thuộc bộ môn tương ứng</div>
                 </div>
                 <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                     <label style="font-size:12.5px; display:flex; align-items:center; gap:6px; cursor:pointer;">
@@ -152,6 +156,9 @@ else
                     </button>
                     <button type="button" class="chip-btn fmt-chip-11 @(FilterFormatString == nameof(ClassFormat.OneToOne) ? "active" : "")" @onclick='() => FilterFormatString = nameof(ClassFormat.OneToOne)'>
                         <span class="chip-dot fmt-11" aria-hidden="true"></span><span>1-1 (Đỏ)</span>
+                    </button>
+                    <button type="button" class="chip-btn fmt-chip-yoga @(FilterFormatString == nameof(ClassFormat.Yoga) ? "active" : "")" @onclick='() => FilterFormatString = nameof(ClassFormat.Yoga)'>
+                        <span class="chip-dot fmt-yoga" aria-hidden="true"></span><span>Yoga (Xanh lá)</span>
                     </button>
                 </div>
             </div>

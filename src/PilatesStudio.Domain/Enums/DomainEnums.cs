@@ -13,7 +13,8 @@ public enum ClassFormat
     OneToOne,   // 1 HLV - 1 Học viên (Sức chứa = 1)
     OneToTwo,   // 1 HLV - 2 Học viên (Sức chứa = 2)
     OneToFour,  // 1 HLV - 4 Học viên (Sức chứa = 4)
-    OneToSix    // 1 HLV - 6 Học viên (Mở rộng 1-N, Sức chứa = 6)
+    OneToSix,   // 1 HLV - 6 Học viên (Mở rộng 1-N, Sức chứa = 6)
+    Yoga        // Lớp Yoga (tách biệt với Pilates, sĩ số linh hoạt tùy lúc mở lớp)
 }
 
 public enum ClassType
@@ -22,7 +23,8 @@ public enum ClassType
     Mat,
     Private,
     SemiPrivate,
-    Trial
+    Trial,
+    Yoga
 }
 
 public enum ClassLevel
@@ -141,6 +143,16 @@ public enum RefundApprovalStatus
     PendingManagerApproval,
     ApprovedAndRefunded,
     Rejected
+}
+
+public enum BankTransactionMatchStatus
+{
+    AutoMatched,
+    Unmatched,
+    AmountMismatch,
+    ExpiredSession,
+    ManualMatched,
+    Ignored
 }
 
 public enum SubstituteRequestStatus

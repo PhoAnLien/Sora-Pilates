@@ -51,6 +51,7 @@ public interface ICrmAndPackageService
     ServiceResult<bool> FreezeMemberPackage(FreezePackageRequest request);
     ServiceResult<bool> UnfreezeMemberPackage(string memberPackageId, string reason);
     ServiceResult<bool> AdjustSessionsManually(ManualSessionAdjustRequest request);
+    ServiceResult<bool> RefundOrRestoreMemberPackage(RefundPackageSessionsRequest request);
     ServiceResult<bool> TransferPackage(string memberPackageId, string targetMemberId, string reason);
     ServiceResult<string> SubmitConsultationRequest(string branchId, string packageName, string customerName, string contact);
     ServiceResult<bool> ResolveStaffAlert(string alertId, string newStatus);

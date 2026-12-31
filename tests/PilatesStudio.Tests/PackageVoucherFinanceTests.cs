@@ -117,40 +117,32 @@ public class PackageVoucherFinanceTests
 
         var pkgDef = harness.Store.PackageDefinitions.First(d => d.Format == ClassFormat.OneToFour && d.PriceVnd >= 2_000_000);
 
-        // Paying under 50% minimum fails
-        var underHalf = harness.OperationsService.RegisterPackageAndPay(new DirectPackageRegistrationRequest
-        {
-            BranchId = "br-hcm-01",
-            MemberId = memberId,
-            PackageDefinitionId = pkgDef.Id,
-            PaidNowVnd = Math.Max(0, (pkgDef.PriceVnd / 2) - 100_000),
-            DebtDueDate = today.AddDays(7),
-            PaymentMethod = PaymentMethod.Cash
-        });
-        Assert.False(underHalf.Success);
-
-        // Paying >= 50% (partial payment with debt) succeeds
-        var partialPay = (pkgDef.PriceVnd / 2) + 100_000;
+        // Paying any partial amount (no 50% minimum, no mandatory due date) succeeds and records Cash payment
+        var partialPay = 500_000L;
         var reg = harness.OperationsService.RegisterPackageAndPay(new DirectPackageRegistrationRequest
         {
             BranchId = "br-hcm-01",
             MemberId = memberId,
             PackageDefinitionId = pkgDef.Id,
             PaidNowVnd = partialPay,
-            DebtDueDate = today.AddDays(7),
             PaymentMethod = PaymentMethod.Cash
         });
         Assert.True(reg.Success);
         var order = harness.Store.RegistrationOrders.First(o => o.Id == reg.Data);
         Assert.Equal(RegistrationPaymentStatus.PartiallyPaidDebt, order.Status);
+        Assert.Null(order.DebtDueDate);
         var debt = order.DebtAmountVnd;
         Assert.True(debt > 0);
 
-        // Settle remaining debt
+        // Settle remaining debt via bank transfer — both Cash and VietQrTransfer transactions are recorded separately
         var collect = harness.OperationsService.CollectDebtPayment(order.Id, debt, PaymentMethod.VietQrTransfer);
         Assert.True(collect.Success);
         Assert.Equal(0, order.DebtAmountVnd);
         Assert.Equal(RegistrationPaymentStatus.PaidFull, order.Status);
+        var orderPays = harness.Store.Payments.Where(p => p.RegistrationOrderId == order.Id).ToList();
+        Assert.Equal(2, orderPays.Count);
+        Assert.Contains(orderPays, p => p.Method == PaymentMethod.Cash && p.AmountVnd == partialPay);
+        Assert.Contains(orderPays, p => p.Method == PaymentMethod.VietQrTransfer && p.AmountVnd == debt);
 
         // Staff proposes refund
         var pkg = harness.Store.MemberPackages.First(p => p.Id == order.CreatedMemberPackageId);

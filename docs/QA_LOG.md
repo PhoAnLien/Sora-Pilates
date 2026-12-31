@@ -66,3 +66,41 @@ Nhật ký rà soát chất lượng (QA) cho ứng dụng quản lý phòng t�
 
 ## Cập nhật tối ưu hiệu năng & sao lưu (GĐ3): 2026-12-29 16:43 (UTC+7)
 - **Đã xử lý:** `DATA-002` (tách làm mới bảng phụ 5 phút/lần, giảm >90% lượt đọc Firestore), `DATA-003` (khử N+1 trên `Dashboard/Index.razor`), `AUTH-004` (ràng buộc `BranchId` khi bảo lưu gói/thu nợ), `DATA-004` (bổ sung hướng dẫn sao lưu & khôi phục tại `docs/backup-restore.md`).
+
+
+---
+
+## Phiên phân tích nghiệp vụ Tài chính, Thu tiền & Công nợ: 2026-12-31 22:44 (UTC+7)
+
+> Báo cáo phân tích chi tiết và đề xuất thiết kế thống nhất xem tại `docs/payment-debt-analysis.md`. Phiên này chỉ phân tích và đề xuất, chưa sửa mã nguồn.
+
+### Các khu vực đã rà soát
+- Luồng thu tiền tại quầy & chuyển khoản QR (`PackageRegistration.razor`, `StudioOperationsService.cs`, `PaymentWebhookEndpoints.cs`)
+- Thực thể tài chính & đồng bộ Firestore (`PaymentAndVoucherEntities.cs`, `InMemoryStudioStore.cs`, `FirestoreSyncService.cs`)
+- Phân quyền & các màn hình liên quan (`PermissionMatrix.cs`, `MemberDetail.razor`, `ReportsHub.razor`)
+
+### Các vấn đề mới ghi nhận
+- **FIN-01** `[Nghiêm trọng]` **Hội viên (`Member`) có thể tự chọn `Thu tại quầy` và tự cấp buổi tập miễn phí** (`PackageRegistration.razor:201`, `PermissionMatrix.cs:54`, `StudioOperationsService.cs:1295-1335`): Giao diện không ẩn phương thức tiền mặt với `Member` và server không chặn `Member` gọi `RegisterPackageAndPay`. Trạng thái: `Đang mở`.
+- **FIN-02** `[Nghiêm trọng]` **Xác nhận thủ công trên modal QR tạo đơn trùng với đơn `PendingTransfer`, nguy cơ cấp gói 2 lần khi Webhook về sau** (`PackageRegistration.razor:689-698`, `StudioOperationsService.cs:1165-1267`). Trạng thái: `Đang mở`.
+- **FIN-03** `[Nghiêm trọng]` **Bảng `payments` (`PaymentTransaction`) không được tạo/lưu ở mọi luồng thu tiền & thu nợ** (`PaymentAndVoucherEntities.cs:225-259`, `StudioOperationsService.cs:1351, 1466`): Cộng dồn trực tiếp vào `order.PaidAmountVnd`, làm mất lịch sử và phương thức của từng đợt thanh toán. Trạng thái: `Đang mở`.
+- **FIN-04** `[Nghiêm trọng]` **Mất vết các giao dịch chuyển khoản bất thường (sai mã nội dung, chuyển thiếu, chuyển dư, chuyển sau khi QR hết hạn 10 phút)** (`StudioOperationsService.cs:1174-1182, 1218`): Webhook chỉ trả lỗi hoặc bỏ qua phần dư, không lưu vào collection `bankTransactions`. Trạng thái: `Đang mở`.
+- **FIN-05** `[Cao]` **Collection `refunds` và `cashierShiftClosures` có ghi nhưng không nạp khi khởi động server** (`FirestoreSyncService.cs:144-160` vs `445-446`): Mất dữ liệu hoàn tiền và chốt ca trong RAM sau khi restart. Trạng thái: `Đang mở`.
+- **FIN-06** `[Cao]` **Thiếu Firestore Transaction liên bảng và `ProcessedIdempotencyKeys` chỉ lưu trong RAM** (`FirestoreSyncService.cs:370-385`, `InMemoryStudioStore.cs:179`). Trạng thái: `Đang mở`.
+- **FIN-07** `[Cao]` **`CloseCashierShift` cộng dồn toàn bộ lịch sử đơn thay vì lọc theo ca, thiếu kiểm đếm tiền mặt và duyệt của Quản lý** (`StudioOperationsService.cs:1639-1673`). Trạng thái: `Đang mở`.
+- **FIN-08** `[Trung bình]` **Sinh `orderId` theo `RegistrationOrders.Count + 1` có nguy cơ trùng ID và ghi đè document** (`StudioOperationsService.cs:1098, 1348`). Trạng thái: `Đang mở`.
+- **FIN-09** `[Trung bình]` **Đơn `PendingTransfer` treo vĩnh viễn nếu khách đóng tab trước khi hết timer 10 phút** (`PackageRegistration.razor:608-643`). Trạng thái: `Đang mở`.
+- **FIN-10** `[Cần kiểm tra thêm]` **Chưa có file `firestore.rules` trong repo** — cần kiểm tra trực tiếp trên Firebase Console (`sora-pilates-1d050`) để chắc chắn Security Rules đang chặn truy cập trực tiếp từ client. Trạng thái: `Đang mở`.
+
+### Việc cần làm tiếp theo
+- Đã chốt toàn bộ phạm vi nghiệp vụ (31/12/2026): **Tất cả gói đều được ghi nợ, không tỷ lệ tối thiểu, không hạn nợ, không luồng duyệt, không hoàn tiền, không đảo bút toán, không chốt ca (hiển thị & tổng hợp theo tháng), giữ 4 vai trò (không cần Kế toán)**.
+- Sẵn sàng triển khai theo lộ trình tinh gọn 3 giai đoạn trong `docs/payment-debt-analysis.md` (bắt đầu từ Giai đoạn 1: vá `FIN-01`, `FIN-02`, `FIN-08`, gỡ giới hạn 50%/14 ngày, kiểm tra `FIN-10`).
+
+## Cập nhật triển khai Thu tiền, Công nợ & Sổ lần thu (GĐ1–GĐ3): 2026-12-31 23:05 (UTC+7)
+- **Đã xử lý:**
+  - `FIN-01`: Chặn `Member` gọi `RegisterPackageAndPay` ở server và ẩn tùy chọn thu tại quầy trên giao diện.
+  - `FIN-02`: Sửa nút xác nhận thủ công trên modal QR gọi `ConfirmPendingBankTransferManually` lên đúng đơn `PendingTransfer` hiện tại (không tạo đơn trùng).
+  - `FIN-03`: Kích hoạt sổ cái `payments` (`PaymentTransaction`) bất biến có `MonthKey` và `Method` (phân biệt rõ **Tiền mặt** / **Chuyển khoản** cho từng đợt trả từng phần), đồng bộ `Member.TotalDebtVnd` và tự động backfill cho các phiếu cũ.
+  - `FIN-04`: Lưu toàn bộ giao dịch Webhook vào `bankTransactions` (chống trùng bền vững, lưu đủ các giao dịch lệch tiền / sai nội dung / quá hạn QR) kèm chức năng khớp thủ công `MatchBankTransactionManually`.
+  - `FIN-05` & `FIN-08`: Nạp đủ `payments`, `bankTransactions`, `refunds`, `cashierShiftClosures` khi khởi động; đổi sinh mã phiếu sang `RCV-{yyyyMMdd}-{4HEX}`.
+  - Nâng cấp `PackageRegistration.razor` (`/payments`, `/payments/register`) thành **Trung tâm Thu tiền & Công nợ** (4 tab, bộ lọc theo tháng, thu một phần/0đ cho mọi gói, modal thu nợ phân biệt Tiền mặt/Chuyển khoản), thêm tab **Thanh toán & Công nợ** trên `MemberDetail.razor` và tính doanh thu theo thực thu `payments` trên `ReportsHub.razor`.
+- **Còn cần kiểm tra ngoài mã nguồn:** `FIN-10` (kiểm tra Firestore Security Rules trực tiếp trên Firebase Console).

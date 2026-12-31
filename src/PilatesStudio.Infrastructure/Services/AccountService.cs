@@ -66,13 +66,30 @@ public sealed class AccountService : IAccountService
             PermissionMatrix.EnforceWrite(_user.CurrentRole, AppFeature.MemberAccountCreation, "Tạo tài khoản cho khách (Học viên)");
 
             if (string.IsNullOrWhiteSpace(req.FullName) || string.IsNullOrWhiteSpace(req.Phone))
-                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Họ tên và Số điện thoại đăng nhập là bắt buộc.");
+                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Họ tên và Số điện thoại là bắt buộc.");
+
+            if (!req.BirthDate.HasValue)
+                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Vui lòng nhập ngày tháng năm sinh của học viên.");
+
+            var cleanEmail = Sanitize(req.Email).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(cleanEmail) || !cleanEmail.Contains('@') || !cleanEmail.Contains('.'))
+                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Email đăng nhập hợp lệ là bắt buộc (khớp với quy định đăng ký tài khoản).");
+
+            var customPassword = (req.InitialPassword ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(customPassword) && customPassword.Length < 6)
+                return ServiceResult<IssuedAccountCredentialsDto>.Fail("Mật khẩu ban đầu phải có tối thiểu 6 ký tự (hoặc để trống để hệ thống tự sinh).");
 
             var cleanPhone = Sanitize(req.Phone);
             var normalizedPhone = NormalizePhone(cleanPhone);
 
             lock (_store.SyncLock)
             {
+                var dupEmail = _store.UserAccounts.FirstOrDefault(a =>
+                    !string.IsNullOrWhiteSpace(a.Email) &&
+                    a.Email.Trim().Equals(cleanEmail, StringComparison.OrdinalIgnoreCase));
+                if (dupEmail is not null)
+                    return ServiceResult<IssuedAccountCredentialsDto>.Fail($"Email '{cleanEmail}' đã được đăng ký trên tài khoản '{dupEmail.FullName}'.");
+
                 var dupAcc = _store.UserAccounts.FirstOrDefault(a => NormalizePhone(a.LoginPhone) == normalizedPhone);
                 if (dupAcc is not null)
                     return ServiceResult<IssuedAccountCredentialsDto>.Fail($"Số điện thoại '{cleanPhone}' đã được cấp tài khoản cho '{dupAcc.FullName}'.");
@@ -87,7 +104,7 @@ public sealed class AccountService : IAccountService
                     BranchId = req.BranchId,
                     FullName = Sanitize(req.FullName),
                     Phone = cleanPhone,
-                    Email = string.IsNullOrWhiteSpace(req.Email) ? $"{normalizedPhone}@soramember.vn" : Sanitize(req.Email),
+                    Email = cleanEmail,
                     BirthDate = req.BirthDate,
                     Gender = Sanitize(req.Gender),
                     EmergencyContact = Sanitize(req.EmergencyContact),
@@ -97,14 +114,16 @@ public sealed class AccountService : IAccountService
                 };
                 _store.Members.Insert(0, newMember);
 
-                var plainTempPassword = GenerateOneTimeTempPassword();
+                var plainTempPassword = string.IsNullOrWhiteSpace(customPassword)
+                    ? GenerateOneTimeTempPassword()
+                    : customPassword;
                 var account = new UserAccount
                 {
                     Id = $"acc-{newMember.Id}",
                     BranchId = req.BranchId,
                     LoginPhone = cleanPhone,
                     FullName = newMember.FullName,
-                    Email = newMember.Email,
+                    Email = cleanEmail,
                     Role = UserRole.Member,
                     LinkedMemberId = newMember.Id,
                     PasswordHash = HashPassword(plainTempPassword),

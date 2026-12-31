@@ -541,8 +541,8 @@ public sealed class StudioScheduleService : IStudioScheduleService
             generated.Add(candidate);
         }
 
-        // Cảnh báo nếu HLV dạy quá 6 lớp/ngày (Mục 3.1.1.H: cảnh báo, không chặn)
-        return (generated, errors.Distinct().ToList(), skippedHolidays);
+        // Gom nhóm lỗi ngắn gọn, dễ hiểu cho người dùng
+        return (generated, ClassScheduleRules.CompactValidationErrors(errors), skippedHolidays);
     }
 
     public ServiceResult<List<string>> CreateClasses(CreateOrUpdateClassRequest request)

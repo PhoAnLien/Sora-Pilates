@@ -238,6 +238,15 @@ public class PaymentTransaction : BaseEntity
     [Required, MaxLength(40)]
     public string MemberId { get; set; } = "";
 
+    [MaxLength(120)]
+    public string MemberNameSnapshot { get; set; } = "";
+
+    [MaxLength(140)]
+    public string PackageNameSnapshot { get; set; } = "";
+
+    [MaxLength(10)]
+    public string MonthKey { get; set; } = "";
+
     public long AmountVnd { get; set; }
 
     public PaymentMethod Method { get; set; } = PaymentMethod.VietQrTransfer;
@@ -248,6 +257,12 @@ public class PaymentTransaction : BaseEntity
     [MaxLength(80)]
     public string? WebhookIdempotencyKey { get; set; }
 
+    [MaxLength(80)]
+    public string? BankTransactionId { get; set; }
+
+    [MaxLength(300)]
+    public string Note { get; set; } = "";
+
     public bool IsReconciled { get; set; } = true;
 
     [MaxLength(100)]
@@ -257,6 +272,40 @@ public class PaymentTransaction : BaseEntity
 
     [ForeignKey(nameof(RegistrationOrderId))]
     public PackageRegistrationOrder? RegistrationOrder { get; set; }
+}
+
+/// <summary>
+/// Nhật ký biến động số dư ngân hàng từ Webhook (bất biến, chống trùng và không mất vết giao dịch lệch).
+/// </summary>
+[Table("bankTransactions")]
+public class BankTransactionRecord : BaseEntity
+{
+    [MaxLength(80)]
+    public string ExternalTransactionId { get; set; } = "";
+
+    [MaxLength(10)]
+    public string MonthKey { get; set; } = "";
+
+    public long AmountVnd { get; set; }
+
+    [MaxLength(500)]
+    public string Content { get; set; } = "";
+
+    public BankTransactionMatchStatus MatchStatus { get; set; } = BankTransactionMatchStatus.Unmatched;
+
+    [MaxLength(40)]
+    public string? MatchedOrderId { get; set; }
+
+    [MaxLength(40)]
+    public string? MatchedPaymentTransactionId { get; set; }
+
+    [MaxLength(100)]
+    public string? ResolvedBy { get; set; }
+
+    [MaxLength(400)]
+    public string? ResolvedNote { get; set; }
+
+    public DateTimeOffset ReceivedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 [Table("refunds")]

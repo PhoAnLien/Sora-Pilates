@@ -75,14 +75,21 @@ else
                     <input class="form-control" maxlength="100" @bind="Form.TitleVi" />
                 </div>
                 <div class="form-group">
-                    <label>Loại lớp (1-1, 1-2, 1-4) *</label>
+                    <label>Loại lớp (Pilates 1-1, 1-2, 1-4 / Yoga) *</label>
                     <select class="form-control" value="@Form.Format" @onchange="OnClassFormatChanged" disabled="@IsEditMode">
-                        @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour })
+                        @foreach (var fmt in new[] { ClassFormat.OneToOne, ClassFormat.OneToTwo, ClassFormat.OneToFour, ClassFormat.Yoga })
                         {
                             <option value="@fmt">@ClassScheduleRules.FormatLabel(fmt)</option>
                         }
                     </select>
                 </div>
+                @if (Form.Format == ClassFormat.Yoga)
+                {
+                    <div class="form-group">
+                        <label>Số học viên tối đa lớp Yoga (1 – 50) *</label>
+                        <input type="number" class="form-control" min="1" max="50" @bind="Form.MaxCapacity" />
+                    </div>
+                }
                 <div class="form-group">
                     <label>Phòng tập *</label>
                     <select class="form-control" @bind="Form.RoomId">
@@ -455,10 +462,21 @@ else
             Form.CloseMinutesBefore = defaults.CloseMinutesBefore;
             if (fmt == ClassFormat.OneToOne)
             {
+                Form.ClassType = ClassType.Private;
                 Form.Recurrence = RecurrencePattern.Once;
+            }
+            else if (fmt == ClassFormat.Yoga)
+            {
+                Form.ClassType = ClassType.Yoga;
+                Form.MaxCapacity = 12;
+                Form.Recurrence = RecurrencePattern.Weekly;
+                Form.RepeatWeeks = 4;
+                Form.OpenDaysBefore = 30;
+                Form.InitialAssignMemberId = null;
             }
             else if (fmt is ClassFormat.OneToTwo or ClassFormat.OneToFour)
             {
+                Form.ClassType = fmt == ClassFormat.OneToTwo ? ClassType.SemiPrivate : ClassType.ReformerGroup;
                 Form.Recurrence = RecurrencePattern.Weekly;
                 Form.RepeatWeeks = 4;
                 Form.OpenDaysBefore = 30;
@@ -540,10 +558,19 @@ else
     private void HandleSave()
     {
         ValidationErrors.Clear();
-        // Sĩ số lớp luôn tự động bám theo hình thức lớp (1-1 -> 1, 1-2 -> 2, 1-4 -> 4)
-        var defaults = ClassScheduleRules.GetDefaultsForFormat(Form.Format, 6);
-        Form.MaxCapacity = defaults.DefaultCapacity;
-        Form.MinCapacity = 1;
+        // Sĩ số lớp Pilates bám theo hình thức (1-1 -> 1, 1-2 -> 2, 1-4 -> 4); lớp Yoga giữ đúng số học viên người tạo đã chọn
+        if (Form.Format == ClassFormat.Yoga)
+        {
+            Form.ClassType = ClassType.Yoga;
+            Form.MaxCapacity = Math.Clamp(Form.MaxCapacity, 1, ClassScheduleRules.MaxYogaCapacity);
+            Form.MinCapacity = 1;
+        }
+        else
+        {
+            var defaults = ClassScheduleRules.GetDefaultsForFormat(Form.Format, 6);
+            Form.MaxCapacity = defaults.DefaultCapacity;
+            Form.MinCapacity = 1;
+        }
 
         if (IsEditMode)
         {

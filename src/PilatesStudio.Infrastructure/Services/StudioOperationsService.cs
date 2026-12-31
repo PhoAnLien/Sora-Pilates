@@ -818,7 +818,9 @@ public sealed class StudioOperationsService : IStudioOperationsService
         {
             return _store.StudioPromotions
                 .Where(p => p.IsEffectiveOn(today)
-                    && (p.ApplyToAllPackages || string.Equals(p.TargetPackageDefinitionId, packageDefinitionId, StringComparison.OrdinalIgnoreCase)))
+                    && (p.ApplyToAllPackages
+                        || string.IsNullOrWhiteSpace(p.TargetPackageDefinitionId)
+                        || string.Equals(p.TargetPackageDefinitionId, packageDefinitionId, StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(p => p.CalculateDiscount(def.PriceVnd))
                 .FirstOrDefault();
         }
@@ -1081,7 +1083,8 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 }
 
                 var (tuition, discount, vat, finalAmount, _) = CalculateRegistrationPrice(req.PackageDefinitionId, req.VoucherCode, req.IncludeVat8Percent, req.MemberId);
-                var orderId = $"REG-2026-0{_store.RegistrationOrders.Count + 1:D2}";
+                var nowVn = _user.SimulatedNow.ToOffset(TimeSpan.FromHours(7));
+                var orderId = $"RCV-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}";
                 var order = new PackageRegistrationOrder
                 {
                     Id = orderId,
@@ -1154,46 +1157,244 @@ public sealed class StudioOperationsService : IStudioOperationsService
         }
     }
 
+    public ServiceResult<string> ConfirmPendingBankTransferManually(string transferSessionCode, long? actualAmountVnd = null, string? note = null)
+    {
+        try
+        {
+            if (!_user.IsAuthenticated || _user.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+                return ServiceResult<string>.Fail("Bảo mật: Chỉ Quản lý hoặc Nhân viên mới được xác nhận thủ công chuyển khoản.");
+
+            var cleanCode = (transferSessionCode ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(cleanCode))
+                return ServiceResult<string>.Fail("Mã phiên chuyển khoản không hợp lệ.");
+
+            lock (_store.SyncLock)
+            {
+                var order = _store.RegistrationOrders.FirstOrDefault(o =>
+                    o.Status == RegistrationPaymentStatus.PendingTransfer &&
+                    string.Equals(o.BankReferenceCode, cleanCode, StringComparison.OrdinalIgnoreCase));
+
+                if (order is null)
+                    return ServiceResult<string>.Fail("Không tìm thấy đơn chờ chuyển khoản tương ứng (có thể đã được xác nhận hoặc đã hủy).");
+
+                var amountToRecord = actualAmountVnd ?? order.FinalAmountVnd;
+                if (amountToRecord < 0 || amountToRecord > order.FinalAmountVnd)
+                    return ServiceResult<string>.Fail($"Số tiền xác nhận ({amountToRecord:N0} đ) không hợp lệ (tối đa {order.FinalAmountVnd:N0} đ).");
+
+                var def = _store.PackageDefinitions.FirstOrDefault(p => p.Id == order.PackageDefinitionId);
+                if (def is null)
+                    return ServiceResult<string>.Fail("Không tìm thấy định nghĩa gói tập của đơn hàng.");
+
+                var member = _store.Members.FirstOrDefault(m => m.Id == order.MemberId);
+                var memberName = member?.FullName ?? order.MemberId;
+                var nowUtc = _user.SimulatedNow.ToUniversalTime();
+                var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
+                var startDate = DateOnly.FromDateTime(nowVn.DateTime);
+                var expiryDate = startDate.AddDays(def.ValidityDays);
+                var newPkgId = $"mp-{Guid.NewGuid().ToString("N")[..6]}";
+
+                var newPkg = new MemberPackage
+                {
+                    Id = newPkgId,
+                    MemberId = order.MemberId,
+                    PackageDefinitionId = def.Id,
+                    PackageName = def.Name,
+                    PackageType = def.Type,
+                    Format = def.Format,
+                    TotalSessions = def.TotalSessions,
+                    RemainingSessions = def.TotalSessions,
+                    PurchasedDate = startDate,
+                    ActivatedDate = startDate,
+                    ExpiryDate = expiryDate,
+                    MaxFreezeCount = def.MaxFreezeCount,
+                    AllowedClassTypes = new List<ClassType>(def.AllowedClassTypes)
+                };
+                _store.MemberPackages.Insert(0, newPkg);
+
+                _store.SessionLedger.Insert(0, new SessionLedgerEntry
+                {
+                    MemberId = order.MemberId,
+                    MemberPackageId = newPkg.Id,
+                    TransactionType = SessionTransactionType.Purchase,
+                    DeltaSessions = def.TotalSessions,
+                    ReferenceId = newPkg.Id,
+                    Reason = $"Xác nhận chuyển khoản QR ({order.BankReferenceCode}) bởi {_user.CurrentActorName} – Hạn: {expiryDate:dd/MM/yyyy}",
+                    PerformedBy = _user.CurrentActorName,
+                    CreatedAtUtc = nowUtc
+                });
+
+                order.CreatedMemberPackageId = newPkg.Id;
+                order.PaidAmountVnd = amountToRecord;
+                order.DebtDueDate = null;
+                order.Status = amountToRecord >= order.FinalAmountVnd
+                    ? RegistrationPaymentStatus.PaidFull
+                    : RegistrationPaymentStatus.PartiallyPaidDebt;
+                order.IsReconciledWithBank = true;
+                order.UpdatedAtUtc = nowUtc;
+                order.UpdatedBy = _user.CurrentActorName;
+
+                if (amountToRecord > 0)
+                {
+                    _store.Payments.Insert(0, new PaymentTransaction
+                    {
+                        Id = $"PAY-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                        RegistrationOrderId = order.Id,
+                        BranchId = order.BranchId,
+                        MemberId = order.MemberId,
+                        MemberNameSnapshot = memberName,
+                        PackageNameSnapshot = order.PackageName,
+                        MonthKey = nowVn.ToString("yyyy-MM"),
+                        AmountVnd = amountToRecord,
+                        Method = PaymentMethod.VietQrTransfer,
+                        ReferenceCode = order.BankReferenceCode,
+                        Note = string.IsNullOrWhiteSpace(note) ? $"Xác nhận chuyển khoản phiên {order.BankReferenceCode}" : Sanitize(note),
+                        IsReconciled = true,
+                        CollectedBy = _user.CurrentActorName,
+                        PaidAtUtc = nowUtc
+                    });
+                }
+
+                if (!string.IsNullOrWhiteSpace(order.VoucherCode) && order.DiscountAmountVnd > 0)
+                {
+                    var voucher = _store.Vouchers.FirstOrDefault(v =>
+                        v.Code.Equals(order.VoucherCode, StringComparison.OrdinalIgnoreCase));
+                    if (voucher is not null)
+                    {
+                        voucher.UsedCount += 1;
+                        _store.VoucherRedemptions.Insert(0, new VoucherRedemption
+                        {
+                            Id = $"vrd-{Guid.NewGuid().ToString("N")[..6]}",
+                            VoucherId = voucher.Id,
+                            VoucherCode = voucher.Code,
+                            MemberId = order.MemberId,
+                            MemberName = memberName,
+                            OrderId = order.Id,
+                            DiscountAmountVnd = order.DiscountAmountVnd,
+                            RedeemedAtUtc = nowUtc
+                        });
+                    }
+                }
+
+                _store.RecalculateMemberDebt(order.MemberId);
+                RecordAudit(
+                    "CONFIRM_BANK_TRANSFER_MANUAL",
+                    "PackageRegistrationOrder",
+                    order.Id,
+                    $"Xác nhận chuyển khoản QR {amountToRecord:N0} đ (Mã: {order.BankReferenceCode})",
+                    "PendingTransfer",
+                    $"{order.Status} · Đã thu {amountToRecord:N0} đ · Còn nợ {order.DebtAmountVnd:N0} đ");
+
+                _store.MarkChanged("registrationOrders", "payments", "memberPackages", "sessionLedger", "members", "vouchers", "voucherRedemptions", "auditLogs");
+
+                var debtMsg = order.DebtAmountVnd > 0 ? $" Còn nợ {order.DebtAmountVnd:N0} đ." : " Đã thanh toán đủ 100%.";
+                return ServiceResult<string>.Ok(order.Id, $"Đã xác nhận chuyển khoản {amountToRecord:N0} đ cho phiếu {order.Id} và kích hoạt gói {def.Name}.{debtMsg}");
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<string>.Fail(ex.Message);
+        }
+    }
+
     public ServiceResult<string> ConfirmBankTransferByWebhook(string transferContent, long amountVnd, string? externalTransactionId = null)
     {
         if (string.IsNullOrWhiteSpace(transferContent) || amountVnd <= 0)
             return ServiceResult<string>.Fail("Nội dung chuyển khoản hoặc số tiền không hợp lệ.");
 
         var normalizedContent = transferContent.Trim();
+        var nowUtc = DateTimeOffset.UtcNow;
+        var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
+        var extId = string.IsNullOrWhiteSpace(externalTransactionId)
+            ? $"WH-{nowVn:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}"
+            : externalTransactionId.Trim();
+        var bankTxId = $"BNK-{extId}";
 
         lock (_store.SyncLock)
         {
-            if (!string.IsNullOrWhiteSpace(externalTransactionId))
-            {
-                var idemKey = $"bank-webhook:{externalTransactionId.Trim()}";
-                if (!_store.ProcessedIdempotencyKeys.Add(idemKey))
-                    return ServiceResult<string>.Ok("DUPLICATE", "Giao dịch webhook đã được xử lý trước đó.");
-            }
+            // Chống trùng bền vững theo BankTransactions trên Firestore (không phụ thuộc RAM sau restart)
+            var existingBankTx = _store.BankTransactions.FirstOrDefault(b =>
+                string.Equals(b.Id, bankTxId, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(externalTransactionId) &&
+                 string.Equals(b.ExternalTransactionId, externalTransactionId.Trim(), StringComparison.OrdinalIgnoreCase)));
+            if (existingBankTx is not null)
+                return ServiceResult<string>.Ok("DUPLICATE", "Giao dịch webhook đã được xử lý trước đó.");
 
-            var order = _store.RegistrationOrders.FirstOrDefault(o =>
+            var bankTx = new BankTransactionRecord
+            {
+                Id = bankTxId,
+                ExternalTransactionId = extId,
+                MonthKey = nowVn.ToString("yyyy-MM"),
+                AmountVnd = amountVnd,
+                Content = normalizedContent,
+                ReceivedAtUtc = nowUtc
+            };
+
+            var pendingOrder = _store.RegistrationOrders.FirstOrDefault(o =>
                 o.Status == RegistrationPaymentStatus.PendingTransfer &&
                 !string.IsNullOrWhiteSpace(o.BankReferenceCode) &&
                 normalizedContent.Contains(o.BankReferenceCode, StringComparison.OrdinalIgnoreCase));
 
-            if (order is null)
-                return ServiceResult<string>.Fail("Không tìm thấy đơn chờ chuyển khoản khớp với nội dung giao dịch.");
+            if (pendingOrder is null)
+            {
+                // Kiểm tra có khớp phiên đã hết hạn (Voided) hoặc đã xác nhận thủ công không
+                var relatedOrder = _store.RegistrationOrders.FirstOrDefault(o =>
+                    !string.IsNullOrWhiteSpace(o.BankReferenceCode) &&
+                    normalizedContent.Contains(o.BankReferenceCode, StringComparison.OrdinalIgnoreCase));
 
-            if (amountVnd < order.FinalAmountVnd)
-                return ServiceResult<string>.Fail($"Số tiền nhận được ({amountVnd:N0} đ) nhỏ hơn học phí cần thanh toán ({order.FinalAmountVnd:N0} đ).");
+                if (relatedOrder is not null && relatedOrder.Status == RegistrationPaymentStatus.Voided)
+                {
+                    bankTx.MatchStatus = BankTransactionMatchStatus.ExpiredSession;
+                    bankTx.MatchedOrderId = relatedOrder.Id;
+                    bankTx.ResolvedNote = $"Khách chuyển khoản sau khi phiên {relatedOrder.BankReferenceCode} đã hủy/hết hạn — chờ khớp thủ công.";
+                }
+                else if (relatedOrder is not null && relatedOrder.Status is RegistrationPaymentStatus.PaidFull or RegistrationPaymentStatus.PartiallyPaidDebt)
+                {
+                    bankTx.MatchStatus = BankTransactionMatchStatus.AutoMatched;
+                    bankTx.MatchedOrderId = relatedOrder.Id;
+                    bankTx.ResolvedNote = $"Khớp đối chiếu với phiếu {relatedOrder.Id} đã được xác nhận trước đó.";
+                }
+                else
+                {
+                    bankTx.MatchStatus = BankTransactionMatchStatus.Unmatched;
+                    bankTx.ResolvedNote = "Không tìm thấy mã phiên khớp — lưu vào hàng đợi đối soát chuyển khoản.";
+                }
 
-            var def = _store.PackageDefinitions.FirstOrDefault(p => p.Id == order.PackageDefinitionId);
+                _store.BankTransactions.Insert(0, bankTx);
+                _store.MarkChanged("bankTransactions");
+                return ServiceResult<string>.Fail(bankTx.ResolvedNote ?? "Không tìm thấy đơn chờ chuyển khoản khớp nội dung.");
+            }
+
+            if (amountVnd != pendingOrder.FinalAmountVnd)
+            {
+                bankTx.MatchStatus = BankTransactionMatchStatus.AmountMismatch;
+                bankTx.MatchedOrderId = pendingOrder.Id;
+                bankTx.ResolvedNote = amountVnd < pendingOrder.FinalAmountVnd
+                    ? $"Chuyển thiếu ({amountVnd:N0} đ / {pendingOrder.FinalAmountVnd:N0} đ) cho phiếu {pendingOrder.Id} — chờ khớp thủ công & ghi nợ phần còn lại."
+                    : $"Chuyển dư ({amountVnd:N0} đ / {pendingOrder.FinalAmountVnd:N0} đ) cho phiếu {pendingOrder.Id} — chờ đối chiếu thủ công.";
+                _store.BankTransactions.Insert(0, bankTx);
+                _store.MarkChanged("bankTransactions");
+                return ServiceResult<string>.Fail(bankTx.ResolvedNote);
+            }
+
+            var def = _store.PackageDefinitions.FirstOrDefault(p => p.Id == pendingOrder.PackageDefinitionId);
             if (def is null)
-                return ServiceResult<string>.Fail("Không tìm thấy định nghĩa gói tập của đơn hàng.");
+            {
+                bankTx.MatchStatus = BankTransactionMatchStatus.Unmatched;
+                bankTx.ResolvedNote = "Không tìm thấy định nghĩa gói tập của đơn hàng.";
+                _store.BankTransactions.Insert(0, bankTx);
+                _store.MarkChanged("bankTransactions");
+                return ServiceResult<string>.Fail(bankTx.ResolvedNote);
+            }
 
-            var nowVn = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
             var startDate = DateOnly.FromDateTime(nowVn.DateTime);
             var expiryDate = startDate.AddDays(def.ValidityDays);
             var newPkgId = $"mp-{Guid.NewGuid().ToString("N")[..6]}";
+            var memberName = _store.Members.FirstOrDefault(m => m.Id == pendingOrder.MemberId)?.FullName ?? pendingOrder.MemberId;
 
             var newPkg = new MemberPackage
             {
                 Id = newPkgId,
-                MemberId = order.MemberId,
+                MemberId = pendingOrder.MemberId,
                 PackageDefinitionId = def.Id,
                 PackageName = def.Name,
                 PackageType = def.Type,
@@ -1210,60 +1411,88 @@ public sealed class StudioOperationsService : IStudioOperationsService
 
             _store.SessionLedger.Insert(0, new SessionLedgerEntry
             {
-                MemberId = order.MemberId,
+                MemberId = pendingOrder.MemberId,
                 MemberPackageId = newPkg.Id,
                 TransactionType = SessionTransactionType.Purchase,
                 DeltaSessions = def.TotalSessions,
                 ReferenceId = newPkg.Id,
-                Reason = $"Tự động kích hoạt qua Webhook chuyển khoản ({order.BankReferenceCode}) – Hạn: {expiryDate:dd/MM/yyyy}",
+                Reason = $"Tự động kích hoạt qua Webhook chuyển khoản ({pendingOrder.BankReferenceCode}) – Hạn: {expiryDate:dd/MM/yyyy}",
                 PerformedBy = "BankWebhook",
-                CreatedAtUtc = DateTimeOffset.UtcNow
+                CreatedAtUtc = nowUtc
             });
 
-            order.CreatedMemberPackageId = newPkg.Id;
-            order.PaidAmountVnd = order.FinalAmountVnd;
-            order.Status = RegistrationPaymentStatus.PaidFull;
-            order.IsReconciledWithBank = true;
-            order.UpdatedAtUtc = DateTimeOffset.UtcNow;
-            order.UpdatedBy = "BankWebhook";
+            var payTx = new PaymentTransaction
+            {
+                Id = $"PAY-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                RegistrationOrderId = pendingOrder.Id,
+                BranchId = pendingOrder.BranchId,
+                MemberId = pendingOrder.MemberId,
+                MemberNameSnapshot = memberName,
+                PackageNameSnapshot = pendingOrder.PackageName,
+                MonthKey = nowVn.ToString("yyyy-MM"),
+                AmountVnd = amountVnd,
+                Method = PaymentMethod.VietQrTransfer,
+                ReferenceCode = pendingOrder.BankReferenceCode,
+                WebhookIdempotencyKey = extId,
+                BankTransactionId = bankTx.Id,
+                Note = $"Tự động khớp Webhook ngân hàng ({pendingOrder.BankReferenceCode})",
+                IsReconciled = true,
+                CollectedBy = "BankWebhook",
+                PaidAtUtc = nowUtc
+            };
+            _store.Payments.Insert(0, payTx);
 
-            if (!string.IsNullOrWhiteSpace(order.VoucherCode) && order.DiscountAmountVnd > 0)
+            bankTx.MatchStatus = BankTransactionMatchStatus.AutoMatched;
+            bankTx.MatchedOrderId = pendingOrder.Id;
+            bankTx.MatchedPaymentTransactionId = payTx.Id;
+            bankTx.ResolvedBy = "BankWebhook";
+            bankTx.ResolvedNote = $"Tự động khớp phiếu {pendingOrder.Id}";
+            _store.BankTransactions.Insert(0, bankTx);
+
+            pendingOrder.CreatedMemberPackageId = newPkg.Id;
+            pendingOrder.PaidAmountVnd = amountVnd;
+            pendingOrder.Status = RegistrationPaymentStatus.PaidFull;
+            pendingOrder.IsReconciledWithBank = true;
+            pendingOrder.UpdatedAtUtc = nowUtc;
+            pendingOrder.UpdatedBy = "BankWebhook";
+
+            if (!string.IsNullOrWhiteSpace(pendingOrder.VoucherCode) && pendingOrder.DiscountAmountVnd > 0)
             {
                 var voucher = _store.Vouchers.FirstOrDefault(v =>
-                    v.Code.Equals(order.VoucherCode, StringComparison.OrdinalIgnoreCase));
+                    v.Code.Equals(pendingOrder.VoucherCode, StringComparison.OrdinalIgnoreCase));
                 if (voucher is not null)
                 {
                     voucher.UsedCount += 1;
-                    var memberName = _store.Members.FirstOrDefault(m => m.Id == order.MemberId)?.FullName ?? order.MemberId;
                     _store.VoucherRedemptions.Insert(0, new VoucherRedemption
                     {
                         Id = $"vrd-{Guid.NewGuid().ToString("N")[..6]}",
                         VoucherId = voucher.Id,
                         VoucherCode = voucher.Code,
-                        MemberId = order.MemberId,
+                        MemberId = pendingOrder.MemberId,
                         MemberName = memberName,
-                        OrderId = order.Id,
-                        DiscountAmountVnd = order.DiscountAmountVnd,
-                        RedeemedAtUtc = DateTimeOffset.UtcNow
+                        OrderId = pendingOrder.Id,
+                        DiscountAmountVnd = pendingOrder.DiscountAmountVnd,
+                        RedeemedAtUtc = nowUtc
                     });
                 }
             }
 
+            _store.RecalculateMemberDebt(pendingOrder.MemberId);
             _store.AppendAuditLog(new AuditLogEntry
             {
                 ActorName = "BankWebhook",
                 ActorRole = UserRole.Manager,
                 Action = "AUTO_CONFIRM_BANK_TRANSFER",
                 EntityType = "PackageRegistrationOrder",
-                EntityId = order.Id,
-                Reason = $"Webhook xác nhận chuyển khoản {amountVnd:N0} đ (Mã: {order.BankReferenceCode})",
+                EntityId = pendingOrder.Id,
+                Reason = $"Webhook xác nhận chuyển khoản {amountVnd:N0} đ (Mã: {pendingOrder.BankReferenceCode})",
                 BeforeValue = "PendingTransfer",
                 AfterValue = $"PaidFull · +{def.TotalSessions} buổi ({newPkg.Id})",
-                TimestampUtc = DateTimeOffset.UtcNow
+                TimestampUtc = nowUtc
             });
 
-            _store.MarkChanged("registrationOrders", "memberPackages", "sessionLedger", "vouchers", "voucherRedemptions", "auditLogs");
-            return ServiceResult<string>.Ok(order.Id, $"Đã tự động xác nhận thanh toán cho phiếu {order.Id} và kích hoạt gói {def.Name}.");
+            _store.MarkChanged("registrationOrders", "payments", "bankTransactions", "memberPackages", "sessionLedger", "members", "vouchers", "voucherRedemptions", "auditLogs");
+            return ServiceResult<string>.Ok(pendingOrder.Id, $"Đã tự động xác nhận thanh toán cho phiếu {pendingOrder.Id} và kích hoạt gói {def.Name}.");
         }
     }
 
@@ -1287,9 +1516,9 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 return ServiceResult<string>.Fail("Vui lòng đăng nhập để đăng ký gói tập.");
             PermissionMatrix.EnforceWrite(_user.CurrentRole, AppFeature.SalesAndPayment, "Đăng ký gói tập & Thu học phí");
 
-            // Bảo mật quyền 'own': Hội viên chỉ được tự đăng ký gói tập cho chính mình trên Web
-            if (_user.CurrentRole == UserRole.Member && req.MemberId != _user.CurrentMemberId)
-                return ServiceResult<string>.Fail("Bảo mật: Hội viên chỉ được phép đăng ký gói tập cho chính mình.");
+            // Bảo mật FIN-01: Hội viên chỉ được mua gói qua Chuyển khoản QR động (Webhook xác nhận), không được tự gọi thu tại quầy
+            if (_user.CurrentRole == UserRole.Member)
+                return ServiceResult<string>.Fail("Bảo mật: Hội viên vui lòng thanh toán qua Chuyển khoản QR để hệ thống tự động kích hoạt gói tập.");
 
             lock (_store.SyncLock)
             {
@@ -1314,12 +1543,7 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 if (req.PaidNowVnd < 0 || req.PaidNowVnd > finalAmount)
                     return ServiceResult<string>.Fail($"Số tiền thu ({req.PaidNowVnd:N0} đ) không hợp lệ (Học phí cần thu: {finalAmount:N0} đ).");
 
-                // Chính sách công nợ (Spec mục 5 câu 8): Chỉ kích hoạt gói khi đã thanh toán tối thiểu 50% học phí
-                var minRequiredToActivate = finalAmount / 2;
-                if (req.PaidNowVnd < minRequiredToActivate)
-                    return ServiceResult<string>.Fail($"Để kích hoạt gói tập, cần thanh toán tối thiểu 50% học phí ({minRequiredToActivate:N0} đ).");
-
-                // Cấp gói tập và cộng buổi tập vào sổ buổi tập qua CrmAndPackageService
+                // Cấp gói tập và cộng buổi tập vào sổ buổi tập qua CrmAndPackageService (tất cả gói đều được ghi nợ, không yêu cầu tỷ lệ tối thiểu)
                 var assignRes = _crmPkg.AssignPackageToMember(new AssignPackageRequest
                 {
                     MemberId = req.MemberId,
@@ -1332,8 +1556,13 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 if (!assignRes.Success)
                     return ServiceResult<string>.Fail(assignRes.Message);
 
+                var nowUtc = _user.SimulatedNow.ToUniversalTime();
+                var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
                 var isFullPaid = req.PaidNowVnd >= finalAmount;
-                var orderId = $"REG-2026-0{_store.RegistrationOrders.Count + 1:D2}";
+                var orderId = $"RCV-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}";
+                var refCode = req.PaymentMethod == PaymentMethod.VietQrTransfer
+                    ? $"VIETQR-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
+                    : $"{req.PaymentMethod.ToString().ToUpper()}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}";
                 var order = new PackageRegistrationOrder
                 {
                     Id = orderId,
@@ -1349,20 +1578,44 @@ public sealed class StudioOperationsService : IStudioOperationsService
                     DiscountAmountVnd = discount,
                     VatAmountVnd = vat,
                     PaidAmountVnd = req.PaidNowVnd,
-                    DebtDueDate = isFullPaid ? null : (req.DebtDueDate ?? DateOnly.FromDateTime(_user.SimulatedNow.AddDays(14).DateTime)),
+                    DebtDueDate = null,
                     PrimaryMethod = req.PaymentMethod,
                     Status = isFullPaid ? RegistrationPaymentStatus.PaidFull : RegistrationPaymentStatus.PartiallyPaidDebt,
-                    BankReferenceCode = req.PaymentMethod == PaymentMethod.VietQrTransfer
-                        ? $"VIETQR-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
-                        : $"{req.PaymentMethod.ToString().ToUpper()}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                    BankReferenceCode = refCode,
                     IsReconciledWithBank = req.PaymentMethod is PaymentMethod.VietQrTransfer or PaymentMethod.Cash,
                     RequestElectronicInvoice = req.RequestElectronicInvoice,
                     TaxBuyerInfo = Sanitize(req.TaxBuyerInfo),
                     CreatedBy = _user.CurrentActorName,
-                    CreatedAtUtc = _user.SimulatedNow.ToUniversalTime()
+                    CreatedAtUtc = nowUtc
                 };
 
                 _store.RegistrationOrders.Insert(0, order);
+
+                // Ghi nhận lần thu thực tế bất biến (phân biệt rõ Tiền mặt / Chuyển khoản)
+                if (req.PaidNowVnd > 0)
+                {
+                    _store.Payments.Insert(0, new PaymentTransaction
+                    {
+                        Id = $"PAY-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                        RegistrationOrderId = order.Id,
+                        BranchId = req.BranchId,
+                        MemberId = member.Id,
+                        MemberNameSnapshot = member.FullName,
+                        PackageNameSnapshot = def.Name,
+                        MonthKey = nowVn.ToString("yyyy-MM"),
+                        AmountVnd = req.PaidNowVnd,
+                        Method = req.PaymentMethod,
+                        ReferenceCode = refCode,
+                        Note = string.IsNullOrWhiteSpace(req.Note)
+                            ? (isFullPaid ? "Thanh toán đủ khi đăng ký gói" : "Thanh toán đợt đầu khi đăng ký gói")
+                            : Sanitize(req.Note),
+                        IsReconciled = true,
+                        CollectedBy = _user.CurrentActorName,
+                        PaidAtUtc = nowUtc
+                    });
+                }
+
+                _store.RecalculateMemberDebt(member.Id);
 
                 // PS-13: Ghi nhận lượt dùng Voucher nguyên tử & idempotent
                 if (appliedVoucher is not null && discount > 0)
@@ -1412,10 +1665,10 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 });
 
                 var debtNote = order.DebtAmountVnd > 0
-                    ? $" Còn công nợ {order.DebtAmountVnd:N0} đ (Hạn thu: {order.DebtDueDate:dd/MM/yyyy})."
+                    ? $" Còn công nợ {order.DebtAmountVnd:N0} đ."
                     : " Đã thu đủ 100% học phí.";
 
-                _store.MarkChanged("registrationOrders", "memberPackages", "sessionLedger", "members", "vouchers", "voucherRedemptions", "notificationLogs", "staffAlerts", "auditLogs");
+                _store.MarkChanged("registrationOrders", "payments", "memberPackages", "sessionLedger", "members", "vouchers", "voucherRedemptions", "notificationLogs", "staffAlerts", "auditLogs");
                 return ServiceResult<string>.Ok(
                     order.Id,
                     $"🎉 Đã hoàn tất phiếu đăng ký học {order.Id} cho {member.FullName}: Cấp gói '{def.Name}' (Hình thức {ClassScheduleRules.FormatShort(def.Format)}, +{def.TotalSessions} buổi tập).{debtNote}");
@@ -1446,10 +1699,201 @@ public sealed class StudioOperationsService : IStudioOperationsService
             .ToList();
     }
 
-    public ServiceResult<bool> CollectDebtPayment(string orderId, long amountVnd, PaymentMethod method)
+    public IReadOnlyList<PaymentTransaction> GetPaymentTransactions(string branchId, string? monthKey = null, PaymentMethod? methodFilter = null, string? memberId = null)
+    {
+        PermissionMatrix.EnforceRead(_user.CurrentRole, AppFeature.SalesAndPayment, "Lịch sử giao dịch thu tiền");
+
+        var query = _store.Payments.Where(p => p.BranchId == branchId);
+        if (_user.CurrentRole == UserRole.Member)
+            query = query.Where(p => p.MemberId == _user.CurrentMemberId);
+        else if (!string.IsNullOrWhiteSpace(memberId))
+            query = query.Where(p => p.MemberId == memberId);
+
+        if (!string.IsNullOrWhiteSpace(monthKey))
+            query = query.Where(p => string.Equals(p.MonthKey, monthKey.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        if (methodFilter.HasValue)
+            query = query.Where(p => p.Method == methodFilter.Value);
+
+        return query.OrderByDescending(p => p.PaidAtUtc).ToList();
+    }
+
+    public IReadOnlyList<BankTransactionRecord> GetBankTransactions(string? monthKey = null, BankTransactionMatchStatus? statusFilter = null)
+    {
+        if (!_user.IsAuthenticated || _user.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+            return Array.Empty<BankTransactionRecord>();
+
+        var query = _store.BankTransactions.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(monthKey))
+            query = query.Where(b => string.Equals(b.MonthKey, monthKey.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (statusFilter.HasValue)
+            query = query.Where(b => b.MatchStatus == statusFilter.Value);
+
+        return query.OrderByDescending(b => b.ReceivedAtUtc).ToList();
+    }
+
+    public ServiceResult<bool> MatchBankTransactionManually(string bankTxId, string orderId, string note)
     {
         try
         {
+            if (!_user.IsAuthenticated || _user.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+                return ServiceResult<bool>.Fail("Bảo mật: Chỉ Quản lý hoặc Nhân viên được khớp giao dịch chuyển khoản.");
+
+            lock (_store.SyncLock)
+            {
+                var bankTx = _store.BankTransactions.FirstOrDefault(b => b.Id == bankTxId);
+                if (bankTx is null) return ServiceResult<bool>.Fail("Không tìm thấy giao dịch ngân hàng.");
+                if (bankTx.MatchStatus is BankTransactionMatchStatus.AutoMatched or BankTransactionMatchStatus.ManualMatched)
+                    return ServiceResult<bool>.Fail("Giao dịch ngân hàng này đã được khớp trước đó.");
+
+                var order = _store.RegistrationOrders.FirstOrDefault(o => o.Id == orderId);
+                if (order is null) return ServiceResult<bool>.Fail("Không tìm thấy phiếu đăng ký cần khớp.");
+
+                var nowUtc = _user.SimulatedNow.ToUniversalTime();
+                var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
+                var memberName = _store.Members.FirstOrDefault(m => m.Id == order.MemberId)?.FullName ?? order.MemberId;
+
+                if (order.Status is RegistrationPaymentStatus.PendingTransfer or RegistrationPaymentStatus.Voided)
+                {
+                    // Kích hoạt gói cho phiếu chờ / phiên đã hết hạn với số tiền thực nhận (tối đa bằng FinalAmountVnd)
+                    var def = _store.PackageDefinitions.FirstOrDefault(p => p.Id == order.PackageDefinitionId);
+                    if (def is null) return ServiceResult<bool>.Fail("Không tìm thấy định nghĩa gói tập.");
+
+                    if (string.IsNullOrWhiteSpace(order.CreatedMemberPackageId))
+                    {
+                        var startDate = DateOnly.FromDateTime(nowVn.DateTime);
+                        var expiryDate = startDate.AddDays(def.ValidityDays);
+                        var newPkg = new MemberPackage
+                        {
+                            Id = $"mp-{Guid.NewGuid().ToString("N")[..6]}",
+                            MemberId = order.MemberId,
+                            PackageDefinitionId = def.Id,
+                            PackageName = def.Name,
+                            PackageType = def.Type,
+                            Format = def.Format,
+                            TotalSessions = def.TotalSessions,
+                            RemainingSessions = def.TotalSessions,
+                            PurchasedDate = startDate,
+                            ActivatedDate = startDate,
+                            ExpiryDate = expiryDate,
+                            MaxFreezeCount = def.MaxFreezeCount,
+                            AllowedClassTypes = new List<ClassType>(def.AllowedClassTypes)
+                        };
+                        _store.MemberPackages.Insert(0, newPkg);
+                        _store.SessionLedger.Insert(0, new SessionLedgerEntry
+                        {
+                            MemberId = order.MemberId,
+                            MemberPackageId = newPkg.Id,
+                            TransactionType = SessionTransactionType.Purchase,
+                            DeltaSessions = def.TotalSessions,
+                            ReferenceId = newPkg.Id,
+                            Reason = $"Khớp thủ công chuyển khoản {bankTx.ExternalTransactionId} bởi {_user.CurrentActorName}",
+                            PerformedBy = _user.CurrentActorName,
+                            CreatedAtUtc = nowUtc
+                        });
+                        order.CreatedMemberPackageId = newPkg.Id;
+                    }
+
+                    var applied = Math.Min(bankTx.AmountVnd, order.FinalAmountVnd);
+                    order.PaidAmountVnd = applied;
+                    order.Status = order.DebtAmountVnd == 0
+                        ? RegistrationPaymentStatus.PaidFull
+                        : RegistrationPaymentStatus.PartiallyPaidDebt;
+                    order.IsReconciledWithBank = true;
+                    order.UpdatedAtUtc = nowUtc;
+                    order.UpdatedBy = _user.CurrentActorName;
+
+                    var payTx = new PaymentTransaction
+                    {
+                        Id = $"PAY-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                        RegistrationOrderId = order.Id,
+                        BranchId = order.BranchId,
+                        MemberId = order.MemberId,
+                        MemberNameSnapshot = memberName,
+                        PackageNameSnapshot = order.PackageName,
+                        MonthKey = nowVn.ToString("yyyy-MM"),
+                        AmountVnd = applied,
+                        Method = PaymentMethod.VietQrTransfer,
+                        ReferenceCode = bankTx.ExternalTransactionId,
+                        BankTransactionId = bankTx.Id,
+                        Note = string.IsNullOrWhiteSpace(note) ? $"Khớp thủ công giao dịch {bankTx.ExternalTransactionId}" : Sanitize(note),
+                        IsReconciled = true,
+                        CollectedBy = _user.CurrentActorName,
+                        PaidAtUtc = nowUtc
+                    };
+                    _store.Payments.Insert(0, payTx);
+
+                    bankTx.MatchStatus = BankTransactionMatchStatus.ManualMatched;
+                    bankTx.MatchedOrderId = order.Id;
+                    bankTx.MatchedPaymentTransactionId = payTx.Id;
+                    bankTx.ResolvedBy = _user.CurrentActorName;
+                    bankTx.ResolvedNote = string.IsNullOrWhiteSpace(note) ? $"Đã khớp thủ công vào phiếu {order.Id}" : Sanitize(note);
+
+                    _store.RecalculateMemberDebt(order.MemberId);
+                    RecordAudit("MANUAL_MATCH_BANK_TX", "BankTransactionRecord", bankTx.Id, bankTx.ResolvedNote, "Unmatched", $"Matched {order.Id} (+{applied:N0} đ)");
+                    _store.MarkChanged("bankTransactions", "registrationOrders", "payments", "memberPackages", "sessionLedger", "members", "auditLogs");
+                    return ServiceResult<bool>.Ok(true, $"Đã khớp chuyển khoản {applied:N0} đ vào phiếu {order.Id} (Còn nợ: {order.DebtAmountVnd:N0} đ).");
+                }
+                else if (order.DebtAmountVnd > 0)
+                {
+                    var applied = Math.Min(bankTx.AmountVnd, order.DebtAmountVnd);
+                    order.PaidAmountVnd += applied;
+                    if (order.DebtAmountVnd == 0)
+                    {
+                        order.Status = RegistrationPaymentStatus.PaidFull;
+                        order.DebtDueDate = null;
+                    }
+                    order.UpdatedAtUtc = nowUtc;
+                    order.UpdatedBy = _user.CurrentActorName;
+
+                    var payTx = new PaymentTransaction
+                    {
+                        Id = $"PAY-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                        RegistrationOrderId = order.Id,
+                        BranchId = order.BranchId,
+                        MemberId = order.MemberId,
+                        MemberNameSnapshot = memberName,
+                        PackageNameSnapshot = order.PackageName,
+                        MonthKey = nowVn.ToString("yyyy-MM"),
+                        AmountVnd = applied,
+                        Method = PaymentMethod.VietQrTransfer,
+                        ReferenceCode = bankTx.ExternalTransactionId,
+                        BankTransactionId = bankTx.Id,
+                        Note = string.IsNullOrWhiteSpace(note) ? $"Thu nợ qua chuyển khoản ({bankTx.ExternalTransactionId})" : Sanitize(note),
+                        IsReconciled = true,
+                        CollectedBy = _user.CurrentActorName,
+                        PaidAtUtc = nowUtc
+                    };
+                    _store.Payments.Insert(0, payTx);
+
+                    bankTx.MatchStatus = BankTransactionMatchStatus.ManualMatched;
+                    bankTx.MatchedOrderId = order.Id;
+                    bankTx.MatchedPaymentTransactionId = payTx.Id;
+                    bankTx.ResolvedBy = _user.CurrentActorName;
+                    bankTx.ResolvedNote = string.IsNullOrWhiteSpace(note) ? $"Khớp thu nợ phiếu {order.Id}" : Sanitize(note);
+
+                    _store.RecalculateMemberDebt(order.MemberId);
+                    RecordAudit("MANUAL_MATCH_BANK_TX_DEBT", "BankTransactionRecord", bankTx.Id, bankTx.ResolvedNote, "Unmatched", $"Matched debt {order.Id} (+{applied:N0} đ)");
+                    _store.MarkChanged("bankTransactions", "registrationOrders", "payments", "members", "auditLogs");
+                    return ServiceResult<bool>.Ok(true, $"Đã khớp chuyển khoản {applied:N0} đ thu nợ cho phiếu {order.Id}. Còn nợ: {order.DebtAmountVnd:N0} đ.");
+                }
+
+                return ServiceResult<bool>.Fail("Phiếu đăng ký này đã thanh toán đủ 100%, không thể khớp thêm.");
+            }
+        }
+        catch (SecurityAccessDeniedException ex)
+        {
+            return ServiceResult<bool>.Fail(ex.Message);
+        }
+    }
+
+    public ServiceResult<bool> CollectDebtPayment(string orderId, long amountVnd, PaymentMethod method, string? note = null, string? referenceCode = null)
+    {
+        try
+        {
+            if (!_user.IsAuthenticated || _user.CurrentRole is not (UserRole.Manager or UserRole.Staff))
+                return ServiceResult<bool>.Fail("Bảo mật: Chỉ Quản lý hoặc Nhân viên được phép thu công nợ.");
+
             PermissionMatrix.EnforceWrite(_user.CurrentRole, AppFeature.SalesAndPayment, "Thu công nợ học phí");
             lock (_store.SyncLock)
             {
@@ -1464,6 +1908,15 @@ public sealed class StudioOperationsService : IStudioOperationsService
                 if (amountVnd <= 0 || amountVnd > order.DebtAmountVnd)
                     return ServiceResult<bool>.Fail($"Số tiền thu nợ phải từ 1 đến {order.DebtAmountVnd:N0} đ.");
 
+                var nowUtc = _user.SimulatedNow.ToUniversalTime();
+                var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
+                var memberName = _store.Members.FirstOrDefault(m => m.Id == order.MemberId)?.FullName ?? order.MemberId;
+                var refCode = string.IsNullOrWhiteSpace(referenceCode)
+                    ? (method == PaymentMethod.VietQrTransfer
+                        ? $"DEBT-CK-{Guid.NewGuid().ToString("N")[..5].ToUpper()}"
+                        : $"DEBT-CASH-{Guid.NewGuid().ToString("N")[..5].ToUpper()}")
+                    : Sanitize(referenceCode);
+
                 var beforePaid = order.PaidAmountVnd;
                 order.PaidAmountVnd += amountVnd;
                 if (order.DebtAmountVnd == 0)
@@ -1471,17 +1924,39 @@ public sealed class StudioOperationsService : IStudioOperationsService
                     order.Status = RegistrationPaymentStatus.PaidFull;
                     order.DebtDueDate = null;
                 }
+                order.UpdatedAtUtc = nowUtc;
+                order.UpdatedBy = _user.CurrentActorName;
 
+                var methodLabel = method == PaymentMethod.VietQrTransfer ? "Chuyển khoản" : "Tiền mặt";
+                _store.Payments.Insert(0, new PaymentTransaction
+                {
+                    Id = $"PAY-{nowVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                    RegistrationOrderId = order.Id,
+                    BranchId = order.BranchId,
+                    MemberId = order.MemberId,
+                    MemberNameSnapshot = memberName,
+                    PackageNameSnapshot = order.PackageName,
+                    MonthKey = nowVn.ToString("yyyy-MM"),
+                    AmountVnd = amountVnd,
+                    Method = method,
+                    ReferenceCode = refCode,
+                    Note = string.IsNullOrWhiteSpace(note) ? $"Thu công nợ đợt tiếp theo ({methodLabel})" : Sanitize(note),
+                    IsReconciled = true,
+                    CollectedBy = _user.CurrentActorName,
+                    PaidAtUtc = nowUtc
+                });
+
+                _store.RecalculateMemberDebt(order.MemberId);
                 RecordAudit(
                     "COLLECT_TUITION_DEBT",
                     "PackageRegistrationOrder",
                     order.Id,
-                    $"Thu nợ học phí qua {method}",
+                    $"Thu nợ học phí qua {methodLabel}",
                     $"Đã trả: {beforePaid:N0} đ",
                     $"Đã trả: {order.PaidAmountVnd:N0} đ (Còn nợ: {order.DebtAmountVnd:N0} đ)");
 
-                _store.MarkChanged("registrationOrders", "auditLogs");
-                return ServiceResult<bool>.Ok(true, $"Đã thu {amountVnd:N0} đ công nợ phiếu {order.Id}. Số nợ còn lại: {order.DebtAmountVnd:N0} đ.");
+                _store.MarkChanged("registrationOrders", "payments", "members", "auditLogs");
+                return ServiceResult<bool>.Ok(true, $"Đã thu {amountVnd:N0} đ ({methodLabel}) công nợ phiếu {order.Id}. Số nợ còn lại: {order.DebtAmountVnd:N0} đ.");
             }
         }
         catch (SecurityAccessDeniedException ex)

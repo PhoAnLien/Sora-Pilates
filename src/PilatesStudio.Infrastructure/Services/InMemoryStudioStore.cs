@@ -164,7 +164,71 @@ public sealed class InMemoryStudioStore
     public List<NewsArticle> NewsArticles { get; } = new();
     public List<MonthlyCustomerCohort> CustomerCohorts { get; } = new();
     public List<PackageRegistrationOrder> RegistrationOrders { get; } = new();
+    public List<PaymentTransaction> Payments { get; } = new();
+    public List<BankTransactionRecord> BankTransactions { get; } = new();
     public List<RefundRequest> RefundRequests { get; } = new();
+
+    public void RecalculateMemberDebt(string memberId)
+    {
+        if (string.IsNullOrWhiteSpace(memberId)) return;
+        var member = Members.FirstOrDefault(m => m.Id == memberId);
+        if (member is null) return;
+
+        member.TotalDebtVnd = RegistrationOrders
+            .Where(o => o.MemberId == memberId
+                && o.Status is RegistrationPaymentStatus.PartiallyPaidDebt or RegistrationPaymentStatus.PaidFull
+                && o.DebtAmountVnd > 0)
+            .Sum(o => o.DebtAmountVnd);
+    }
+
+    /// <summary>
+    /// Khởi tạo lịch sử lần thu (payments) 1 lần cho các phiếu cũ đã thanh toán trước khi tách sổ payments,
+    /// đồng thời đồng bộ lại TotalDebtVnd cho toàn bộ học viên.
+    /// </summary>
+    public void EnsurePaymentLedgerBackfilled()
+    {
+        lock (SyncLock)
+        {
+            var existingOrderIds = new HashSet<string>(Payments.Select(p => p.RegistrationOrderId), StringComparer.OrdinalIgnoreCase);
+            var addedAny = false;
+            foreach (var order in RegistrationOrders)
+            {
+                if (order.PaidAmountVnd <= 0 || order.Status == RegistrationPaymentStatus.Voided) continue;
+                if (existingOrderIds.Contains(order.Id)) continue;
+
+                var memberName = Members.FirstOrDefault(m => m.Id == order.MemberId)?.FullName ?? order.MemberId;
+                var vnTime = order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7));
+                Payments.Add(new PaymentTransaction
+                {
+                    Id = $"PAY-HIST-{order.Id}",
+                    RegistrationOrderId = order.Id,
+                    BranchId = order.BranchId,
+                    MemberId = order.MemberId,
+                    MemberNameSnapshot = memberName,
+                    PackageNameSnapshot = order.PackageName,
+                    MonthKey = vnTime.ToString("yyyy-MM"),
+                    AmountVnd = order.PaidAmountVnd,
+                    Method = order.PrimaryMethod,
+                    ReferenceCode = order.BankReferenceCode,
+                    Note = "Chuyển đổi từ lịch sử phiếu thu cũ",
+                    IsReconciled = order.IsReconciledWithBank,
+                    CollectedBy = string.IsNullOrWhiteSpace(order.CreatedBy) ? "Hệ thống" : order.CreatedBy,
+                    PaidAtUtc = order.CreatedAtUtc
+                });
+                addedAny = true;
+            }
+
+            foreach (var member in Members)
+            {
+                RecalculateMemberDebt(member.Id);
+            }
+
+            if (addedAny)
+            {
+                Payments.Sort((a, b) => b.PaidAtUtc.CompareTo(a.PaidAtUtc));
+            }
+        }
+    }
     public List<CashierShiftClose> ShiftClosures { get; } = new();
     public List<TimesheetEntry> Timesheets { get; } = new();
     public List<SubstituteTeachingRequest> SubstituteRequests { get; } = new();
