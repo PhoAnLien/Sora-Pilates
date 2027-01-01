@@ -21,6 +21,8 @@ public interface IAccountService
     ServiceResult<bool> CompleteFirstLoginPasswordChange(string accountId, string newPassword);
     ServiceResult<bool> ChangePassword(string currentPassword, string newPassword);
     ServiceResult<UserAccount> Authenticate(string phoneOrEmail, string password);
+    Task<ServiceResult<UserAccount>> AuthenticateAsync(string phoneOrEmail, string password, string? firebaseWebApiKey = null, CancellationToken ct = default);
+    Task EnsureFirebaseAuthUserAsync(string email, string? password, string? firebaseWebApiKey, CancellationToken ct = default);
     ServiceResult<string> RequestTrialRegistration(string branchId, string fullName, string phone, string email, string goal);
     ServiceResult<string> RequestPasswordReset(string phoneOrEmail);
     Task<ServiceResult<string>> RequestPasswordResetViaEmailAsync(string phoneOrEmail, string? firebaseWebApiKey, CancellationToken ct = default);

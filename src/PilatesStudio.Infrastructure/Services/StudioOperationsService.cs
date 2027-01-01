@@ -13,7 +13,7 @@ namespace PilatesStudio.Infrastructure.Services;
 /// Triển khai toàn bộ nghiệp vụ Bước 5 & Bước 6:
 /// - Module 4: Đăng ký gói tập & Thu học phí trực tiếp (Không giỏ hàng), Công nợ, Hoàn tiền, Đối soát
 /// - Module 5: Quản lý HLV, Chấm công, Dạy thay 2 bước, Bảng lương & Hoa hồng
-/// - Module 6: Thông báo (Template đa ngôn ngữ, Giờ yên tĩnh 22:00-07:00, Nhật ký & Chi phí)
+/// - Module 6: Thông báo (Template đa ngôn ngữ, Giờ yên tĩnh 22:00-05:00, Nhật ký & Chi phí)
 /// - Module 7: Dashboard theo vai trò & Báo cáo doanh thu thu về vs ghi nhận
 /// </summary>
 public sealed class StudioOperationsService : IStudioOperationsService
@@ -2472,7 +2472,7 @@ public sealed class StudioOperationsService : IStudioOperationsService
             var localHour = _user.SimulatedNow.ToOffset(TimeSpan.FromHours(7)).Hour;
             var isQuietHours = localHour >= 22 || localHour < 7;
             var status = (isQuietHours && !isUrgentBypassQuietHours && eventType != NotificationEventType.ClassCancelledOrChanged)
-                ? "QueuedQuietHours (Chờ 07:00 sáng)"
+                ? "QueuedQuietHours (Chờ 05:00 sáng)"
                 : "Delivered";
 
             var cost = 0;

@@ -42,7 +42,7 @@
                 </div>
 
                 <div class="auth-visual-foot">
-                    Hotline 0925251779 · Mở cửa 07:00 – 20:00 hằng ngày
+                    Hotline 0925251779 · Mở cửa 05:00 – 20:00 hằng ngày
                 </div>
             </div>
         </aside>
@@ -259,7 +259,7 @@
             Feedback = "Vui lòng nhập Email hợp lệ và Mật khẩu.";
             return;
         }
-        var res = AccountService.Authenticate(email, LoginPassword);
+        var res = await AccountService.AuthenticateAsync(email, LoginPassword, Configuration["Firebase:WebApiKey"]);
         IsSuccess = res.Success;
         Feedback = res.Message;
         if (res.Success && res.Data is not null)
@@ -319,6 +319,7 @@
         Feedback = res.Message;
         if (res.Success && res.Data is not null)
         {
+            _ = AccountService.EnsureFirebaseAuthUserAsync(res.Data.Email, RegPassword, Configuration["Firebase:WebApiKey"]);
             AccountService.Authenticate(res.Data.LoginPhone, RegPassword);
             try
             {

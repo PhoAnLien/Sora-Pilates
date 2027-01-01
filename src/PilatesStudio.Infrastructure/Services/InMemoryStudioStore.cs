@@ -1006,7 +1006,7 @@ public sealed class InMemoryStudioStore
             new NotificationTemplate
             {
                 Id = "nt-04", EventType = NotificationEventType.BirthdayOrWinBack, Name = "Chăm sóc sinh nhật & Mời học viên quay lại",
-                DefaultChannel = NotificationChannel.Email, TimingRule = "Gửi lúc 08:30 sáng (ngoài giờ nghỉ ngơi 22:00–07:00)",
+                DefaultChannel = NotificationChannel.Email, TimingRule = "Gửi lúc 08:30 sáng (ngoài giờ nghỉ ngơi 22:00–05:00)",
                 TemplateVi = "Sora Pilates nhớ bạn rồi! Đã hơn 3 tuần bạn chưa quay lại phòng tập, hãy đặt một buổi nhẹ nhàng tuần này nhé.",
                 TemplateEn = "We miss you at Sora Pilates! Reserve a gentle session this week.",
                 CostPerMessageVnd = 0

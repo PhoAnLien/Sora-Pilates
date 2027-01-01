@@ -7,6 +7,7 @@
 @inject ICurrentUserContext UserContext
 @inject ICrmAndPackageService CrmService
 @inject IAccountService AccountService
+@inject IConfiguration Configuration
 @inject IStudioScheduleService ScheduleService
 @inject IFaceIdAttendanceService FaceIdService
 @inject IRatingService RatingService
@@ -1166,8 +1167,9 @@ else
         var res = AccountService.CreateMemberAccount(MemberForm);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
-        if (res.Success)
+        if (res.Success && res.Data is not null)
         {
+            _ = AccountService.EnsureFirebaseAuthUserAsync(res.Data.Account.Email, res.Data.OneTimePlainPassword, Configuration["Firebase:WebApiKey"]);
             LastIssuedCredentials = res.Data;
             if (!string.IsNullOrWhiteSpace(NewMemberFaceIdCode) && !string.IsNullOrWhiteSpace(res.Data?.CreatedMemberId))
             {
@@ -1204,8 +1206,9 @@ else
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
         Dialog.Notify(res.Message, res.Success);
-        if (res.Success)
+        if (res.Success && res.Data is not null)
         {
+            _ = AccountService.EnsureFirebaseAuthUserAsync(res.Data.Account.Email, res.Data.OneTimePlainPassword, Configuration["Firebase:WebApiKey"]);
             LastIssuedCredentials = res.Data;
             StaffForm = new CreateStaffOrInstructorAccountRequest();
             ShowCreateStaffModal = false;

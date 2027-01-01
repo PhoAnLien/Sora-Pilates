@@ -434,6 +434,132 @@ public sealed class AccountService : IAccountService
         return ServiceResult<UserAccount>.Ok(acc, $"Đăng nhập thành công ({acc.FullName}).");
     }
 
+    public async Task<ServiceResult<UserAccount>> AuthenticateAsync(
+        string phoneOrEmail,
+        string password,
+        string? firebaseWebApiKey = null,
+        CancellationToken ct = default)
+    {
+        var key = (phoneOrEmail ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(password))
+            return ServiceResult<UserAccount>.Fail("Vui lòng nhập SĐT/Email và mật khẩu.");
+
+        var normalized = NormalizePhone(key);
+        var acc = _store.UserAccounts.FirstOrDefault(a =>
+            NormalizePhone(a.LoginPhone ?? "").Equals(normalized, StringComparison.OrdinalIgnoreCase) ||
+            (a.Email ?? "").Trim().Equals(key, StringComparison.OrdinalIgnoreCase));
+
+        if (acc is null)
+            return ServiceResult<UserAccount>.Fail("Tài khoản không tồn tại trong hệ thống.");
+
+        if (acc.IsLocked)
+            return ServiceResult<UserAccount>.Fail("Tài khoản đang bị khóa. Vui lòng liên hệ Quản lý.");
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        if (acc.LockoutEndUtc.HasValue && acc.LockoutEndUtc.Value > nowUtc)
+        {
+            var remainingMins = Math.Max(1, (int)Math.Ceiling((acc.LockoutEndUtc.Value - nowUtc).TotalMinutes));
+            return ServiceResult<UserAccount>.Fail($"Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau {remainingMins} phút.");
+        }
+
+        if (VerifyPassword(password, acc.PasswordHash, out var needsUpgrade))
+        {
+            if (needsUpgrade)
+                acc.PasswordHash = HashPassword(password);
+
+            acc.FailedLoginAttempts = 0;
+            acc.LockoutEndUtc = null;
+            acc.LastLoginAtUtc = nowUtc;
+            _store.MarkChanged("users");
+            _user.SetAuthenticatedUser(acc);
+            return ServiceResult<UserAccount>.Ok(acc, $"Đăng nhập thành công ({acc.FullName}).");
+        }
+
+        // Nếu mật khẩu trong Firestore chưa khớp (do người dùng vừa đặt lại mật khẩu qua link email Firebase Auth),
+        // kiểm tra qua Firebase Auth và tự động đồng bộ lại PasswordHash vào Firestore.
+        if (!string.IsNullOrWhiteSpace(firebaseWebApiKey) && !string.IsNullOrWhiteSpace(acc.Email))
+        {
+            var fbOk = await VerifyPasswordWithFirebaseAsync(acc.Email.Trim(), password, firebaseWebApiKey.Trim(), ct);
+            if (fbOk)
+            {
+                acc.PasswordHash = HashPassword(password);
+                acc.MustChangePasswordOnFirstLogin = false;
+                acc.FailedLoginAttempts = 0;
+                acc.LockoutEndUtc = null;
+                acc.LastLoginAtUtc = nowUtc;
+                acc.LastPasswordChangedAtUtc = nowUtc;
+                RecordAudit("SYNC_PASSWORD_FROM_FIREBASE", "UserAccount", acc.Id, "Đồng bộ mật khẩu mới sau khi khôi phục qua email Firebase", "OldHash", "SyncedFromFirebase");
+                _store.MarkChanged("users", "auditLogs");
+                _user.SetAuthenticatedUser(acc);
+                return ServiceResult<UserAccount>.Ok(acc, $"Đăng nhập thành công ({acc.FullName}).");
+            }
+        }
+
+        acc.FailedLoginAttempts++;
+        if (acc.FailedLoginAttempts >= 5)
+        {
+            acc.LockoutEndUtc = nowUtc.AddMinutes(15);
+            acc.FailedLoginAttempts = 0;
+            _store.MarkChanged("users");
+            return ServiceResult<UserAccount>.Fail("Bạn đã nhập sai mật khẩu 5 lần liên tiếp. Tài khoản tạm khóa 15 phút để bảo vệ an toàn.");
+        }
+        _store.MarkChanged("users");
+        return ServiceResult<UserAccount>.Fail($"Mật khẩu không chính xác (còn {5 - acc.FailedLoginAttempts} lần thử trước khi tạm khóa 15 phút).");
+    }
+
+    public async Task EnsureFirebaseAuthUserAsync(
+        string email,
+        string? password,
+        string? firebaseWebApiKey,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(firebaseWebApiKey))
+            return;
+
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            var signUpUrl = $"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={Uri.EscapeDataString(firebaseWebApiKey.Trim())}";
+            var pwd = string.IsNullOrWhiteSpace(password) || password.Length < 6
+                ? $"Sora#{Guid.NewGuid():N}A1!"
+                : password;
+            var payload = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                email = email.Trim(),
+                password = pwd,
+                returnSecureToken = false
+            });
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            await http.PostAsync(signUpUrl, content, ct);
+        }
+        catch
+        {
+            // Bỏ qua nếu email đã tồn tại (EMAIL_EXISTS) hoặc mạng tạm thời gián đoạn
+        }
+    }
+
+    private static async Task<bool> VerifyPasswordWithFirebaseAsync(string email, string password, string apiKey, CancellationToken ct)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            var url = $"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={Uri.EscapeDataString(apiKey)}";
+            var payload = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                email,
+                password,
+                returnSecureToken = false
+            });
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var resp = await http.PostAsync(url, content, ct);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public ServiceResult<bool> ChangePassword(string currentPassword, string newPassword)
     {
         if (!_user.IsAuthenticated)
@@ -602,7 +728,31 @@ public sealed class AccountService : IAccountService
 
             var errBody = await resp.Content.ReadAsStringAsync(ct);
             if (errBody.Contains("EMAIL_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
-                return ServiceResult<string>.Fail($"Email {acc.Email} chưa được bật trên Firebase Authentication. Vui lòng kiểm tra mục Users trong Firebase Console.");
+            {
+                // Tự động tạo email trên Firebase Auth (không cần add thủ công) rồi gửi lại email khôi phục ngay lập tức
+                await EnsureFirebaseAuthUserAsync(acc.Email.Trim(), null, firebaseWebApiKey, ct);
+                using var retryContent = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var retryResp = await http.PostAsync(url, retryContent, ct);
+                if (retryResp.IsSuccessStatusCode)
+                {
+                    _store.NotificationLogs.Insert(0, new NotificationLog
+                    {
+                        BranchId = acc.BranchId,
+                        EventType = NotificationEventType.AccountCredentialsIssued,
+                        Channel = NotificationChannel.Email,
+                        RecipientName = acc.FullName,
+                        RecipientContact = acc.Email,
+                        Content = $"Đã tự động đồng bộ Firebase Auth & gửi email khôi phục mật khẩu tới {acc.Email}.",
+                        DeliveryStatus = "Delivered",
+                        CostVnd = 0,
+                        SentAtUtc = DateTimeOffset.UtcNow
+                    });
+                    _store.MarkChanged("notificationLogs");
+                    return ServiceResult<string>.Ok(acc.Email, $"Đã gửi liên kết khôi phục mật khẩu tới {acc.Email}. Vui lòng kiểm tra hộp thư đến hoặc mục Spam.");
+                }
+
+                return ServiceResult<string>.Fail($"Không thể tự đồng bộ {acc.Email} lên Firebase Auth. Vui lòng kiểm tra bật Email/Password Sign-in trong Firebase Console.");
+            }
 
             return ServiceResult<string>.Fail("Không thể gửi email khôi phục qua Firebase. Vui lòng kiểm tra lại cấu hình Firebase:WebApiKey.");
         }

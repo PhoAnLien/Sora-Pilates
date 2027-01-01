@@ -381,7 +381,7 @@ Trang **Voucher** (chỉ Quản lý truy cập) để tạo và quản lý mã g
 | Sinh nhật, chăm sóc, win-back (vắng > 21 ngày), phát voucher | Zalo, email | Theo chiến dịch |
 | Nội bộ: HLV được phân lớp, yêu cầu thay, lớp thiếu người, yêu cầu hoàn tiền | Push, in-app, email | Tức thời |
 
-**Yêu cầu chung:** template có biến và đa ngôn ngữ; học viên bật/tắt từng loại; giờ yên tĩnh 22:00–07:00 (trừ khẩn); log gửi, tự thử lại, chống gửi trùng; theo dõi chi phí SMS/Zalo; trung tâm thông báo trong app.
+**Yêu cầu chung:** template có biến và đa ngôn ngữ; học viên bật/tắt từng loại; giờ yên tĩnh 22:00–05:00 (trừ khẩn); log gửi, tự thử lại, chống gửi trùng; theo dõi chi phí SMS/Zalo; trung tâm thông báo trong app.
 
 ### 3.7 Dashboard & Reports (DR)
 

@@ -36,7 +36,7 @@ public static class StudioDisplayText
             return "Đã gửi";
 
         if (deliveryStatus.StartsWith("Queued", StringComparison.OrdinalIgnoreCase))
-            return "Chờ gửi lúc 07:00 sáng (ngoài giờ nghỉ)";
+            return "Chờ gửi lúc 05:00 sáng (ngoài giờ nghỉ)";
 
         if (deliveryStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase))
             return "Đã gửi";

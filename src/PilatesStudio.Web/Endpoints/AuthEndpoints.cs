@@ -7,9 +7,9 @@ public static class AuthEndpoints
 {
     public static IEndpointRouteBuilder MapStudioAuthEndpoints(this IEndpointRouteBuilder endpoints, IConfiguration config)
     {
-        endpoints.MapPost("/api/auth/token", (IAccountService accountService, JwtTokenService jwtService, LoginTokenRequest req) =>
+        endpoints.MapPost("/api/auth/token", async (IAccountService accountService, JwtTokenService jwtService, LoginTokenRequest req, CancellationToken ct) =>
         {
-            var res = accountService.Authenticate(req.PhoneOrEmail, req.Password);
+            var res = await accountService.AuthenticateAsync(req.PhoneOrEmail, req.Password, config["Firebase:WebApiKey"], ct);
             if (!res.Success || res.Data is null)
                 return Results.Unauthorized();
 
