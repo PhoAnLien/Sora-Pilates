@@ -455,7 +455,7 @@ public sealed class StudioScheduleService : IStudioScheduleService
         var dates = new List<DateOnly>();
         if (req.Recurrence == RecurrencePattern.Once)
         {
-            if (req.SkipHolidays && _store.Holidays.Contains(req.StartDate))
+            if (string.IsNullOrWhiteSpace(req.ExistingSessionId) && req.SkipHolidays && _store.Holidays.Contains(req.StartDate))
             {
                 skippedHolidays.Add(req.StartDate);
             }
@@ -642,6 +642,7 @@ public sealed class StudioScheduleService : IStudioScheduleService
                 }
 
                 request.Recurrence = RecurrencePattern.Once;
+                request.SkipHolidays = false;
                 var (generated, errors, _) = PreviewClassCreation(request);
                 if (errors.Count > 0)
                     return ServiceResult<string>.Fail("Dữ liệu cập nhật vi phạm quy tắc.", errors);

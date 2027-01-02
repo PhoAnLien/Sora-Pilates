@@ -135,7 +135,8 @@ public class AuthAndSecurityTests
             BranchId = "br-hcm-01",
             FullName = "Nguyễn Thu Hà",
             Phone = "0987654321",
-            Email = "thuha@test.vn"
+            Email = "thuha@test.vn",
+            BirthDate = new DateOnly(1998, 5, 12)
         });
         Assert.True(created.Success);
         var acc = created.Data!.Account;

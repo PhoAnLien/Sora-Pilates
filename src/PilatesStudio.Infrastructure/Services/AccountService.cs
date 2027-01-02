@@ -694,7 +694,7 @@ public sealed class AccountService : IAccountService
             return ServiceResult<string>.Fail("Tài khoản này chưa có Email đăng ký. Vui lòng liên hệ lễ tân Sora Pilates.");
 
         if (string.IsNullOrWhiteSpace(firebaseWebApiKey))
-            return RequestPasswordReset(phoneOrEmail);
+            return RequestPasswordReset(key);
 
         try
         {

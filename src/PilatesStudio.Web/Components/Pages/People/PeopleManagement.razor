@@ -58,69 +58,68 @@ else
 
     <div class="page-header">
         <div>
+            <h1>@(isMemberOnly ? "Đội ngũ Giảng viên SORA" : "Học viên & Nhân sự")</h1>
             @if (isMemberOnly)
             {
-                <h1>Đội ngũ Giảng viên SORA</h1>
-                <p class="page-subtitle">Thông tin chứng chỉ chuyên môn và lịch giảng dạy của các huấn luyện viên tại studio</p>
-            }
-            else
-            {
-                <h1>Học viên &amp; Nhân sự</h1>
-                <p class="page-subtitle">
-                    @(isManager
-                        ? "Quản lý tập trung học viên, giảng viên (HLV), nhân viên và tài khoản đăng nhập trên một màn hình"
-                        : "Tra cứu học viên, cấp tài khoản tại quầy, gán Face ID và xem danh sách giảng viên")
-                </p>
+                <p class="page-subtitle">Chứng chỉ chuyên môn và lịch giảng dạy của các huấn luyện viên tại studio</p>
             }
         </div>
 
         <div class="action-row">
             @if (effectiveTab == "members" && !isMemberOnly)
             {
-                <a class="btn btn-outline" href="members/long-term">Khách gắn bó lâu dài</a>
                 @if (isStaffOrManager)
                 {
-                    <button type="button" class="btn btn-outline" @onclick="HandleExportMembersCsvAsync">Xuất Excel (.csv)</button>
-                    <button type="button" class="btn btn-primary" @onclick="OpenCreateMemberModal">+ Cấp tài khoản học viên</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreateMemberModal">+ Cấp TK học viên</button>
                 }
+                <details class="row-more-menu">
+                    <summary class="btn btn-outline btn-sm">Tiện ích ▾</summary>
+                    <div class="row-more-popover">
+                        <a class="row-more-item" style="text-decoration:none;" href="members/long-term">Khách gắn bó lâu dài</a>
+                        @if (isStaffOrManager)
+                        {
+                            <button type="button" class="row-more-item" @onclick="HandleExportMembersCsvAsync">Xuất danh sách Excel (.csv)</button>
+                        }
+                    </div>
+                </details>
             }
             else if (effectiveTab == "instructors" && isManager)
             {
-                <button type="button" class="btn btn-outline" @onclick="() => OpenCreateStaffModal(UserRole.Instructor)">+ Cấp tài khoản HLV</button>
-                <button type="button" class="btn btn-primary" @onclick="OpenCreateInstructorModal">+ Thêm hồ sơ giảng viên</button>
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenCreateStaffModal(UserRole.Instructor)">+ Cấp TK HLV</button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreateInstructorModal">+ Thêm hồ sơ HLV</button>
             }
             else if (effectiveTab == "staff" && isManager)
             {
-                <button type="button" class="btn btn-primary" @onclick="() => OpenCreateStaffModal(UserRole.Staff)">+ Cấp tài khoản Nhân viên / HLV</button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenCreateStaffModal(UserRole.Staff)">+ Cấp TK nhân sự</button>
             }
         </div>
     </div>
 
     @if (!isMemberOnly)
     {
-        <div class="faceid-tabs" role="tablist" aria-label="Phân nhóm nhân sự và học viên">
+        <div class="sora-segmented-tabs" role="tablist" aria-label="Phân nhóm nhân sự và học viên">
             <button type="button"
                     role="tab"
                     aria-selected="@(effectiveTab == "members")"
-                    class="faceid-tab @(effectiveTab == "members" ? "active" : "")"
+                    class="sora-seg-tab @(effectiveTab == "members" ? "is-active" : "")"
                     @onclick='() => SwitchTab("members")'>
                 Học viên (@allMembers.Count)
             </button>
             <button type="button"
                     role="tab"
                     aria-selected="@(effectiveTab == "instructors")"
-                    class="faceid-tab @(effectiveTab == "instructors" ? "active" : "")"
+                    class="sora-seg-tab @(effectiveTab == "instructors" ? "is-active" : "")"
                     @onclick='() => SwitchTab("instructors")'>
-                Giảng viên / HLV (@allInstructors.Count)
+                Giảng viên (@allInstructors.Count)
             </button>
             @if (isManager)
             {
                 <button type="button"
                         role="tab"
                         aria-selected="@(effectiveTab == "staff")"
-                        class="faceid-tab @(effectiveTab == "staff" ? "active" : "")"
+                        class="sora-seg-tab @(effectiveTab == "staff" ? "is-active" : "")"
                         @onclick='() => SwitchTab("staff")'>
-                    Nhân viên &amp; Quản trị (@internalAccounts.Count)
+                    Nhân sự (@internalAccounts.Count)
                 </button>
             }
         </div>
@@ -217,11 +216,9 @@ else
                         <thead>
                             <tr>
                                 <th>Học viên &amp; Liên hệ</th>
-                                <th>Trạng thái &amp; Tài khoản</th>
-                                <th>Lưu ý sức khỏe</th>
-                                <th>Số buổi còn lại</th>
-                                <th>Chuyên cần</th>
-                                <th>Thao tác</th>
+                                <th>Gói &amp; Buổi còn</th>
+                                <th>Sức khỏe &amp; Chuyên cần</th>
+                                <th style="text-align:right;">Thao tác</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -232,31 +229,23 @@ else
                                 accountsByMemberId.TryGetValue(m.Id, out var linkedAcc);
                                 <tr>
                                     <td data-label="Học viên">
-                                        <strong>@m.FullName</strong>
-                                        <div style="font-size:12px; color:var(--text-muted);">@m.Phone · @m.Email</div>
+                                        <a href="members/@m.Id" style="font-weight:700; color:var(--primary); text-decoration:none;">@m.FullName</a>
+                                        <div style="font-size:12px; color:var(--text-muted);">@m.Phone@(string.IsNullOrWhiteSpace(m.Email) ? "" : $" · {m.Email}")</div>
                                         <div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">
+                                            <span class="badge @(m.Status == MemberStatus.Active ? "badge-open" : m.Status == MemberStatus.Expiring ? "badge-warn" : "badge-muted")">
+                                                @StudioDisplayText.GetMemberStatusVi(m.Status)
+                                            </span>
                                             @if (m.TotalDebtVnd > 0)
                                             {
                                                 <span class="badge badge-full">Nợ: @m.TotalDebtVnd.ToString("N0") đ</span>
                                             }
+                                            @if (linkedAcc is not null && linkedAcc.IsLocked)
+                                            {
+                                                <span class="badge badge-full">TK khóa</span>
+                                            }
                                             @if (memberFace is not null)
                                             {
                                                 <span class="badge badge-info">Face ID: @memberFace.ExternalFaceUserId</span>
-                                            }
-                                        </div>
-                                    </td>
-                                    <td data-label="Trạng thái">
-                                        <div class="badge-group">
-                                            <span class="badge @(m.Status == MemberStatus.Active ? "badge-open" : m.Status == MemberStatus.Expiring ? "badge-warn" : "badge-muted")">
-                                                @StudioDisplayText.GetMemberStatusVi(m.Status)
-                                            </span>
-                                            @if (linkedAcc is not null && linkedAcc.IsLocked)
-                                            {
-                                                <span class="badge badge-full">TK đã khóa</span>
-                                            }
-                                            else if (linkedAcc is not null && linkedAcc.MustChangePasswordOnFirstLogin)
-                                            {
-                                                <span class="badge badge-warn">Chờ đổi MK</span>
                                             }
                                             @foreach (var tag in m.Tags)
                                             {
@@ -264,13 +253,8 @@ else
                                             }
                                         </div>
                                     </td>
-                                    <td data-label="Sức khỏe">
-                                        <div style="font-size:12px; color:@(m.HasHealthWarning ? "var(--danger)" : "var(--text-muted)"); font-weight:@(m.HasHealthWarning ? "600" : "400");">
-                                            @item.MaskedHealthInfo
-                                        </div>
-                                    </td>
-                                    <td data-label="Buổi còn">
-                                        <strong>@item.TotalRemainingSessions buổi</strong> (@item.ActivePackageCount gói)
+                                    <td data-label="Gói & Buổi">
+                                        <strong>@item.TotalRemainingSessions buổi</strong> <span style="color:var(--text-muted); font-size:12px;">(@item.ActivePackageCount gói)</span>
                                         @if (item.NearestExpiryDate.HasValue)
                                         {
                                             <div style="font-size:11.5px; color:@(item.IsExpiringWithin7Days ? "var(--warning)" : "var(--text-muted)");">
@@ -279,18 +263,26 @@ else
                                         }
                                     </td>
                                     <td data-label="Chuyên cần">
-                                        <span>Tập: <strong>@item.TotalAttendedCount</strong></span> ·
-                                        <span style="color:var(--danger);">Vắng: @item.TotalNoShowCount</span>
+                                        @if (m.HasHealthWarning)
+                                        {
+                                            <div style="font-size:12px; color:var(--danger); font-weight:600;">⚠️ @item.MaskedHealthInfo</div>
+                                        }
+                                        <div style="font-size:12px; color:var(--text-muted);">
+                                            Tập: <strong style="color:var(--text);">@item.TotalAttendedCount</strong> · Vắng: <span style="color:@(item.TotalNoShowCount > 0 ? "var(--danger)" : "inherit");">@item.TotalNoShowCount</span>
+                                        </div>
                                     </td>
-                                    <td data-label="Thao tác">
-                                        <div class="action-row">
-                                            <a class="btn btn-outline btn-sm" href="members/@m.Id">Chi tiết →</a>
+                                    <td data-label="Thao tác" style="text-align:right;">
+                                        <div class="action-row" style="justify-content:flex-end;">
+                                            @if (isStaffOrManager)
+                                            {
+                                                <a class="btn btn-primary btn-sm" href="payments?memberId=@m.Id">Bán gói</a>
+                                            }
+                                            <a class="btn btn-outline btn-sm" href="members/@m.Id">Hồ sơ</a>
                                             @if (isStaffOrManager)
                                             {
                                                 <details class="row-more-menu">
-                                                    <summary class="btn btn-outline btn-sm">Quản lý ▾</summary>
+                                                    <summary class="btn btn-outline btn-sm">⋯</summary>
                                                     <div class="row-more-popover">
-                                                        <a class="row-more-item" style="text-decoration:none;" href="payments/register?memberId=@m.Id">Bán gói tập cho khách</a>
                                                         <a class="row-more-item" style="text-decoration:none;" href="face-id?memberId=@m.Id">@(memberFace is null ? "Gán mã Face ID" : "Sửa mã Face ID")</a>
                                                         @if (isManager)
                                                         {
@@ -387,7 +379,7 @@ else
                             }
 
                             <div style="display:flex; flex-wrap:wrap; gap:6px; margin:10px 0;">
-                                @foreach (var fmt in ins.AllowedFormats.Where(f => f is ClassFormat.OneToOne or ClassFormat.OneToTwo or ClassFormat.OneToFour))
+                                @foreach (var fmt in ins.AllowedFormats.Where(f => f is ClassFormat.OneToOne or ClassFormat.OneToTwo or ClassFormat.OneToFour or ClassFormat.Yoga))
                                 {
                                     <StatusBadge FormatOfClass="fmt" />
                                 }

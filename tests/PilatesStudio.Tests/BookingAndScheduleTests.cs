@@ -240,7 +240,10 @@ public class BookingAndScheduleTests
     {
         var now = FixedTodayUtc7();
         var harness = new TestStudioHarness(now);
-        var completedSession = harness.Store.Sessions.First(s => !s.IsCancelled && s.StartTime <= now);
+        var completedSession = harness.Store.Sessions.FirstOrDefault(s =>
+                !s.IsCancelled && s.StartTime <= now &&
+                !harness.Store.Instructors.First(i => i.Id == s.InstructorId).OffDays.Contains(s.StartTime.ToOffset(TimeSpan.FromHours(7)).DayOfWeek))
+            ?? harness.Store.Sessions.First(s => !s.IsCancelled && s.StartTime <= now);
 
         harness.LoginAsManager();
         Assert.False(harness.ScheduleService.CancelClassSession(completedSession.Id, "Thử hủy lớp đã xong").Success);

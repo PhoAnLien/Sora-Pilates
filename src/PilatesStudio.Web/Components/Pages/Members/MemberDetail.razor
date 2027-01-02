@@ -55,13 +55,9 @@ else
                 {
                     <span class="badge badge-info">Face ID: @currentFaceProfile.ExternalFaceUserId</span>
                 }
-                else
-                {
-                    <span class="badge badge-muted">Chưa gán Face ID</span>
-                }
                 @if (m.TotalDebtVnd > 0)
                 {
-                    <span class="badge badge-full">Đang nợ: @m.TotalDebtVnd.ToString("N0") đ</span>
+                    <span class="badge badge-full">Nợ: @m.TotalDebtVnd.ToString("N0") đ</span>
                 }
                 @foreach (var tag in m.Tags)
                 {
@@ -69,11 +65,15 @@ else
                 }
             </div>
             <p class="page-subtitle">
-                📞 <strong>@m.Phone</strong> · ✉️ @m.Email · Nguồn: <strong>@m.Source</strong> · Liên hệ khẩn cấp: @m.EmergencyContact
+                <strong>@m.Phone</strong>@(string.IsNullOrWhiteSpace(m.Email) ? "" : $" · {m.Email}") · Nguồn: @m.Source
             </p>
         </div>
-        <div>
-            <a class="btn btn-outline" href="members">← Danh sách hội viên</a>
+        <div class="action-row">
+            @if (PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.SalesAndPayment))
+            {
+                <a class="btn btn-primary btn-sm" href="payments?memberId=@m.Id">+ Bán gói</a>
+            }
+            <a class="btn btn-outline btn-sm" href="people">← Danh sách</a>
         </div>
     </div>
 
@@ -82,29 +82,28 @@ else
         <div class="alert @(FeedbackSuccess ? "alert-success" : "alert-danger")">@FeedbackMessage</div>
     }
 
-    @* Thanh chuyển Tab Hồ sơ 360 độ *@
-    <div class="action-row" style="margin-bottom:16px;">
-        <button class="btn @(ActiveTab == "Overview" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "Overview"'>
-            Thông tin &amp; Ghi chú
+    <div class="sora-segmented-tabs" role="tablist">
+        <button type="button" class="sora-seg-tab @(ActiveTab == "Overview" ? "is-active" : "")" @onclick='() => ActiveTab = "Overview"'>
+            Tổng quan
         </button>
-        @if (canViewHealthDetail)
-        {
-            <button class="btn @(ActiveTab == "Health" ? "btn-primary" : "btn-outline")" @onclick="OpenHealthTab">
-                Hồ sơ Sức khỏe
-            </button>
-        }
-        <button class="btn @(ActiveTab == "Packages" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "Packages"'>
-            Gói tập &amp; Sổ buổi tập (@packages.Count)
-        </button>
-        <button class="btn @(ActiveTab == "History" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "History"'>
-            Lịch sử tập luyện (@bookings.Count buổi)
+        <button type="button" class="sora-seg-tab @(ActiveTab == "Packages" ? "is-active" : "")" @onclick='() => ActiveTab = "Packages"'>
+            Gói &amp; Sổ buổi (@packages.Count)
         </button>
         @if (PermissionMatrix.CanRead(UserContext.CurrentRole, AppFeature.SalesAndPayment))
         {
-            <button class="btn @(ActiveTab == "Payments" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "Payments"'>
-                Thanh toán &amp; Công nợ @(m.TotalDebtVnd > 0 ? $"({m.TotalDebtVnd:N0} đ)" : "")
+            <button type="button" class="sora-seg-tab @(ActiveTab == "Payments" ? "is-active" : "")" @onclick='() => ActiveTab = "Payments"'>
+                Thanh toán &amp; Nợ @(m.TotalDebtVnd > 0 ? $"({m.TotalDebtVnd:N0} đ)" : "")
             </button>
         }
+        @if (canViewHealthDetail)
+        {
+            <button type="button" class="sora-seg-tab @(ActiveTab == "Health" ? "is-active" : "")" @onclick="OpenHealthTab">
+                Sức khỏe @(m.HasHealthWarning ? "⚠️" : "")
+            </button>
+        }
+        <button type="button" class="sora-seg-tab @(ActiveTab == "History" ? "is-active" : "")" @onclick='() => ActiveTab = "History"'>
+            Lịch sử tập (@bookings.Count)
+        </button>
     </div>
 
     @if (ActiveTab == "Overview")
@@ -201,59 +200,68 @@ else
 
                 @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
                 {
-                    <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
-                    <div>
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                            <strong>Gán Mã Face ID cho khách (Liên kết máy chấm công)</strong>
+                    <hr style="border:0; border-top:1px solid var(--border); margin:14px 0;" />
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div style="font-size:13px;">
+                            <strong>Thiết bị Face ID:</strong>
                             @if (currentFaceProfile is not null)
                             {
-                                <span class="badge badge-open">Đã gán: @currentFaceProfile.ExternalFaceUserId</span>
+                                <span class="badge badge-open" style="margin-left:6px;">Mã @currentFaceProfile.ExternalFaceUserId</span>
+                            }
+                            else
+                            {
+                                <span style="color:var(--text-muted); margin-left:6px;">Chưa gán mã</span>
                             }
                         </div>
-                        <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 10px;">
-                            Sau khi đăng ký khuôn mặt khách trên máy chấm công, nhập Mã người dùng (User PIN / Person ID) của khách trên máy vào đây để tự động điểm danh lớp.
-                        </p>
+                        <button type="button" class="btn btn-outline btn-xs" @onclick="() => ShowFaceIdEditor = !ShowFaceIdEditor">
+                            @(ShowFaceIdEditor ? "Đóng" : (currentFaceProfile is null ? "+ Gán Face ID" : "Đổi / Gỡ mã"))
+                        </button>
+                    </div>
 
-                        @if (unmappedDeviceCodes.Count > 0)
-                        {
-                            <div style="margin-bottom:10px; font-size:12px;">
-                                <span style="color:var(--text-muted);">Mã mới thiết bị vừa gửi về chưa gán chủ (bấm để chọn):</span>
-                                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
-                                    @foreach (var rawCode in unmappedDeviceCodes)
-                                    {
-                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => FaceIdCodeInput = rawCode">
-                                            + Chọn mã @rawCode
-                                        </button>
-                                    }
+                    @if (ShowFaceIdEditor)
+                    {
+                        <div style="margin-top:10px; padding:12px; background:var(--sora-linen); border:1px solid var(--border); border-radius:10px;">
+                            @if (unmappedDeviceCodes.Count > 0)
+                            {
+                                <div style="margin-bottom:8px; font-size:12px;">
+                                    <span style="color:var(--text-muted);">Mã mới từ máy chấm công:</span>
+                                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
+                                        @foreach (var rawCode in unmappedDeviceCodes)
+                                        {
+                                            <button type="button" class="btn btn-outline btn-xs" @onclick="() => FaceIdCodeInput = rawCode">
+                                                + @rawCode
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:8px;">
+                                <div class="form-group">
+                                    <label>Mã Face ID *</label>
+                                    <input class="form-control" placeholder="VD: 1001..." @bind="FaceIdCodeInput" />
+                                </div>
+                                <div class="form-group">
+                                    <label>Ghi chú</label>
+                                    <input class="form-control" placeholder="VD: Máy lễ tân" @bind="FaceIdNoteInput" />
                                 </div>
                             </div>
-                        }
-
-                        <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:10px;">
-                            <div class="form-group">
-                                <label>Mã Face ID trên thiết bị *</label>
-                                <input class="form-control" placeholder="VD: 1001, FACE-01..." @bind="FaceIdCodeInput" />
-                            </div>
-                            <div class="form-group">
-                                <label>Ghi chú thiết bị</label>
-                                <input class="form-control" placeholder="VD: Máy cổng lễ tân" @bind="FaceIdNoteInput" />
-                            </div>
-                        </div>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-                            <button type="button" class="btn btn-primary btn-sm" @onclick="HandleAssignFaceIdToMember">
-                                @(currentFaceProfile is null ? "Gán Face ID cho khách" : "Cập nhật mã Face ID")
-                            </button>
-                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => FaceIdCodeInput = SuggestFaceCode(m)">
-                                Gợi ý mã tự động
-                            </button>
-                            @if (currentFaceProfile is not null)
-                            {
-                                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleRemoveFaceIdFromMemberAsync(m.FullName)">
-                                    Gỡ mã Face ID
+                            <div class="action-row" style="margin-top:10px;">
+                                <button type="button" class="btn btn-primary btn-sm" @onclick="HandleAssignFaceIdToMember">
+                                    @(currentFaceProfile is null ? "Lưu mã Face ID" : "Cập nhật mã")
                                 </button>
-                            }
+                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => FaceIdCodeInput = SuggestFaceCode(m)">
+                                    Gợi ý mã
+                                </button>
+                                @if (currentFaceProfile is not null)
+                                {
+                                    <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleRemoveFaceIdFromMemberAsync(m.FullName)">
+                                        Gỡ mã
+                                    </button>
+                                }
+                            </div>
                         </div>
-                    </div>
+                    }
                 }
             </div>
 
@@ -828,6 +836,7 @@ else
     private string FreezeReasonInput { get; set; } = "Học viên xin bảo lưu công tác / sức khỏe";
     private string FaceIdCodeInput { get; set; } = "";
     private string FaceIdNoteInput { get; set; } = "";
+    private bool ShowFaceIdEditor { get; set; }
     private string? FeedbackMessage { get; set; }
     private bool FeedbackSuccess { get; set; }
 

@@ -417,3 +417,36 @@ flowchart LR
   - [x] Đưa form *Điều chỉnh buổi* & *Chuyển nhượng* trên `MemberPackages.razor` vào Modal + gom nút hành động dòng thành 1 nút chính + `⋯`.
   - [x] Đưa form *Tạo sự kiện giảm giá* (Tab 4 `VoucherManagement.razor`) vào Modal + lưới thẻ sự kiện toàn chiều rộng.
   - [x] Xây dựng CSS `.sora-card-table` (bảng chuẩn trên Desktop → thẻ dọc dễ đọc không cuộn ngang trên Mobile) và áp dụng cho `PackageRegistration.razor`, `MemberPackages.razor`, `PeopleManagement.razor`, `ReportsHub.razor`.
+
+
+---
+
+## Phần F — Tái cấu trúc Hiển thị Gói tập theo Hệ lớp & Tối ưu Bố cục Tinh gọn Toàn ứng dụng (2027-01-02)
+
+### 1. Chẩn đoán chuyên sâu nguyên nhân gây cảm giác "hiển thị quá nhiều, thao tác lằng nhằng"
+1. **Đổ tràn danh sách gói tập dạng thẻ cao lặp tên (`Gói kèm 1-1`, `Gói kèm 1-2`...):**
+   - Dữ liệu thật có nhiều mức buổi trong cùng một hệ lớp (`8 / 20 / 35 / 50 / 70 buổi` cho `1-1`, `1 / 8 / 20 buổi` cho `1-2`, kèm `1-4` và `Yoga`).
+   - Cách hiển thị cũ dùng thẻ lớn lặp lại 3–4 dòng mô tả giống hệt nhau và 3 nút trên từng thẻ (`PackageCatalog.razor`), hoặc trải 8–15 ô card lẫn lộn trên màn bán gói (`PackageRegistration.razor`), khiến người dùng trên điện thoại phải kéo dài hoặc lướt ngang nhiều lần và khó so sánh đơn giá/buổi.
+2. **Khung giao diện chung (`MainLayout`) còn mang nặng chất trang giới thiệu ngay cả khi đã đăng nhập tác nghiệp:**
+   - `<StudioFooter />` (3 cột giới thiệu dài) vẫn xuất hiện dưới chân mọi màn hình nội bộ (`Lịch lớp`, `Thu tiền`, `Điểm danh`, `Học viên`).
+   - Thanh `top-utility-bar` chiếm chiều cao trên PC nhưng khi ẩn trên Mobile lại làm khuất luôn nút **Hộp thư thông báo** và **Tìm nhanh**.
+3. **Các màn hình tác nghiệp hàng ngày bị đẩy nội dung chính xuống sâu:**
+   - `Dashboard/Index.razor` (`/workspace`): Nửa dưới trang lặp lại cả hai khối *Hay dùng (ghim sao ★)* và *Tất cả chức năng (16 thẻ mô tả dài)*.
+   - `SessionDetail.razor`: 3 thẻ `stat-card` lớn + form thêm học viên mở sẵn + 2 khung điều hành mở sẵn đẩy bảng Điểm danh học viên xuống cuối trang.
+   - `PeopleManagement.razor` & `MemberDetail.razor`: Bảng 6 cột dàn trải, nhiều nút phụ nằm ngang hàng với nút chính, khung gán Face ID 15 dòng mở sẵn trong tab Tổng quan.
+
+### 2. Các hạng mục đã tối ưu đồng bộ Web & Mobile (Giữ nguyên bản sắc SORA Atelier)
+- [x] **Bảng giá gói tập phân tầng theo Hệ lớp (`PackageCatalog.razor`):**
+  - Gom gói tập thành từng khung hệ lớp có màu nhận diện riêng (**Hệ Lớp 1-1 Ruby · Hệ Lớp 1-2 Cobalt · Hệ Lớp 1-4 Bronze · Hệ Lớp Yoga Sage · Tập thử Gold**).
+  - Bên trong mỗi hệ lớp hiển thị dạng **Bảng so sánh mức buổi tăng dần** (`1 → 8 → 20 → 35 → 50 → 70 buổi`), tự động tính **Đơn giá / buổi**, hiển thị rõ **Thời hạn**, **Giá gốc gạch ngang & Giá sau giảm**, cùng đúng **1 nút hành động theo vai trò** (`Tư vấn` cho khách vãng lai, `Mua gói` cho Học viên, `Bán gói` cho Lễ tân/Quản lý — truyền thẳng `?pkgId=...` sang màn thanh toán).
+- [x] **Bộ chọn gói 2 bước siêu gọn trên màn Bán gói & Mua gói (`PackageRegistration.razor`):**
+  - Bước 1: Chọn tab hệ lớp (`Lớp 1-1` | `Lớp 1-2` | `Lớp 1-4` | `Yoga`).
+  - Bước 2: Chọn dòng mức buổi cao ~48px (hiển thị ngay `Số buổi · Hạn ngày · Đơn giá/buổi · Giá thanh toán`), nhìn trọn trong 1 khung màn hình không cần cuộn dài.
+  - Chuyển chọn Phương thức thu sang **2 nút bấm trực tiếp 1 chạm** (`Tiền mặt` | `Chuyển khoản QR`), thu gọn 3 thẻ KPI đầu trang thành thanh chỉ số mảnh (`sora-kpi-ribbon`) và đồng bộ thanh `.sora-segmented-tabs`.
+- [x] **Tinh gọn Khung ứng dụng (`MainLayout.razor`, `layout.css`):**
+  - Chỉ hiển thị `<StudioFooter />` và `top-utility-bar` ở trang công khai cho khách chưa đăng nhập.
+  - Khi đã đăng nhập, tích hợp gọn cụm **Tìm nhanh (`🔍`) + Chuông Hộp thư (`🔔`) + Hồ sơ + Đăng xuất** ngay trên thanh Header cho cả Desktop và Mobile; thu gọn cỡ chữ `.page-header` vừa vặn chuẩn ứng dụng quản trị.
+- [x] **Tinh gọn Bàn làm việc, Điểm danh lớp & Hồ sơ khách (`Dashboard/Index.razor`, `SessionDetail.razor`, `PeopleManagement.razor`, `MemberDetail.razor`):**
+  - Bỏ hệ thống ghim sao `★/☆` và 3 cột danh mục dài trên `/workspace`, thay bằng lưới chip công cụ gọn; thu gọn form đặt lịch riêng `1-1` thành nút bấm mở khi cần.
+  - Thay 3 thẻ `stat-card` trên `SessionDetail.razor` bằng 1 dải thông tin 1 dòng; đóng mặc định khung thêm học viên & điều hành lớp; chuyển bảng điểm danh sang `.sora-card-table` bấm 1 chạm trên Mobile không cần kéo ngang.
+  - Rút gọn bảng `PeopleManagement.razor` từ 6 cột xuống 4 cột súc tích (có nút `Bán gói` trực tiếp), gom `Xuất Excel` & `Khách lâu năm` vào `Tiện ích ▾`; thu gọn khung gán Face ID trên `MemberDetail.razor` thành 1 dòng bật/tắt.

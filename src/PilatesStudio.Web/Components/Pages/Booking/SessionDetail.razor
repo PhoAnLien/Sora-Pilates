@@ -23,335 +23,272 @@ else
     var isAdmin = UserContext.CurrentRole == UserRole.Manager;
     var canModifySession = !s.IsCancelled && !isCompletedOrStarted;
     var canEditClassInfo = canManageClass && !s.IsCancelled && (!isCompletedOrStarted || isAdmin);
+    var pendingCount = bookings.Count(b => b.Booking.Status == BookingStatus.Confirmed);
 
     <div class="page-header">
         <div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <h1>@s.TitleVi</h1>
                 <StatusBadge FormatOfClass="s.Format" />
-                <StatusBadge TypeOfClass="s.ClassType" />
                 <StatusBadge SessionLifecycle="detail.LifecycleStatus" />
             </div>
-            <p class="page-subtitle">
-                @ClassScheduleRules.FormatDayOfWeekVi(s.StartTime.DayOfWeek), @s.StartTime.ToString("dd/MM/yyyy") ·
-                <strong>@s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm")</strong> (@s.DurationMinutes phút) ·
-                📍 Phòng tập: <strong style="color:var(--primary);">@detail.Room.Name</strong> · Giảng viên: <strong>@detail.Instructor.FullName</strong>
-            </p>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a class="btn btn-outline" href="booking/schedule">← Quay lại lịch</a>
-            <a class="btn btn-outline" href="/api/calendar/session/@(s.Id).ics" target="_blank">Lưu lịch (.ics)</a>
-            <a class="btn btn-outline" href="@CalendarEndpoints.BuildGoogleCalendarUrl(s, detail.Room.Name, detail.Instructor.FullName)" target="_blank" rel="noopener noreferrer">Google Calendar</a>
+        <div class="action-row">
+            <a class="btn btn-outline btn-sm" href="booking/schedule">← Lịch lớp</a>
             @if (canEditClassInfo)
             {
-                <a class="btn btn-outline" href="booking/edit/@s.Id">
-                    @(isCompletedOrStarted
-                        ? "✏️ Chỉnh sửa thông tin lớp (Admin)"
-                        : s.Format == ClassFormat.OneToFour
-                            ? "📅 Chỉnh ngày / Xóa buổi 1-4"
-                            : "✏️ Sửa lịch buổi 1-1 / 1-2")
+                <a class="btn btn-outline btn-sm" href="booking/edit/@s.Id">
+                    @(s.Format == ClassFormat.OneToFour && !isCompletedOrStarted ? "Đổi ngày lớp" : "Sửa lớp")
                 </a>
             }
+            <details class="row-more-menu">
+                <summary class="btn btn-outline btn-sm">Lịch ngoài ▾</summary>
+                <div class="row-more-popover">
+                    <a class="row-more-item" style="text-decoration:none;" href="/api/calendar/session/@(s.Id).ics" target="_blank">Tải tệp lịch (.ics)</a>
+                    <a class="row-more-item" style="text-decoration:none;" href="@CalendarEndpoints.BuildGoogleCalendarUrl(s, detail.Room.Name, detail.Instructor.FullName)" target="_blank" rel="noopener noreferrer">Thêm vào Google Calendar</a>
+                </div>
+            </details>
         </div>
+    </div>
+
+    <div class="sora-session-meta-ribbon">
+        <span><strong>@ClassScheduleRules.FormatDayOfWeekVi(s.StartTime.DayOfWeek), @s.StartTime.ToString("dd/MM/yyyy")</strong> · @s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm")</span>
+        <span class="ssmr-sep">·</span>
+        <span>Phòng: <strong>@detail.Room.Name</strong></span>
+        <span class="ssmr-sep">·</span>
+        <span>HLV: <strong>@detail.Instructor.FullName</strong></span>
+        <span class="ssmr-sep">·</span>
+        <span>Sĩ số: <strong style="color:var(--primary);">@detail.ActiveBookingCount / @s.MaxCapacity chỗ</strong></span>
+        <span class="ssmr-sep hide-on-mobile">·</span>
+        <span class="hide-on-mobile" style="color:var(--text-muted);">Hủy miễn phí trước @s.FreeCancelHoursBefore giờ</span>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(ActionMessage))
     {
-        <div class="alert @(ActionSuccess ? "alert-success" : "alert-danger")">
-            @ActionMessage
-        </div>
+        <div class="alert @(ActionSuccess ? "alert-success" : "alert-danger")">@ActionMessage</div>
     }
 
     @if (s.IsCancelled)
     {
         <div class="alert alert-danger">
-            🚫 <strong>Lớp học này đã bị hủy.</strong> Lý do: <em>@s.CancelReason</em> (Toàn bộ học viên đã được hoàn lại buổi tập tự động).
-        </div>
-    }
-    else if (isCompletedOrStarted)
-    {
-        <div class="alert alert-info">
-            @if (isAdmin)
-            {
-                <span><strong>Buổi tập đã bắt đầu / đã diễn ra.</strong> Bạn có thể bấm <em>Chỉnh sửa thông tin lớp</em> để điều chỉnh khi cần.</span>
-            }
-            else
-            {
-                <span><strong>Buổi tập đã bắt đầu / đã diễn ra.</strong></span>
-            }
+            <strong>Lớp học đã hủy.</strong> Lý do: <em>@s.CancelReason</em> (Đã tự động hoàn lại buổi tập cho học viên).
         </div>
     }
 
-    @if (detail.IsUnderMinCapacityWarning)
+    @if (detail.IsUnderMinCapacityWarning && !s.IsCancelled)
     {
         <div class="alert alert-warn">
-            <strong>Cảnh báo sĩ số:</strong> Buổi học hiện mới có <strong>@detail.ActiveBookingCount/@s.MinCapacity</strong> học viên tối thiểu. Quản lý có thể cân nhắc giữ lớp hoặc hủy lớp kèm hoàn lại buổi tập tự động.
+            <strong>Lưu ý sĩ số:</strong> Hiện có <strong>@detail.ActiveBookingCount/@s.MinCapacity</strong> học viên tối thiểu.
         </div>
     }
 
-    <div class="stat-grid">
-        <div class="stat-card">
-            <div class="stat-label">Sức chứa & Chỗ đã đặt</div>
-            <div class="stat-value">@detail.ActiveBookingCount / @s.MaxCapacity chỗ</div>
-            <div class="stat-note">Tối thiểu mở lớp: @s.MinCapacity · Giữ cho nhân viên: @s.ReservedWalkInSlots</div>
+    @if (UserContext.CurrentRole == UserRole.Instructor && s.InstructorId == UserContext.CurrentInstructorId && canModifySession)
+    {
+        <div class="card" style="padding:12px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div style="font-size:13px;">
+                <strong>Phân công giảng dạy:</strong>
+                <span style="color:var(--text-muted);">@(s.InstructorConfirmed ? "Đã xác nhận nhận lớp" : "Chờ xác nhận")</span>
+            </div>
+            <div class="action-row">
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleInstructorResponse(true)">✓ Nhận dạy</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleInstructorResponse(false)">Báo bận</button>
+            </div>
         </div>
-        <div class="stat-card">
-            <div class="stat-label">Buổi tập & Chính sách hủy</div>
-            <div class="stat-value">1 buổi tập</div>
-            <div class="stat-note">Hủy miễn phí trước @s.FreeCancelHoursBefore giờ</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Khung giờ đăng ký online</div>
-            <div class="stat-value" style="font-size:15px;">@s.OpenBookingAt.ToString("dd/MM HH:mm")</div>
-            <div class="stat-note">Đóng lúc: @s.CloseBookingAt.ToString("dd/MM HH:mm")</div>
-        </div>
-    </div>
+    }
 
-    <div class="two-col">
-        <div>
-            @* Bảng danh sách học viên đã đặt chỗ & Điểm danh *@
-            <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-                    <h3 style="margin:0;">Danh sách học viên đăng ký (@bookings.Count)</h3>
-                    @if (UserContext.CurrentRole != UserRole.Member && canManageBooking)
-                    {
-                        var pendingCount = bookings.Count(b => b.Booking.Status == BookingStatus.Confirmed);
-                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                            @if (pendingCount > 0)
-                            {
-                                <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleBulkAttendAllAsync(bookings)">
-                                    ✓ Điểm danh tất cả có mặt (@pendingCount)
-                                </button>
-                            }
-                            <a class="btn btn-outline btn-sm" href="face-id">Face ID Thiết bị</a>
-                        </div>
-                    }
-                </div>
-
-                @* Đăng ký lớp cho học viên (Nhân viên & Admin có thanh tìm kiếm) hoặc Tự đặt chỗ (Học viên) *@
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h3 style="margin:0;">Học viên đăng ký (@bookings.Count / @s.MaxCapacity)</h3>
+            <div class="action-row">
                 @if (canModifySession && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
                 {
-                    var sessionLocalDate = DateOnly.FromDateTime(s.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime);
-                    <div style="padding:12px; background:var(--surface-alt); border-radius:8px; margin-bottom:12px;">
-                        <div style="font-size:13px; font-weight:700; margin-bottom:8px;">
-                            ➕ Đăng ký lớp cho học viên (@(UserContext.CurrentRole == UserRole.Manager ? "Admin" : "Nhân viên"))
-                        </div>
-                        <MemberSearchPicker Members="@ScheduleService.GetMembers(UserContext.CurrentBranchId)"
-                                            @bind-SelectedMemberId="SelectedMemberForBooking"
-                                            TargetFormat="s.Format"
-                                            SessionDate="sessionLocalDate" />
-                        <div style="margin-top:8px; display:flex; justify-content:flex-end;">
-                            <button type="button" class="btn btn-primary btn-sm" @onclick="HandleStaffBookForMember" disabled="@string.IsNullOrWhiteSpace(SelectedMemberForBooking)">
-                                ✓ Đăng ký lớp cho học viên đã chọn
-                            </button>
-                        </div>
-                    </div>
+                    <button type="button" class="btn @(ShowAddStudentPanel ? "btn-primary" : "btn-outline") btn-sm" @onclick="() => ShowAddStudentPanel = !ShowAddStudentPanel">
+                        @(ShowAddStudentPanel ? "Đóng thêm HV" : "+ Thêm học viên")
+                    </button>
                 }
                 else if (canModifySession && UserContext.CurrentRole == UserRole.Member)
                 {
-                    <div style="padding:10px; background:var(--primary-soft); border-radius:8px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
-                        <span>Bạn đang xem với tư cách <strong>@UserContext.CurrentActorName</strong></span>
-                        <button class="btn btn-primary btn-sm" @onclick="() => BookForSpecificMember(UserContext.CurrentMemberId)">
-                            🎫 Đặt chỗ ngay cho tôi (1 buổi)
-                        </button>
-                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => BookForSpecificMember(UserContext.CurrentMemberId)">
+                        + Đặt chỗ cho tôi (1 buổi)
+                    </button>
                 }
 
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Học viên</th>
-                                <th>Lưu ý sức khỏe</th>
-                                <th>Gói tập sử dụng</th>
-                                <th>Trạng thái</th>
-                                <th>Điểm danh / Hủy</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @if (bookings.Count == 0)
-                            {
-                                <tr>
-                                    <td colspan="5" style="text-align:center; color:var(--text-muted); padding:18px;">
-                                        Chưa có học viên nào đăng ký buổi học này.
-                                    </td>
-                                </tr>
-                            }
-                            @foreach (var b in bookings)
-                            {
-                                <tr>
-                                    <td>
-                                        <strong>@b.Member.FullName</strong>
-                                        <div style="font-size:11.5px; color:var(--text-muted);">@b.Member.Phone</div>
-                                        @if (b.Booking.IsLateOverride)
-                                        {
-                                            <span class="badge badge-warn">Đặt hộ sau giờ đóng</span>
-                                        }
-                                    </td>
-                                    <td>
-                                        @if (b.Member.HasHealthWarning)
-                                        {
-                                            <div style="color:var(--danger); font-weight:600; font-size:12px;">
-                                                ⚠️ @b.MaskedHealthSummary
-                                            </div>
-                                        }
-                                        else
-                                        {
-                                            <span style="color:var(--text-muted); font-size:12px;">@b.MaskedHealthSummary</span>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(b.Member.InstructorNotes))
-                                        {
-                                            <div style="font-size:11.5px; color:var(--text-muted);">Ghi chú HLV: @b.Member.InstructorNotes</div>
-                                        }
-                                    </td>
-                                    <td>
-                                        <div style="font-size:12px;">@b.PackageName</div>
-                                        <div style="font-size:11.5px; color:var(--text-muted);">Giữ @b.Booking.SessionsHeld buổi (Còn @b.RemainingSessionsAfter buổi)</div>
-                                    </td>
-                                    <td><StatusBadge BookingState="b.Booking.Status" /></td>
-                                    <td>
-                                        @if (b.Booking.Status == BookingStatus.Confirmed)
-                                        {
-                                            <div style="display:flex; gap:4px; flex-wrap:wrap;">
-                                                @if (UserContext.CurrentRole != UserRole.Member && canManageBooking)
-                                                {
-                                                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Attended)">
-                                                        ✓ Có mặt
-                                                    </button>
-                                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.NoShow)">
-                                                        Vắng mặt
-                                                    </button>
-                                                }
-                                                @if (canModifySession && UserContext.CurrentRole != UserRole.Instructor && (UserContext.CurrentRole != UserRole.Member || b.Member.Id == UserContext.CurrentMemberId))
-                                                {
-                                                    <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleCancelBookingAsync(b.Booking.Id, b.Member.FullName)">
-                                                        Hủy chỗ
-                                                    </button>
-                                                }
-                                            </div>
-                                        }
-                                        else if (b.Booking.Status is BookingStatus.Attended or BookingStatus.NoShow && UserContext.CurrentRole != UserRole.Member && canManageBooking)
-                                        {
-                                            <div style="display:flex; gap:4px; flex-wrap:wrap;">
-                                                @if (b.Booking.Status == BookingStatus.Attended)
-                                                {
-                                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.NoShow)">
-                                                        Đổi → Vắng
-                                                    </button>
-                                                }
-                                                else
-                                                {
-                                                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Attended)">
-                                                        Đổi → Có mặt
-                                                    </button>
-                                                }
-                                                <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Confirmed)">
-                                                    Hoàn tác
-                                                </button>
-                                            </div>
-                                        }
-                                        else
-                                        {
-                                            <span style="font-size:11.5px; color:var(--text-muted);">@b.Booking.CancelReason</span>
-                                        }
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
+                @if (UserContext.CurrentRole != UserRole.Member && canManageBooking && pendingCount > 0)
+                {
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleBulkAttendAllAsync(bookings)">
+                        ✓ Có mặt tất cả (@pendingCount)
+                    </button>
+                }
             </div>
         </div>
 
-        <div>
-            @* Khu vực điều hành lớp dành cho Quản lý / Nhân viên (hoặc Admin chỉnh sửa lớp đã diễn ra) *@
-            @if (canEditClassInfo && isCompletedOrStarted && isAdmin)
-            {
-                <div class="card">
-                    <h3 style="margin-top:0;">Chỉnh sửa thông tin buổi học</h3>
-                    <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:12px;">
-                        Cập nhật tên lớp, phòng tập, giảng viên, khung giờ hoặc ghi chú kèm lý do điều chỉnh.
-                    </p>
-                    <a class="btn btn-primary btn-sm" href="booking/edit/@s.Id">Chỉnh sửa thông tin lớp học</a>
+        @if (ShowAddStudentPanel && canModifySession && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
+        {
+            var sessionLocalDate = DateOnly.FromDateTime(s.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime);
+            <div style="padding:12px; background:var(--sora-linen); border:1px solid var(--border); border-radius:10px; margin-bottom:12px;">
+                <MemberSearchPicker Members="@ScheduleService.GetMembers(UserContext.CurrentBranchId)"
+                                    @bind-SelectedMemberId="SelectedMemberForBooking"
+                                    TargetFormat="s.Format"
+                                    SessionDate="sessionLocalDate" />
+                <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px;">
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowAddStudentPanel = false">Đóng</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="HandleStaffBookForMember" disabled="@string.IsNullOrWhiteSpace(SelectedMemberForBooking)">
+                        ✓ Xác nhận thêm vào lớp
+                    </button>
                 </div>
-            }
-            else if (canManageClass && canModifySession)
-            {
-                <div class="card">
-                    <h3 style="margin-top:0;">Điều hành lớp học (Quản lý &amp; Nhân viên)</h3>
+            </div>
+        }
 
-                    @if (s.Format == ClassFormat.OneToFour)
+        <div class="table-wrap has-card-table">
+            <table class="data-table sora-card-table">
+                <thead>
+                    <tr>
+                        <th>Học viên</th>
+                        <th>Sức khỏe &amp; Gói dùng</th>
+                        <th>Trạng thái</th>
+                        <th style="text-align:right;">Điểm danh / Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (bookings.Count == 0)
                     {
-                        <div class="alert alert-info" style="font-size:12.5px; margin-bottom:10px;">
-                            Lớp <strong>1-4</strong> cố định sẵn khung giờ <strong>@s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm")</strong>. Quản lý hoặc Nhân viên chỉ được phép <strong>chỉnh Ngày học</strong> hoặc <strong>Xóa (Hủy)</strong> buổi học này.
-                        </div>
-                        <div style="margin-bottom:12px;">
-                            <a class="btn btn-outline btn-sm" href="booking/edit/@s.Id">📅 Chỉnh ngày buổi học 1-4</a>
-                        </div>
+                        <tr>
+                            <td colspan="4" style="text-align:center; color:var(--text-muted); padding:20px;">
+                                Chưa có học viên nào đăng ký buổi học này.
+                            </td>
+                        </tr>
                     }
-                    else
+                    @foreach (var b in bookings)
                     {
-                        <details class="advanced-panel" open>
-                            <summary>Đổi giảng viên dạy thay</summary>
-                            <p style="font-size:12.5px; color:var(--text-muted); margin-top:0;">
-                                Hệ thống tự động kiểm tra trùng giờ và gửi thông báo cho học viên đã đăng ký.
-                            </p>
-                            <div class="form-group" style="margin-bottom:8px;">
-                                <label>Chọn giảng viên thay thế</label>
+                        <tr>
+                            <td data-label="Học viên">
+                                <strong>@b.Member.FullName</strong>
+                                <div style="font-size:12px; color:var(--text-muted);">@b.Member.Phone</div>
+                                @if (b.Booking.IsLateOverride)
+                                {
+                                    <span class="badge badge-warn">Đặt hộ muộn</span>
+                                }
+                            </td>
+                            <td data-label="Sức khỏe & Gói">
+                                @if (b.Member.HasHealthWarning)
+                                {
+                                    <div style="color:var(--danger); font-weight:600; font-size:12px;">
+                                        ⚠️ @b.MaskedHealthSummary
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(b.Member.InstructorNotes))
+                                {
+                                    <div style="font-size:11.5px; color:var(--primary);">HLV: @b.Member.InstructorNotes</div>
+                                }
+                                <div style="font-size:12px; color:var(--text-muted);">
+                                    @b.PackageName · Còn <strong>@b.RemainingSessionsAfter buổi</strong>
+                                </div>
+                            </td>
+                            <td data-label="Trạng thái">
+                                <StatusBadge BookingState="b.Booking.Status" />
+                            </td>
+                            <td data-label="Điểm danh" style="text-align:right;">
+                                @if (b.Booking.Status == BookingStatus.Confirmed)
+                                {
+                                    <div class="action-row" style="justify-content:flex-end;">
+                                        @if (UserContext.CurrentRole != UserRole.Member && canManageBooking)
+                                        {
+                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Attended)">
+                                                ✓ Có mặt
+                                            </button>
+                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.NoShow)">
+                                                Vắng
+                                            </button>
+                                        }
+                                        @if (canModifySession && UserContext.CurrentRole != UserRole.Instructor && (UserContext.CurrentRole != UserRole.Member || b.Member.Id == UserContext.CurrentMemberId))
+                                        {
+                                            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => HandleCancelBookingAsync(b.Booking.Id, b.Member.FullName)">
+                                                Hủy chỗ
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                                else if (b.Booking.Status is BookingStatus.Attended or BookingStatus.NoShow && UserContext.CurrentRole != UserRole.Member && canManageBooking)
+                                {
+                                    <div class="action-row" style="justify-content:flex-end;">
+                                        @if (b.Booking.Status == BookingStatus.Attended)
+                                        {
+                                            <button type="button" class="btn btn-outline btn-xs" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.NoShow)">
+                                                Đổi → Vắng
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="btn btn-primary btn-xs" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Attended)">
+                                                Đổi → Có mặt
+                                            </button>
+                                        }
+                                        <button type="button" class="btn btn-outline btn-xs" @onclick="() => HandleAttendanceAsync(b.Booking.Id, b.Member.FullName, BookingStatus.Confirmed)">
+                                            Hoàn tác
+                                        </button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span style="font-size:11.5px; color:var(--text-muted);">@b.Booking.CancelReason</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if (canManageClass && canModifySession)
+    {
+        <div class="card" style="padding:14px 16px;">
+            <div style="font-size:0.86rem; font-weight:700; color:var(--primary); margin-bottom:8px;">Điều hành buổi học</div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                @if (s.Format != ClassFormat.OneToFour)
+                {
+                    <details class="advanced-panel" style="margin:0;">
+                        <summary>Đổi giảng viên dạy thay</summary>
+                        <div class="form-grid" style="margin-top:10px;">
+                            <div class="form-group">
+                                <label>Giảng viên thay thế</label>
                                 <select class="form-control" @bind="NewInstructorId">
                                     @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
                                     {
-                                        <option value="@ins.Id">@ins.FullName (@ins.Certifications)</option>
+                                        <option value="@ins.Id">@ins.FullName</option>
                                     }
                                 </select>
                             </div>
-                            <div class="form-group" style="margin-bottom:10px;">
-                                <label>Lý do đổi giảng viên *</label>
-                                <input class="form-control" placeholder="VD: HLV chính báo ốm đột xuất..." @bind="SubstituteReason" />
+                            <div class="form-group">
+                                <label>Lý do *</label>
+                                <input class="form-control" placeholder="VD: HLV chính bận đột xuất..." @bind="SubstituteReason" />
                             </div>
-                            <button class="btn btn-outline btn-sm" @onclick="HandleSubstituteInstructor">
-                                Xác nhận đổi giảng viên
-                            </button>
-                        </details>
-                    }
-
-                    <details class="advanced-panel" open="@(s.Format == ClassFormat.OneToFour)">
-                        <summary style="color:var(--danger);">Xóa / Hủy buổi học &amp; Hoàn lại buổi tập cho học viên</summary>
-                        <p style="font-size:12.5px; color:var(--text-muted); margin-top:0;">
-                            Khi hủy lớp, toàn bộ <strong>@detail.ActiveBookingCount học viên đã đăng ký</strong> sẽ được tự động hoàn lại 100% buổi tập vào gói và nhận thông báo.
-                        </p>
-                        <div class="form-group" style="margin-bottom:10px;">
-                            <label>Lý do hủy lớp (Bắt buộc) *</label>
-                            <input class="form-control" placeholder="VD: Bảo trì phòng tập / Không đủ học viên tối thiểu..." @bind="CancelClassReason" />
                         </div>
-                        <button class="btn btn-danger btn-sm" @onclick="() => HandleCancelClassAsync(s.TitleVi, detail.ActiveBookingCount)">
-                            Xác nhận hủy lớp &amp; Hoàn buổi tập
-                        </button>
+                        <div style="margin-top:8px;">
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="HandleSubstituteInstructor">Xác nhận đổi HLV</button>
+                        </div>
                     </details>
-                </div>
-            }
+                }
 
-            @* Xác nhận nhận lớp dành cho HLV *@
-            @if (UserContext.CurrentRole == UserRole.Instructor && s.InstructorId == UserContext.CurrentInstructorId && canModifySession)
-            {
-                <div class="card">
-                    <h3 style="margin-top:0;">🧘‍♀️ Phản hồi phân công giảng dạy (Trong 24h)</h3>
-                    <p style="font-size:12.5px; color:var(--text-muted);">
-                        Trạng thái hiện tại: <strong>@(s.InstructorConfirmed ? "Đã xác nhận nhận lớp" : "Đã từ chối – Chờ Manager gán lại")</strong>
-                    </p>
-                    <div style="display:flex; gap:8px;">
-                        <button class="btn btn-primary btn-sm" @onclick="() => HandleInstructorResponse(true)">✓ Xác nhận dạy</button>
-                        <button class="btn btn-danger btn-sm" @onclick="() => HandleInstructorResponse(false)">✕ Báo bận / Từ chối lớp</button>
+                <details class="advanced-panel" style="margin:0;">
+                    <summary style="color:var(--danger);">Hủy buổi học &amp; Hoàn lại buổi tập (@detail.ActiveBookingCount học viên)</summary>
+                    <div class="form-group" style="margin:10px 0;">
+                        <label>Lý do hủy lớp *</label>
+                        <input class="form-control" placeholder="VD: Bảo trì phòng tập / Không đủ sĩ số..." @bind="CancelClassReason" />
                     </div>
-                </div>
-            }
+                    <button type="button" class="btn btn-danger btn-sm" @onclick="() => HandleCancelClassAsync(s.TitleVi, detail.ActiveBookingCount)">
+                        Xác nhận hủy lớp &amp; Hoàn buổi
+                    </button>
+                </details>
+            </div>
         </div>
-    </div>
+    }
 }
 
 @code {
     [Parameter] public string SessionId { get; set; } = "";
     private string SelectedMemberForBooking { get; set; } = "";
+    private bool ShowAddStudentPanel { get; set; }
     private string NewInstructorId { get; set; } = "";
     private string SubstituteReason { get; set; } = "HLV chính bận lịch đột xuất, đã bàn giao giáo án.";
     private string CancelClassReason { get; set; } = "HLV nghỉ đột xuất & đổi lịch phòng tập.";
@@ -371,7 +308,14 @@ else
 
     private void Refresh() => InvokeAsync(StateHasChanged);
 
-    private void HandleStaffBookForMember() => BookForSpecificMember(SelectedMemberForBooking);
+    private void HandleStaffBookForMember()
+    {
+        BookForSpecificMember(SelectedMemberForBooking);
+        if (ActionSuccess)
+        {
+            ShowAddStudentPanel = false;
+        }
+    }
 
     private void BookForSpecificMember(string memberId)
     {
@@ -495,4 +439,3 @@ else
         UserContext.OnContextChanged -= Refresh;
     }
 }
-
