@@ -212,8 +212,8 @@ else
             }
             else
             {
-                <div class="table-wrap">
-                    <table class="data-table">
+                <div class="table-wrap has-card-table">
+                    <table class="data-table sora-card-table">
                         <thead>
                             <tr>
                                 <th>Học viên &amp; Liên hệ</th>
@@ -231,21 +231,21 @@ else
                                 faceProfilesByMember.TryGetValue(m.Id, out var memberFace);
                                 accountsByMemberId.TryGetValue(m.Id, out var linkedAcc);
                                 <tr>
-                                    <td>
+                                    <td data-label="Học viên">
                                         <strong>@m.FullName</strong>
                                         <div style="font-size:12px; color:var(--text-muted);">@m.Phone · @m.Email</div>
                                         <div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">
+                                            @if (m.TotalDebtVnd > 0)
+                                            {
+                                                <span class="badge badge-full">Nợ: @m.TotalDebtVnd.ToString("N0") đ</span>
+                                            }
                                             @if (memberFace is not null)
                                             {
                                                 <span class="badge badge-info">Face ID: @memberFace.ExternalFaceUserId</span>
                                             }
-                                            else
-                                            {
-                                                <span class="badge badge-muted">Chưa gán Face ID</span>
-                                            }
                                         </div>
                                     </td>
-                                    <td>
+                                    <td data-label="Trạng thái">
                                         <div class="badge-group">
                                             <span class="badge @(m.Status == MemberStatus.Active ? "badge-open" : m.Status == MemberStatus.Expiring ? "badge-warn" : "badge-muted")">
                                                 @StudioDisplayText.GetMemberStatusVi(m.Status)
@@ -262,35 +262,27 @@ else
                                             {
                                                 <span class="badge badge-info">@tag</span>
                                             }
-                                            @if (item.IsDormantOver30Days)
-                                            {
-                                                <span class="badge badge-full">Vắng &gt;30 ngày</span>
-                                            }
                                         </div>
-                                        <div style="font-size:12px; color:var(--text-muted); margin-top:5px;">Nguồn: @m.Source</div>
                                     </td>
-                                    <td>
+                                    <td data-label="Sức khỏe">
                                         <div style="font-size:12px; color:@(m.HasHealthWarning ? "var(--danger)" : "var(--text-muted)"); font-weight:@(m.HasHealthWarning ? "600" : "400");">
                                             @item.MaskedHealthInfo
                                         </div>
-                                        <div style="font-size:11px; color:var(--text-muted);">
-                                            @(m.WaiverSigned ? "Đã ký cam kết" : "Chưa ký cam kết")
-                                        </div>
                                     </td>
-                                    <td>
+                                    <td data-label="Buổi còn">
                                         <strong>@item.TotalRemainingSessions buổi</strong> (@item.ActivePackageCount gói)
                                         @if (item.NearestExpiryDate.HasValue)
                                         {
                                             <div style="font-size:11.5px; color:@(item.IsExpiringWithin7Days ? "var(--warning)" : "var(--text-muted)");">
-                                                Hạn gần nhất: @item.NearestExpiryDate.Value.ToString("dd/MM/yyyy")
+                                                Hạn: @item.NearestExpiryDate.Value.ToString("dd/MM/yyyy")
                                             </div>
                                         }
                                     </td>
-                                    <td>
+                                    <td data-label="Chuyên cần">
                                         <span>Tập: <strong>@item.TotalAttendedCount</strong></span> ·
                                         <span style="color:var(--danger);">Vắng: @item.TotalNoShowCount</span>
                                     </td>
-                                    <td>
+                                    <td data-label="Thao tác">
                                         <div class="action-row">
                                             <a class="btn btn-outline btn-sm" href="members/@m.Id">Chi tiết →</a>
                                             @if (isStaffOrManager)
@@ -483,15 +475,14 @@ else
             }
             else
             {
-                <div class="table-wrap">
-                    <table class="data-table">
+                <div class="table-wrap has-card-table">
+                    <table class="data-table sora-card-table">
                         <thead>
                             <tr>
                                 <th>Họ tên &amp; Vai trò</th>
-                                <th>Liên hệ đăng nhập</th>
-                                <th>Trạng thái mật khẩu</th>
-                                <th>Trạng thái phiên</th>
-                                <th>Người tạo</th>
+                                <th>Email / SĐT đăng nhập</th>
+                                <th>Mật khẩu</th>
+                                <th>Trạng thái</th>
                                 <th>Thao tác</th>
                             </tr>
                         </thead>
@@ -499,50 +490,52 @@ else
                             @foreach (var acc in pagedStaff.Items)
                             {
                                 <tr>
-                                    <td>
+                                    <td data-label="Nhân sự">
                                         <div class="badge-group">
                                             <strong>@acc.FullName</strong>
                                             <span class="badge badge-info">@PermissionMatrix.GetRoleNameVi(acc.Role)</span>
                                         </div>
                                     </td>
-                                    <td style="font-size:12.5px; color:var(--text-muted);">
-                                        <div>@acc.LoginPhone</div>
+                                    <td data-label="Đăng nhập" style="font-size:12.5px; color:var(--text-muted);">
                                         @if (!string.IsNullOrWhiteSpace(acc.Email))
                                         {
-                                            <div>@acc.Email</div>
+                                            <div><strong>@acc.Email</strong></div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(acc.LoginPhone))
+                                        {
+                                            <div>@acc.LoginPhone</div>
                                         }
                                     </td>
-                                    <td>
+                                    <td data-label="Mật khẩu">
                                         @if (acc.MustChangePasswordOnFirstLogin)
                                         {
-                                            <span class="badge badge-warn">Chờ đổi mật khẩu lần đầu</span>
+                                            <span class="badge badge-warn">Chờ đổi MK lần đầu</span>
                                         }
                                         else
                                         {
-                                            <span class="badge badge-open">Đã đổi mật khẩu riêng</span>
+                                            <span class="badge badge-open">Đã đổi MK riêng</span>
                                         }
                                     </td>
-                                    <td>
+                                    <td data-label="Trạng thái">
                                         @if (acc.IsLocked)
                                         {
-                                            <span class="badge badge-full">Đã khóa &amp; Thu hồi phiên</span>
+                                            <span class="badge badge-full">Đã khóa</span>
                                         }
                                         else
                                         {
-                                            <span class="badge badge-open">Đang hoạt động</span>
+                                            <span class="badge badge-open">Hoạt động</span>
                                         }
                                     </td>
-                                    <td style="font-size:12px;">@acc.CreatedBy</td>
-                                    <td>
+                                    <td data-label="Thao tác">
                                         <div class="action-row">
                                             <button type="button" class="btn btn-outline btn-sm" @onclick="() => HandleResetPasswordAsync(acc)">
-                                                Cấp lại mật khẩu tạm
+                                                Cấp lại MK
                                             </button>
                                             @if (acc.Role != UserRole.Manager)
                                             {
                                                 <button type="button" class="btn @(acc.IsLocked ? "btn-primary" : "btn-outline-danger") btn-sm"
                                                         @onclick="() => HandleToggleLockAsync(acc, !acc.IsLocked)">
-                                                    @(acc.IsLocked ? "Mở khóa" : "Khóa TK")
+                                                    @(acc.IsLocked ? "Mở khóa" : "Khóa")
                                                 </button>
                                             }
                                         </div>

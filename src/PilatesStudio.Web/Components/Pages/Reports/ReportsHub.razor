@@ -290,8 +290,8 @@ else
             }
             else
             {
-                <div class="table-wrap">
-                    <table class="data-table">
+                <div class="table-wrap has-card-table">
+                    <table class="data-table sora-card-table">
                         <thead>
                             <tr>
                                 <th>Gói tập</th>
@@ -310,7 +310,7 @@ else
                                     ? Math.Round(100.0 * row.TotalVnd / periodCollectedVnd, 1)
                                     : 0.0;
                                 <tr>
-                                    <td>
+                                    <td data-label="Gói tập">
                                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                             <strong>@row.PackageName</strong>
                                             @if (row.Format.HasValue)
@@ -319,15 +319,15 @@ else
                                             }
                                         </div>
                                     </td>
-                                    <td>@row.PaymentCount lần</td>
-                                    <td>@row.CashVnd.ToString("N0", ViCulture) đ</td>
-                                    <td>@row.TransferVnd.ToString("N0", ViCulture) đ</td>
-                                    <td><strong style="color:var(--primary);">@row.TotalVnd.ToString("N0", ViCulture) đ</strong></td>
-                                    <td style="min-width:120px;">
+                                    <td data-label="Lượt thu">@row.PaymentCount lần</td>
+                                    <td data-label="Tiền mặt">@row.CashVnd.ToString("N0", ViCulture) đ</td>
+                                    <td data-label="Chuyển khoản">@row.TransferVnd.ToString("N0", ViCulture) đ</td>
+                                    <td data-label="Thực nhận"><strong style="color:var(--primary);">@row.TotalVnd.ToString("N0", ViCulture) đ</strong></td>
+                                    <td data-label="Tỷ trọng" style="min-width:120px;">
                                         <div style="font-size:12px; font-weight:600; margin-bottom:3px;">@sharePct.ToString("0.#", ViCulture)%</div>
                                         <div class="cap-bar"><div class="cap-bar-fill" style="width:@(Math.Min(100, (int)Math.Round(sharePct)))%;"></div></div>
                                     </td>
-                                    <td>
+                                    <td data-label="Công nợ còn">
                                         <strong style="color:@(row.DebtVnd > 0 ? "var(--danger)" : "var(--text-muted)");">
                                             @row.DebtVnd.ToString("N0", ViCulture) đ
                                         </strong>

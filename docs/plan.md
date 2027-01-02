@@ -376,3 +376,44 @@ flowchart LR
 - [x] `PackageCatalog.razor`: Bỏ 2 ô thừa `Phân loại gói` & `Giới hạn lớp / ngày` trong panel nâng cao.
 - [x] `PeopleManagement.razor`: Bỏ chọn `Kênh gửi mật khẩu tạm` (đã thống nhất dùng Email).
 - **Giữ lại các ô tick thực sự cần thiết:** Chọn thứ lặp trong tuần (`ClassForm`), Lớp phụ trách & Ngày nghỉ HLV (`PeopleManagement`), Cờ cảnh báo sức khỏe (`MemberDetail`), Lọc lớp đúng gói đang có (`Schedule` / `MemberSearchPicker`), Tùy chọn cộng dồn/thông báo sự kiện giảm giá (`VoucherManagement`), Xuất bản/Ghim tin tức (`NewsList`), Lọc đánh giá thấp ≤ 2★ (`ClassRatings`).
+
+
+---
+
+## Phần E — Rà soát Toàn bộ 26 Màn hình & Kế hoạch Đơn giản hóa Đồng bộ Web + Mobile (2027-01-02)
+
+> **Nguyên tắc đồng bộ:** Đơn giản hóa ngay từ **luồng thao tác gốc**, để cả **Web Desktop** lẫn **Mobile** đều dùng đúng 1 quy trình 1–2 chạm giống nhau — Desktop chỉ hiển thị rộng hơn (nhiều cột hơn), tuyệt đối không dài dòng hơn Mobile.
+
+### 1. Số liệu kiểm đếm độ nặng các màn hình hiện tại
+| Màn hình | Nút bấm | Ô nhập liệu | Bảng `<table>` | Điểm nghẽn chung cho cả Web & Mobile |
+|---|---:|---:|---:|---|
+| `PeopleManagement.razor` | 37 | 26 | 2 | Nhiều nút trên mỗi dòng, bảng 6–7 cột kéo ngang trên Mobile |
+| `VoucherManagement.razor` | 35 | 29 | 3 | Tab 4 đặt nguyên Form tạo sự kiện chiếm 50% trang cạnh danh sách |
+| `PackageRegistration.razor` | 34 | 11 | 5 | 5 bảng ngang (Công nợ, Chờ QR, CK lệch, Lịch sử GD, Phiếu đăng ký) |
+| `MemberDetail.razor` | 34 | 25 | 4 | 5 tab lồng + 4 bảng rộng + form sửa inline dài |
+| `Schedule.razor` | 34 | 4 | 1 | **5 tầng chiếm chỗ phía trên lịch** (Header + Khối gói + Khối lịch đã chọn + 2 hàng lọc + dòng chú thích màu trùng lặp) |
+| `MemberPackages.razor` | 18 | 11 | 1 | **2 form to (Điều chỉnh buổi + Chuyển nhượng)** chắn ngay nửa trên trang danh sách |
+| `ReportsHub.razor` | 15 | 0 | 4 | 4 bảng 6–7 cột (gồm bảng Doanh thu theo gói) bị ép ngang trên Mobile |
+| `ClassRatings.razor` | 11 | 6 | 3 | 3 bảng rộng + form đánh giá đặt cùng trang |
+
+### 2. Bốn quy tắc thống nhất Web & Mobile (Áp dụng toàn bộ SORA)
+1. **Form tạo mới nằm trong Modal — Trang danh sách chỉ hiện Dữ liệu:** Bỏ các form đặt cố định trên đầu trang (`MemberPackages.razor`, `VoucherManagement.razor` Tab 4); bấm 1 nút **`+ Tạo mới`** / **`Chuyển nhượng`** mới mở popup.
+2. **Mỗi dòng tối đa 1 nút hành động chính + menu `⋯`:** Dọn sạch các hàng 3–4 nút đứng sát nhau trên bảng (`PeopleManagement`, `MemberPackages`, `PackageRegistration`), tránh rối mắt trên PC và tránh bấm nhầm trên Mobile.
+3. **Mở Lịch lên là thấy ngay Lịch (`Schedule.razor`):** Bỏ khối *Lịch đã chọn* trùng lặp (đã có trong *Gói & Nợ*), bỏ dòng *Chú thích màu* thừa (đã có trên chip lọc), rút gọn dải gói của khách còn 1 dòng thanh mảnh, gom bộ lọc phụ (`Tìm`, `HLV`, `Phòng`) vào nút `Lọc ▾`.
+4. **Không kéo ngang bảng trên Mobile (Responsive Card-Table):** Bổ sung cơ chế chuyển `table.data-table` sang **thẻ dọc gọn có nhãn cột (`data-label`)** trên màn hình `≤ 768px` cho các màn hình cốt lõi (`Công nợ`, `Lịch sử giao dịch`, `Khách hàng`, `Gói tập`, `Doanh thu theo gói`) — thao tác trên Web và Mobile đồng nhất 100%.
+
+### 3. Thứ tự triển khai đề xuất (3 đợt gọn)
+- **Đợt 1 (Tác động lớn nhất — dùng mỗi ngày):**
+  1. Dọn tầng thừa trên đầu `Schedule.razor` (mở lên thấy lịch ngay cả PC lẫn Mobile).
+  2. Đưa 2 form *Điều chỉnh buổi* & *Chuyển nhượng* trên `MemberPackages.razor` vào Modal (bấm nút mới mở); gom thao tác dòng gọn lại.
+  3. Đưa Form *Tạo sự kiện giảm giá* (Tab 4 `VoucherManagement.razor`) vào Modal giống Tab 1, để danh sách sự kiện chiếm toàn chiều rộng đẹp mắt trên cả PC & Mobile.
+- **Đợt 2 (Tối ưu bảng & nút cho cả Web lẫn Mobile):**
+  4. Áp dụng CSS Responsive Card-Table (không cuộn ngang trên Mobile) + gom nút phụ vào `⋯` cho `PackageRegistration.razor`, `PeopleManagement.razor`, `MemberDetail.razor`, `ReportsHub.razor`.
+- **Đợt 3 (Tinh gọn các màn phụ):**
+  5. Rút gọn `Dashboard/Index.razor` (bỏ khối 16 nút trùng Navbar, giữ đúng Tổng quan hôm nay) và dọn gọn `ClassRatings.razor`, `Profile.razor`.
+
+- **Đã triển khai Đợt 1 + Đợt 2 (2027-01-02):**
+  - [x] Tinh gọn đầu trang `Schedule.razor` (bỏ khối trùng lặp & dòng chú thích màu thừa, rút gọn dải gói khách còn 1 dòng, gom lọc phụ vào nút `Lọc ▾`).
+  - [x] Đưa form *Điều chỉnh buổi* & *Chuyển nhượng* trên `MemberPackages.razor` vào Modal + gom nút hành động dòng thành 1 nút chính + `⋯`.
+  - [x] Đưa form *Tạo sự kiện giảm giá* (Tab 4 `VoucherManagement.razor`) vào Modal + lưới thẻ sự kiện toàn chiều rộng.
+  - [x] Xây dựng CSS `.sora-card-table` (bảng chuẩn trên Desktop → thẻ dọc dễ đọc không cuộn ngang trên Mobile) và áp dụng cho `PackageRegistration.razor`, `MemberPackages.razor`, `PeopleManagement.razor`, `ReportsHub.razor`.

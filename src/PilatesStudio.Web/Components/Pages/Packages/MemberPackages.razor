@@ -13,13 +13,18 @@ else
 {
     <div class="page-header">
         <div>
-            <h1>Theo dõi &amp; Bảo lưu gói</h1>
+            <h1>Theo dõi &amp; Quản lý gói tập</h1>
             <p class="page-subtitle">
-                Theo dõi số buổi tập còn lại, thời hạn gói và bảo lưu linh hoạt theo số ngày thực tế
+                Theo dõi số buổi còn lại, hoàn buổi/gói, bảo lưu và chuyển nhượng gói tập
             </p>
         </div>
-        <div>
-            <a class="btn btn-outline" href="packages/catalog">Bảng giá gói tập →</a>
+        <div class="action-row">
+            <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowTransferModal = true">Chuyển nhượng gói</button>
+            @if (UserContext.CurrentRole == UserRole.Manager)
+            {
+                <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowAdjustModal = true">Điều chỉnh buổi</button>
+            }
+            <a class="btn btn-primary btn-sm" href="packages/catalog">Bảng giá gói →</a>
         </div>
     </div>
     @if (!string.IsNullOrWhiteSpace(StatusMessage))
@@ -32,99 +37,27 @@ else
     var members = ScheduleService.GetMembers(UserContext.CurrentBranchId);
     var todayLocal = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
 
-    <div class="@(UserContext.CurrentRole == UserRole.Manager ? "two-col" : "")">
-        @if (UserContext.CurrentRole == UserRole.Manager)
-        {
-            <div class="card">
-                <h3 style="margin-top:0;">Điều chỉnh Số buổi tập thủ công</h3>
-                <p style="font-size:12px; color:var(--text-muted);">
-                    Điều chỉnh cộng hoặc trừ số buổi tập kèm lý do và ghi nhận vào lịch sử.
-                </p>
-                <div class="form-grid">
-                    <div class="form-group">
-                        <label>Gói tập của Học viên</label>
-                        <select class="form-control" @bind="AdjustForm.MemberPackageId">
-                            @foreach (var item in allMemberPackages)
-                            {
-                                <option value="@item.Package.Id">
-                                    @item.Member.FullName – @item.Package.PackageName (Còn @item.Package.RemainingSessions buổi)
-                                </option>
-                            }
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Số buổi cộng / trừ (VD: +2 hoặc -1)</label>
-                        <input type="number" class="form-control" @bind="AdjustForm.DeltaSessions" />
-                    </div>
-                </div>
-                <div class="form-group" style="margin-top:8px;">
-                    <label>Lý do điều chỉnh bắt buộc *</label>
-                    <input class="form-control" @bind="AdjustForm.Reason" placeholder="VD: Cộng bù 1 buổi do lớp học đổi giờ đột xuất..." />
-                </div>
-                <div style="margin-top:10px;">
-                    <button type="button" class="btn btn-primary btn-sm" @onclick="HandleManualAdjust">Lưu điều chỉnh số buổi</button>
-                </div>
-            </div>
-        }
-
-        <div class="card">
-            <h3 style="margin-top:0;">Chuyển nhượng Gói tập</h3>
-            <p style="font-size:12px; color:var(--text-muted);">
-                Chuyển toàn bộ số buổi còn lại sang học viên khác (chỉ áp dụng cho gói còn hạn và không bảo lưu).
-            </p>
-            <div class="form-grid">
-                <div class="form-group">
-                    <label>Gói tập chuyển đi</label>
-                    <select class="form-control" @bind="TransferPackageId">
-                        @foreach (var item in allMemberPackages.Where(x => x.Package.RemainingSessions > 0 && !x.Package.IsFrozen))
-                        {
-                            <option value="@item.Package.Id">
-                                @item.Member.FullName – @item.Package.PackageName (@item.Package.RemainingSessions buổi)
-                            </option>
-                        }
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Học viên nhận chuyển nhượng</label>
-                    <select class="form-control" @bind="TransferTargetMemberId">
-                        @foreach (var m in members)
-                        {
-                            <option value="@m.Id">@m.FullName (@m.Phone)</option>
-                        }
-                    </select>
-                </div>
-            </div>
-            <div class="form-group" style="margin-top:8px;">
-                <label>Lý do chuyển nhượng *</label>
-                <input class="form-control" @bind="TransferReason" />
-            </div>
-            <div style="margin-top:10px;">
-                <button type="button" class="btn btn-accent btn-sm" @onclick="HandleTransferAsync">Xác nhận chuyển nhượng</button>
-            </div>
-        </div>
-    </div>
-
     <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-            <h3 style="margin:0;">Danh sách Gói tập đang quản lý (@allMemberPackages.Count)</h3>
+            <h3 style="margin:0;">Danh sách gói đang quản lý (@allMemberPackages.Count)</h3>
             <div class="chip-group">
                 <button type="button" class="btn @(FilterState == "" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = ""'>Tất cả</button>
-                <button type="button" class="btn @(FilterState == "Expiring7Days" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Expiring7Days"'>Sắp hết hạn (≤ 7 ngày)</button>
-                <button type="button" class="btn @(FilterState == "LowSessions" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "LowSessions"'>Sắp hết buổi (≤ 2 buổi)</button>
-                <button type="button" class="btn @(FilterState == "Frozen" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Frozen"'>Đang bảo lưu</button>
+                <button type="button" class="btn @(FilterState == "Expiring7Days" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Expiring7Days"'>Sắp hết hạn</button>
+                <button type="button" class="btn @(FilterState == "LowSessions" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "LowSessions"'>Sắp hết buổi</button>
+                <button type="button" class="btn @(FilterState == "Frozen" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Frozen"'>Bảo lưu</button>
                 <button type="button" class="btn @(FilterState == "Expired" ? "btn-primary" : "btn-outline") btn-sm" @onclick='() => FilterState = "Expired"'>Hết hạn / Hết buổi</button>
             </div>
         </div>
 
-        <div class="table-wrap">
-            <table class="data-table">
+        <div class="table-wrap has-card-table">
+            <table class="data-table sora-card-table">
                 <thead>
                     <tr>
                         <th>Học viên</th>
-                        <th>Tên gói tập &amp; Hình thức</th>
-                        <th>Số buổi còn lại</th>
-                        <th>Ngày mua &amp; Hạn dùng</th>
-                        <th>Trạng thái &amp; Bảo lưu</th>
+                        <th>Gói tập</th>
+                        <th>Số buổi còn</th>
+                        <th>Hạn dùng</th>
+                        <th>Trạng thái</th>
                         <th>Thao tác</th>
                     </tr>
                 </thead>
@@ -134,58 +67,57 @@ else
                         var p = item.Package;
                         var m = item.Member;
                         <tr>
-                            <td>
+                            <td data-label="Học viên">
                                 <a href="members/@m.Id" style="font-weight:700; color:var(--primary); text-decoration:none;">@m.FullName</a>
                                 <div style="font-size:11.5px; color:var(--text-muted);">@m.Phone</div>
                             </td>
-                            <td>
-                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <td data-label="Gói tập">
+                                <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
                                     <strong>@p.PackageName</strong>
                                     <StatusBadge FormatOfClass="p.Format" />
                                 </div>
-                                <div style="font-size:11.5px; color:var(--text-muted);">Dùng để chọn lớp @ClassScheduleRules.FormatShort(p.Format)</div>
                             </td>
-                            <td>
-                                <strong style="font-size:15px;">@p.RemainingSessions / @p.TotalSessions</strong> buổi
+                            <td data-label="Số buổi còn">
+                                <strong style="font-size:15px; color:var(--primary);">@p.RemainingSessions / @p.TotalSessions</strong> buổi
                             </td>
-                            <td>
-                                <div>Hạn: <strong>@p.ExpiryDate.ToString("dd/MM/yyyy")</strong></div>
-                                <div style="font-size:11.5px; color:var(--text-muted);">Mua: @p.PurchasedDate.ToString("dd/MM/yyyy")</div>
+                            <td data-label="Hạn dùng">
+                                <strong>@p.ExpiryDate.ToString("dd/MM/yyyy")</strong>
                             </td>
-                            <td>
+                            <td data-label="Trạng thái">
                                 @if (p.IsFrozen)
                                 {
                                     <span class="badge badge-warn">Bảo lưu đến @p.FrozenUntilDate?.ToString("dd/MM/yyyy")</span>
-                                    <div style="font-size:11px; color:var(--text-muted);">@p.FreezeReason</div>
                                 }
                                 else if (todayLocal > p.ExpiryDate)
                                 {
-                                    <span class="badge badge-full">Hết hạn (đã thu hồi buổi dư)</span>
+                                    <span class="badge badge-full">Hết hạn</span>
                                 }
                                 else if (p.RemainingSessions == 0)
                                 {
-                                    <span class="badge badge-muted">Đã sử dụng hết</span>
+                                    <span class="badge badge-muted">Hết buổi</span>
                                 }
                                 else
                                 {
-                                    <span class="badge badge-open">Hoạt động (Bảo lưu @p.FreezeUsedCount/@p.MaxFreezeCount)</span>
+                                    <span class="badge badge-open">Hoạt động</span>
                                 }
                             </td>
-                            <td>
-                                <div class="action-row">
-                                    <a class="btn btn-outline btn-sm" href="members/@m.Id">Hồ sơ &amp; Sổ buổi</a>
-                                    @if (UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
-                                    {
-                                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenRefundPkgModal(p, m.FullName)">Hoàn buổi / gói</button>
-                                        @if (!p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= todayLocal)
-                                        {
-                                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenFreezeModal(p.Id, m.FullName, p.PackageName)">Bảo lưu gói</button>
-                                        }
-                                        else if (p.IsFrozen)
-                                        {
-                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => UnfreezeAsync(p.Id, m.FullName, p.PackageName)">Mở lại gói</button>
-                                        }
-                                    }
+                            <td data-label="Thao tác">
+                                <div class="action-row" style="justify-content:flex-end;">
+                                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenRefundPkgModal(p, m.FullName)">Hoàn buổi / gói</button>
+                                    <details class="row-more-menu">
+                                        <summary class="btn btn-outline btn-sm">⋯</summary>
+                                        <div class="row-more-popover">
+                                            <a class="row-more-item" href="members/@m.Id" style="text-decoration:none;">Hồ sơ &amp; Sổ buổi</a>
+                                            @if (!p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= todayLocal)
+                                            {
+                                                <button type="button" class="row-more-item" @onclick="() => OpenFreezeModal(p.Id, m.FullName, p.PackageName)">Bảo lưu gói</button>
+                                            }
+                                            else if (p.IsFrozen)
+                                            {
+                                                <button type="button" class="row-more-item" @onclick="() => UnfreezeAsync(p.Id, m.FullName, p.PackageName)">Mở lại gói</button>
+                                            }
+                                        </div>
+                                    </details>
                                 </div>
                             </td>
                         </tr>
@@ -291,9 +223,81 @@ else
             </div>
         </div>
     }
+    @if (ShowAdjustModal && UserContext.CurrentRole == UserRole.Manager)
+    {
+        <div class="sora-modal-backdrop" @onclick="() => ShowAdjustModal = false">
+            <div class="sora-modal" @onclick:stopPropagation="true" style="max-width:480px; width:94%;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <h3 style="margin:0; color:var(--primary);">Điều chỉnh số buổi thủ công</h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowAdjustModal = false">✕</button>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Gói tập của Học viên</label>
+                    <select class="form-control" @bind="AdjustForm.MemberPackageId">
+                        @foreach (var item in allMemberPackages)
+                        {
+                            <option value="@item.Package.Id">@item.Member.FullName – @item.Package.PackageName (Còn @item.Package.RemainingSessions buổi)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Số buổi cộng / trừ (VD: +2 hoặc -1)</label>
+                    <input type="number" class="form-control" @bind="AdjustForm.DeltaSessions" />
+                </div>
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label>Lý do điều chỉnh bắt buộc *</label>
+                    <input class="form-control" @bind="AdjustForm.Reason" placeholder="VD: Điều chỉnh số buổi thực tế..." />
+                </div>
+                <div class="action-row" style="justify-content:flex-end;">
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowAdjustModal = false">Hủy</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => { HandleManualAdjust(); if (StatusSuccess) ShowAdjustModal = false; }">Lưu điều chỉnh</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (ShowTransferModal)
+    {
+        <div class="sora-modal-backdrop" @onclick="() => ShowTransferModal = false">
+            <div class="sora-modal" @onclick:stopPropagation="true" style="max-width:480px; width:94%;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <h3 style="margin:0; color:var(--primary);">Chuyển nhượng gói tập</h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowTransferModal = false">✕</button>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Gói tập chuyển đi</label>
+                    <select class="form-control" @bind="TransferPackageId">
+                        @foreach (var item in allMemberPackages.Where(x => x.Package.RemainingSessions > 0 && !x.Package.IsFrozen))
+                        {
+                            <option value="@item.Package.Id">@item.Member.FullName – @item.Package.PackageName (@item.Package.RemainingSessions buổi)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Học viên nhận chuyển nhượng</label>
+                    <select class="form-control" @bind="TransferTargetMemberId">
+                        @foreach (var m in members)
+                        {
+                            <option value="@m.Id">@m.FullName (@m.Phone)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label>Lý do chuyển nhượng *</label>
+                    <input class="form-control" @bind="TransferReason" />
+                </div>
+                <div class="action-row" style="justify-content:flex-end;">
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowTransferModal = false">Hủy</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="async () => { await HandleTransferAsync(); if (StatusSuccess) ShowTransferModal = false; }">Xác nhận chuyển nhượng</button>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
+    private bool ShowAdjustModal { get; set; }
+    private bool ShowTransferModal { get; set; }
     private MemberPackage? RefundTargetPkg { get; set; }
     private string RefundTargetMemberName { get; set; } = "";
     private RefundPackageSessionsRequest RefundForm { get; set; } = new();

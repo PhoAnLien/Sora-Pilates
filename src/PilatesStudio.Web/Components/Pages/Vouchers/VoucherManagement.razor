@@ -380,153 +380,48 @@ else
         </div>
     }
 
-    @* TAB 4: ƯU ĐÃI TỰ ĐỘNG THEO TỪNG GÓI HOẶC TOÀN BỘ GÓI *@
+    @* TAB 4: SỰ KIỆN GIẢM GIÁ (TOÀN CHIỀU RỘNG ĐẸP MẮT + FORM TRONG MODAL) *@
     else if (ActiveTab == "promotions")
     {
-        <div class="two-col">
-            <div class="card">
-                <h3 style="margin-top:0;">@(string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId) ? "Tạo Sự kiện giảm giá mới" : "Cập nhật Sự kiện giảm giá")</h3>
-                <p style="font-size:12.5px; color:var(--text-muted); margin-top:0;">
-                    Sự kiện giảm giá tự động hiển thị giá gốc &amp; giá đã giảm trên Bảng giá gói tập và tự trừ tiền khi thanh toán.
-                </p>
-
-                <div class="form-grid">
-                    <div class="form-group" style="grid-column: 1 / -1;">
-                        <label>Tên chương trình ưu đãi *</label>
-                        <input class="form-control" @bind="PromoForm.Name" placeholder="VD: Ưu đãi Chào Hè 15% / Giảm 300k gói 1-4..." />
-                    </div>
-
-                    <div class="form-group" style="grid-column: 1 / -1;">
-                        <label>Phạm vi áp dụng</label>
-                        <select class="form-control" value="@(PromoForm.ApplyToAllPackages ? "__ALL__" : (PromoForm.TargetPackageDefinitionId ?? ""))" @onchange="OnPromoScopeChanged">
-                            <option value="__ALL__">Áp dụng cho TẤT CẢ gói tập tại Studio</option>
-                            @foreach (var pkg in packageCatalog)
-                            {
-                                <option value="@pkg.Id">Chỉ áp dụng cho: @pkg.Name (@pkg.PriceVnd.ToString("N0") đ)</option>
-                            }
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Kiểu giảm giá</label>
-                        <select class="form-control" @bind="PromoForm.DiscountType">
-                            <option value="@VoucherDiscountType.Percent">Giảm theo phần trăm (%)</option>
-                            <option value="@VoucherDiscountType.FixedAmountVnd">Giảm số tiền cố định (VNĐ)</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label>@(PromoForm.DiscountType == VoucherDiscountType.Percent ? "Mức giảm (%) *" : "Số tiền giảm (VNĐ) *")</label>
-                        <input type="number" class="form-control" min="1" @bind="PromoForm.DiscountValue" />
-                    </div>
-
-                    @if (PromoForm.DiscountType == VoucherDiscountType.Percent)
-                    {
-                        <div class="form-group">
-                            <label>Giảm tối đa (VNĐ, 0 = không giới hạn)</label>
-                            <input type="number" class="form-control" min="0" step="50000" @bind="PromoForm.MaxDiscountVnd" />
-                        </div>
-                    }
-
-                    <div class="form-group">
-                        <label>Hiệu lực từ ngày *</label>
-                        <input type="date" class="form-control" @bind="PromoForm.ValidFrom" />
-                    </div>
-
-                    <div class="form-group">
-                        <label>Đến hết ngày *</label>
-                        <input type="date" class="form-control" @bind="PromoForm.ValidUntil" />
-                    </div>
-
-                    <div class="form-group" style="grid-column: 1 / -1;">
-                        <label>Nội dung thông báo hiển thị cho khách (để trống để tự sinh)</label>
-                        <textarea class="form-control" rows="2" @bind="PromoForm.AnnouncementText" placeholder="VD: Giảm ngay 15% khi đăng ký gói tập trong tháng này..."></textarea>
+        var todayVn = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+                <div>
+                    <h3 style="margin:0;">Các phiên sự kiện giảm giá (@promotions.Count)</h3>
+                    <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
+                        Tự động hiển thị giá gốc &amp; giá đã giảm trên Bảng giá gói tập và trang Thanh toán
                     </div>
                 </div>
-
-                <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; font-size:13px;">
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                        <input type="checkbox" @bind="PromoForm.AllowStackWithVoucher" />
-                        Cho phép cộng dồn khi khách có thêm mã Voucher
-                    </label>
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                        <input type="checkbox" @bind="PromoForm.BroadcastToMembers" />
-                        Gửi ngay thông báo ưu đãi vào Hộp thư của toàn bộ khách hàng
-                    </label>
-                </div>
-
-                @{
-                    var samplePkg = PromoForm.ApplyToAllPackages
-                        ? packageCatalog.FirstOrDefault()
-                        : packageCatalog.FirstOrDefault(p => p.Id == PromoForm.TargetPackageDefinitionId);
-                    var previewOrig = samplePkg?.PriceVnd ?? 4_800_000;
-                    var previewDisc = PromoForm.DiscountType == VoucherDiscountType.Percent
-                        ? (PromoForm.MaxDiscountVnd > 0 ? Math.Min(previewOrig * Math.Clamp(PromoForm.DiscountValue, 0, 100) / 100, PromoForm.MaxDiscountVnd) : previewOrig * Math.Clamp(PromoForm.DiscountValue, 0, 100) / 100)
-                        : Math.Min(previewOrig, Math.Max(0, PromoForm.DiscountValue));
-                    var previewFinal = Math.Max(0, previewOrig - previewDisc);
-                }
-                <div style="margin-top:12px; padding:12px 14px; border-radius:10px; background:linear-gradient(135deg, #FBF7F0 0%, #F3F8F2 100%); border:1px dashed var(--sora-gold);">
-                    <div style="font-size:11.5px; font-weight:700; color:var(--sora-gold-deep); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:4px;">
-                        Xem trước hiển thị giá @(samplePkg is not null ? $"({samplePkg.Name})" : "(Gói mẫu)")
-                    </div>
-                    <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
-                        <span style="font-size:13px; color:var(--text-muted); text-decoration:line-through;">@previewOrig.ToString("N0") đ</span>
-                        <strong style="font-size:1.25rem; color:var(--primary);">@previewFinal.ToString("N0") VNĐ</strong>
-                        @if (previewDisc > 0)
-                        {
-                            <span class="badge badge-open">Tiết kiệm @previewDisc.ToString("N0") đ</span>
-                        }
-                    </div>
-                </div>
-
-                <div class="action-row" style="margin-top:14px;">
-                    <button type="button" class="btn btn-primary" @onclick="HandleSavePromotion">
-                        @(string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId) ? "Lưu & Áp dụng ưu đãi" : "Lưu cập nhật")
-                    </button>
-                    @if (!string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId))
-                    {
-                        <button type="button" class="btn btn-outline" @onclick="ResetPromoForm">Hủy sửa</button>
-                    }
-                </div>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreatePromoModal">
+                    + Tạo sự kiện giảm giá
+                </button>
             </div>
 
-            <div class="card">
-                @{
-                    var todayVn = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
-                }
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
-                    <div>
-                        <h3 style="margin:0;">Các phiên sự kiện giảm giá (@promotions.Count)</h3>
-                        <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                            Tự động hiển thị giá gốc &amp; giá đã giảm trên Bảng giá gói tập và trang Thanh toán
-                        </div>
-                    </div>
+            @if (promotions.Count == 0)
+            {
+                <div style="padding:32px 20px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:12px; border:1px dashed var(--border);">
+                    <div style="font-weight:700; color:var(--primary); margin-bottom:4px;">Chưa có sự kiện giảm giá nào</div>
+                    <div style="font-size:12.5px; margin-bottom:12px;">Bấm <strong>+ Tạo sự kiện giảm giá</strong> để tự động áp ưu đãi cho toàn bộ gói hoặc một gói chỉ định.</div>
                 </div>
+            }
+            else
+            {
+                <div class="sora-promo-events-grid">
+                    @foreach (var pr in promotions)
+                    {
+                        var isAll = pr.ApplyToAllPackages || string.IsNullOrWhiteSpace(pr.TargetPackageDefinitionId);
+                        var pkgName = isAll
+                            ? "Tất cả gói tập tại Studio"
+                            : (packageCatalog.FirstOrDefault(p => p.Id == pr.TargetPackageDefinitionId)?.Name ?? "Gói chỉ định");
+                        var isEffectiveNow = pr.IsEffectiveOn(todayVn);
+                        var isUpcoming = pr.IsActive && todayVn < pr.ValidFrom;
+                        var isExpired = todayVn > pr.ValidUntil;
+                        var borderAccent = isEffectiveNow ? "#2E7D5B" : isUpcoming ? "#BC9250" : "#C5C0B4";
 
-                @if (promotions.Count == 0)
-                {
-                    <div style="padding:28px 20px; text-align:center; color:var(--text-muted); background:var(--surface-alt); border-radius:12px; border:1px dashed var(--border);">
-                        <div style="font-weight:700; color:var(--primary); margin-bottom:4px;">Chưa có sự kiện giảm giá nào</div>
-                        <div style="font-size:12.5px;">Tạo sự kiện ở cột bên trái để tự động giảm giá cho toàn bộ gói hoặc một gói chỉ định.</div>
-                    </div>
-                }
-                else
-                {
-                    <div style="display:flex; flex-direction:column; gap:12px;">
-                        @foreach (var pr in promotions)
-                        {
-                            var isAll = pr.ApplyToAllPackages || string.IsNullOrWhiteSpace(pr.TargetPackageDefinitionId);
-                            var pkgName = isAll
-                                ? "Tất cả gói tập tại Studio"
-                                : (packageCatalog.FirstOrDefault(p => p.Id == pr.TargetPackageDefinitionId)?.Name ?? "Gói chỉ định");
-                            var isEffectiveNow = pr.IsEffectiveOn(todayVn);
-                            var isUpcoming = pr.IsActive && todayVn < pr.ValidFrom;
-                            var isExpired = todayVn > pr.ValidUntil;
-                            var borderAccent = isEffectiveNow ? "#2E7D5B" : isUpcoming ? "#BC9250" : "#C5C0B4";
-
-                            <div style="border:1px solid var(--border); border-left:4px solid @borderAccent; border-radius:12px; padding:14px 16px; background:@(isEffectiveNow ? "linear-gradient(180deg, #F4FAF6 0%, #FFFFFF 100%)" : "var(--surface)"); box-shadow:0 4px 14px -8px rgba(44,51,29,0.12); overflow:hidden;">
+                        <div style="border:1px solid var(--border); border-left:4px solid @borderAccent; border-radius:14px; padding:16px; background:@(isEffectiveNow ? "linear-gradient(180deg, #F4FAF6 0%, #FFFFFF 100%)" : "var(--surface)"); box-shadow:0 6px 16px -10px rgba(44,51,29,0.14); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+                            <div>
                                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-                                    <div style="flex:1 1 180px; min-width:0;">
+                                    <div style="flex:1 1 160px; min-width:0;">
                                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
                                             @if (isEffectiveNow)
                                             {
@@ -545,10 +440,6 @@ else
                                                 <span class="badge badge-full">Đã kết thúc</span>
                                             }
                                             <span class="badge @(isAll ? "badge-info" : "badge-muted")">@(isAll ? "Toàn hệ thống" : "Gói chỉ định")</span>
-                                            @if (pr.AllowStackWithVoucher)
-                                            {
-                                                <span class="badge badge-muted">+ Cộng dồn Voucher</span>
-                                            }
                                         </div>
                                         <div style="font-size:1.05rem; font-weight:700; color:var(--primary); word-break:break-word;">@pr.Name</div>
                                         <div style="font-size:12.5px; color:var(--sora-olive); margin-top:2px;">Phạm vi: <strong>@pkgName</strong></div>
@@ -568,7 +459,7 @@ else
                                 @if (isUpcoming)
                                 {
                                     <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:#FDF6E7; border:1px solid #E5C88B; font-size:12px; color:#7A5413;">
-                                        Sự kiện bắt đầu từ <strong>@pr.ValidFrom.ToString("dd/MM/yyyy")</strong> nên chưa tự trừ giá hôm nay (@todayVn.ToString("dd/MM/yyyy")). Đổi ngày bắt đầu về hôm nay nếu muốn áp dụng ngay.
+                                        Bắt đầu từ <strong>@pr.ValidFrom.ToString("dd/MM/yyyy")</strong> — bấm <strong>Áp dụng ngay</strong> nếu muốn giảm từ hôm nay.
                                     </div>
                                 }
 
@@ -578,27 +469,135 @@ else
                                         @pr.AnnouncementText
                                     </div>
                                 }
+                            </div>
 
-                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;">
-                                    <span style="font-size:12px; color:var(--text-muted);">
-                                        Thời gian: <strong>@pr.ValidFrom.ToString("dd/MM/yyyy")</strong> → <strong>@pr.ValidUntil.ToString("dd/MM/yyyy")</strong>
-                                    </span>
-                                    <div class="action-row">
-                                        @if (isUpcoming)
-                                        {
-                                            <button type="button" class="btn btn-primary btn-sm" @onclick="() => ActivatePromotionToday(pr)">Áp dụng ngay hôm nay</button>
-                                        }
-                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => EditPromotion(pr)">Chỉnh sửa</button>
-                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => TogglePromotion(pr.Id, !pr.IsActive)">
-                                            @(pr.IsActive ? "Tạm dừng" : "Bật lại")
-                                        </button>
-                                        <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeletePromotionAsync(pr)">Xóa</button>
-                                    </div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-top:8px; border-top:1px solid rgba(188,146,80,0.2);">
+                                <span style="font-size:12px; color:var(--text-muted);">
+                                    <strong>@pr.ValidFrom.ToString("dd/MM/yyyy")</strong> → <strong>@pr.ValidUntil.ToString("dd/MM/yyyy")</strong>
+                                </span>
+                                <div class="action-row">
+                                    @if (isUpcoming)
+                                    {
+                                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => ActivatePromotionToday(pr)">Áp dụng ngay</button>
+                                    }
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => EditPromotion(pr)">Sửa</button>
+                                    <details class="row-more-menu">
+                                        <summary class="btn btn-outline btn-sm">⋯</summary>
+                                        <div class="row-more-popover">
+                                            <button type="button" class="row-more-item" @onclick="() => TogglePromotion(pr.Id, !pr.IsActive)">
+                                                @(pr.IsActive ? "Tạm dừng" : "Bật lại")
+                                            </button>
+                                            <button type="button" class="row-more-item is-danger" @onclick="() => DeletePromotionAsync(pr)">
+                                                Xóa sự kiện
+                                            </button>
+                                        </div>
+                                    </details>
                                 </div>
                             </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    @* MODAL: TẠO / CẬP NHẬT SỰ KIỆN GIẢM GIÁ *@
+    @if (ShowPromoModal)
+    {
+        var samplePkg = PromoForm.ApplyToAllPackages
+            ? packageCatalog.FirstOrDefault()
+            : packageCatalog.FirstOrDefault(p => p.Id == PromoForm.TargetPackageDefinitionId);
+        var previewOrig = samplePkg?.PriceVnd ?? 4_800_000;
+        var previewDisc = PromoForm.DiscountType == VoucherDiscountType.Percent
+            ? (PromoForm.MaxDiscountVnd > 0 ? Math.Min(previewOrig * Math.Clamp(PromoForm.DiscountValue, 0, 100) / 100, PromoForm.MaxDiscountVnd) : previewOrig * Math.Clamp(PromoForm.DiscountValue, 0, 100) / 100)
+            : Math.Min(previewOrig, Math.Max(0, PromoForm.DiscountValue));
+        var previewFinal = Math.Max(0, previewOrig - previewDisc);
+
+        <div class="sora-modal-backdrop" @onclick="() => ShowPromoModal = false">
+            <div class="sora-modal" style="max-width:620px; width:94%;" @onclick:stopPropagation="true">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                    <h3 style="margin:0; color:var(--primary);">@(string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId) ? "Tạo Sự kiện giảm giá mới" : "Cập nhật Sự kiện giảm giá")</h3>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => ShowPromoModal = false">✕</button>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Tên sự kiện giảm giá *</label>
+                        <input class="form-control" @bind="PromoForm.Name" placeholder="VD: Khai trương -20% / Ưu đãi Chào Hè..." />
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Phạm vi áp dụng</label>
+                        <select class="form-control" value="@(PromoForm.ApplyToAllPackages ? "__ALL__" : (PromoForm.TargetPackageDefinitionId ?? ""))" @onchange="OnPromoScopeChanged">
+                            <option value="__ALL__">Áp dụng cho TẤT CẢ gói tập tại Studio</option>
+                            @foreach (var pkg in packageCatalog)
+                            {
+                                <option value="@pkg.Id">Chỉ áp dụng cho: @pkg.Name (@pkg.PriceVnd.ToString("N0") đ)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Kiểu giảm giá</label>
+                        <select class="form-control" @bind="PromoForm.DiscountType">
+                            <option value="@VoucherDiscountType.Percent">Giảm theo phần trăm (%)</option>
+                            <option value="@VoucherDiscountType.FixedAmountVnd">Giảm số tiền cố định (VNĐ)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>@(PromoForm.DiscountType == VoucherDiscountType.Percent ? "Mức giảm (%) *" : "Số tiền giảm (VNĐ) *")</label>
+                        <input type="number" class="form-control" min="1" @bind="PromoForm.DiscountValue" />
+                    </div>
+                    @if (PromoForm.DiscountType == VoucherDiscountType.Percent)
+                    {
+                        <div class="form-group">
+                            <label>Giảm tối đa (VNĐ, 0 = không giới hạn)</label>
+                            <input type="number" class="form-control" min="0" step="50000" @bind="PromoForm.MaxDiscountVnd" />
+                        </div>
+                    }
+                    <div class="form-group">
+                        <label>Hiệu lực từ ngày *</label>
+                        <input type="date" class="form-control" @bind="PromoForm.ValidFrom" />
+                    </div>
+                    <div class="form-group">
+                        <label>Đến hết ngày *</label>
+                        <input type="date" class="form-control" @bind="PromoForm.ValidUntil" />
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Mô tả hiển thị cho khách (để trống để tự sinh)</label>
+                        <textarea class="form-control" rows="2" @bind="PromoForm.AnnouncementText" placeholder="VD: Giảm ngay 20% khi đăng ký gói tập..."></textarea>
+                    </div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:6px; margin-top:10px; font-size:13px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="PromoForm.AllowStackWithVoucher" />
+                        Cho phép cộng dồn khi khách có thêm mã Voucher
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="PromoForm.BroadcastToMembers" />
+                        Gửi thông báo vào Hộp thư toàn bộ khách hàng
+                    </label>
+                </div>
+
+                <div style="margin-top:12px; padding:12px 14px; border-radius:10px; background:#FBF7F0; border:1px dashed var(--sora-gold);">
+                    <div style="font-size:11.5px; font-weight:700; color:var(--sora-gold-deep); text-transform:uppercase; margin-bottom:4px;">
+                        Xem trước giá @(samplePkg is not null ? $"({samplePkg.Name})" : "(Gói mẫu)")
+                    </div>
+                    <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
+                        <span style="font-size:13px; color:var(--text-muted); text-decoration:line-through;">@previewOrig.ToString("N0") đ</span>
+                        <strong style="font-size:1.25rem; color:var(--primary);">@previewFinal.ToString("N0") VNĐ</strong>
+                        @if (previewDisc > 0)
+                        {
+                            <span class="badge badge-open">Tiết kiệm @previewDisc.ToString("N0") đ</span>
                         }
                     </div>
-                }
+                </div>
+
+                <div class="action-row" style="justify-content:flex-end; margin-top:16px;">
+                    <button type="button" class="btn btn-outline" @onclick="() => ShowPromoModal = false">Hủy</button>
+                    <button type="button" class="btn btn-primary" @onclick="HandleSavePromotion">
+                        @(string.IsNullOrWhiteSpace(PromoForm.ExistingPromotionId) ? "Lưu & Áp dụng sự kiện" : "Lưu cập nhật")
+                    </button>
+                </div>
             </div>
         </div>
     }
@@ -917,13 +916,25 @@ else
         }
     }
 
+    private bool ShowPromoModal { get; set; }
+
+    private void OpenCreatePromoModal()
+    {
+        ResetPromoForm();
+        ShowPromoModal = true;
+    }
+
     private void HandleSavePromotion()
     {
         var res = OpsService.SaveStudioPromotion(PromoForm);
         StatusSuccess = res.Success;
         StatusMessage = res.Message;
         Dialog.Notify(res.Message, res.Success);
-        if (res.Success) ResetPromoForm();
+        if (res.Success)
+        {
+            ResetPromoForm();
+            ShowPromoModal = false;
+        }
     }
 
     private void EditPromotion(StudioPromotion pr)
@@ -944,6 +955,7 @@ else
             AllowStackWithVoucher = pr.AllowStackWithVoucher,
             BroadcastToMembers = false
         };
+        ShowPromoModal = true;
     }
 
     private void ResetPromoForm()

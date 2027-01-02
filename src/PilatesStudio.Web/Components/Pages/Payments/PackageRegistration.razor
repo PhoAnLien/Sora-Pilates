@@ -476,8 +476,8 @@ else
             }
             else
             {
-                <div class="table-wrap" style="margin-top:12px;">
-                    <table class="data-table">
+                <div class="table-wrap has-card-table" style="margin-top:12px;">
+                    <table class="data-table sora-card-table">
                         <thead>
                             <tr>
                                 <th>Khách hàng</th>
@@ -495,27 +495,27 @@ else
                                 var cashPaid = orderPays.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountVnd);
                                 var ckPaid = orderPays.Where(p => p.Method != PaymentMethod.Cash).Sum(p => p.AmountVnd);
                                 <tr>
-                                    <td>
+                                    <td data-label="Khách hàng">
                                         <a href="members/@item.Member.Id" style="font-weight:700; color:var(--primary); text-decoration:none;">@item.Member.FullName</a>
                                         <div style="font-size:12px; color:var(--text-muted);">@item.Member.Phone</div>
                                     </td>
-                                    <td>
-                                        <code>@item.Order.Id</code> · <strong>@item.Order.PackageName</strong>
+                                    <td data-label="Phiếu & Gói">
+                                        <div><code>@item.Order.Id</code> · <strong>@item.Order.PackageName</strong></div>
                                         <div style="font-size:12px; color:var(--text-muted);">
-                                            Lập ngày @item.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
+                                            @item.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
                                         </div>
                                     </td>
-                                    <td><strong>@item.Order.FinalAmountVnd.ToString("N0") đ</strong></td>
-                                    <td>
+                                    <td data-label="Tổng học phí"><strong>@item.Order.FinalAmountVnd.ToString("N0") đ</strong></td>
+                                    <td data-label="Đã thu (TM / CK)">
                                         <div><strong>@item.Order.PaidAmountVnd.ToString("N0") đ</strong> (@orderPays.Count lần)</div>
                                         <div style="font-size:11.5px; color:var(--text-muted);">
                                             TM: @cashPaid.ToString("N0") đ · CK: @ckPaid.ToString("N0") đ
                                         </div>
                                     </td>
-                                    <td>
+                                    <td data-label="Còn nợ">
                                         <strong style="color:var(--danger); font-size:1rem;">@item.Order.DebtAmountVnd.ToString("N0") đ</strong>
                                     </td>
-                                    <td>
+                                    <td data-label="Thao tác">
                                         <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenDebtCollectModal(item.Order, item.Member)">
                                             Thu nợ
                                         </button>
@@ -691,8 +691,8 @@ else
                        @bind:event="oninput" />
             </div>
 
-            <div class="table-wrap">
-                <table class="data-table">
+            <div class="table-wrap has-card-table">
+                <table class="data-table sora-card-table">
                     <thead>
                         <tr>
                             <th>Thời gian &amp; Mã GD</th>
@@ -714,15 +714,14 @@ else
                         @foreach (var pay in pagedPayments.Items)
                         {
                             <tr>
-                                <td>
-                                    <code>@pay.Id</code>
-                                    <div style="font-size:12px; color:var(--text-muted);">@pay.PaidAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</div>
-                                </td>
-                                <td>
+                                <td data-label="Thời gian">
                                     <strong>@pay.MemberNameSnapshot</strong>
-                                    <div style="font-size:12px; color:var(--text-muted);"><code>@pay.RegistrationOrderId</code> · @pay.PackageNameSnapshot</div>
+                                    <div style="font-size:12px; color:var(--text-muted);"><code>@pay.Id</code> · @pay.PaidAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</div>
                                 </td>
-                                <td>
+                                <td data-label="Phiếu & Gói">
+                                    <div><code>@pay.RegistrationOrderId</code> · @pay.PackageNameSnapshot</div>
+                                </td>
+                                <td data-label="Phương thức">
                                     @if (pay.Method == PaymentMethod.Cash)
                                     {
                                         <span class="badge badge-warn">Tiền mặt</span>
@@ -732,8 +731,8 @@ else
                                         <span class="badge badge-info">Chuyển khoản</span>
                                     }
                                 </td>
-                                <td><strong style="color:var(--primary);">+@pay.AmountVnd.ToString("N0") đ</strong></td>
-                                <td>
+                                <td data-label="Số tiền"><strong style="color:var(--primary);">+@pay.AmountVnd.ToString("N0") đ</strong></td>
+                                <td data-label="Người thu">
                                     <div style="font-size:12.5px;"><strong>@pay.CollectedBy</strong></div>
                                     <div style="font-size:11.5px; color:var(--text-muted);">@pay.Note</div>
                                 </td>
@@ -762,8 +761,8 @@ else
                 </div>
             </div>
 
-            <div class="table-wrap" style="margin-top:12px;">
-                <table class="data-table">
+            <div class="table-wrap has-card-table" style="margin-top:12px;">
+                <table class="data-table sora-card-table">
                     <thead>
                         <tr>
                             <th>Khách hàng</th>
@@ -786,21 +785,21 @@ else
                         @foreach (var item in pagedOrders.Items)
                         {
                             <tr>
-                                <td>
+                                <td data-label="Khách hàng">
                                     <strong>@item.Member.FullName</strong>
                                     <div style="font-size:12px; color:var(--text-muted);">@item.Member.Phone</div>
                                 </td>
-                                <td>
+                                <td data-label="Mã phiếu">
                                     <code>@item.Order.Id</code>
                                     <div style="font-size:12px; color:var(--text-muted);">
                                         @item.Order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")
                                     </div>
                                 </td>
-                                <td>
+                                <td data-label="Gói tập">
                                     <strong>@item.Order.PackageName</strong>
                                     <div style="font-size:12px; color:var(--text-muted);">+@item.Order.SessionsGranted buổi</div>
                                 </td>
-                                <td>
+                                <td data-label="Thanh toán">
                                     <div>Tổng: <strong>@item.Order.FinalAmountVnd.ToString("N0") đ</strong></div>
                                     <div style="font-size:12px; color:var(--text-muted);">
                                         Đã thu: <strong style="color:var(--success);">@item.Order.PaidAmountVnd.ToString("N0") đ</strong>
@@ -810,7 +809,7 @@ else
                                         }
                                     </div>
                                 </td>
-                                <td>
+                                <td data-label="Trạng thái">
                                     @if (item.Order.Status == RegistrationPaymentStatus.PendingTransfer)
                                     {
                                         <span class="badge badge-warn">Chờ chuyển khoản</span>
@@ -828,7 +827,7 @@ else
                                         <span class="badge badge-open">Đã thu đủ</span>
                                     }
                                 </td>
-                                <td>
+                                <td data-label="Thao tác">
                                     <div class="action-row">
                                         @if (isStaffOrManager && item.Order.DebtAmountVnd > 0 && item.Order.Status != RegistrationPaymentStatus.Voided && item.Order.Status != RegistrationPaymentStatus.PendingTransfer)
                                         {

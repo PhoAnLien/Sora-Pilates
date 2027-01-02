@@ -14,23 +14,14 @@ else
 {
     <div class="page-header">
         <div>
-            <h1>@(UserContext.CurrentRole == UserRole.Member ? "Lịch tập tuần & Chọn lớp" : "Lịch tập tuần")</h1>
-            <p class="page-subtitle">
-                @(UserContext.CurrentRole == UserRole.Member
-                    ? "Bấm trực tiếp vào lớp để xem chi tiết hoặc chọn lớp nhanh theo gói."
-                    : "Bấm vào từng buổi học để điểm danh ngay tại chỗ, xếp thêm khách hoặc mở chi tiết lớp.")
-            </p>
+            <h1>@(UserContext.CurrentRole == UserRole.Member ? "Lịch lớp & Đặt chỗ" : UserContext.CurrentRole == UserRole.Instructor ? "Lịch dạy của tôi" : "Lịch tập tuần")</h1>
         </div>
         <div class="action-row">
-            <button type="button" class="btn @(ViewMode == "Week" ? "btn-primary" : "btn-outline")" @onclick='() => ViewMode = "Week"'>Lịch Tuần</button>
-            <button type="button" class="btn @(ViewMode == "Day" ? "btn-primary" : "btn-outline")" @onclick='() => ViewMode = "Day"'>Danh sách</button>
-            @if (UserContext.IsAuthenticated && UserContext.CurrentRole is UserRole.Manager or UserRole.Staff)
-            {
-                <a class="btn btn-outline" href="payments">Thu tiền &amp; Công nợ</a>
-            }
+            <button type="button" class="btn @(ViewMode == "Week" ? "btn-primary" : "btn-outline") btn-sm hide-on-mobile" @onclick='() => ViewMode = "Week"'>Lịch tuần</button>
+            <button type="button" class="btn @(ViewMode == "Day" ? "btn-primary" : "btn-outline") btn-sm hide-on-mobile" @onclick='() => ViewMode = "Day"'>Danh sách</button>
             @if (UserContext.IsAuthenticated && PermissionMatrix.CanWrite(UserContext.CurrentRole, AppFeature.ClassAndInstructorSchedule))
             {
-                <a class="btn btn-accent" href="booking/create">+ Mở lớp mới</a>
+                <a class="btn btn-primary btn-sm" href="booking/create">+ Mở lớp mới</a>
             }
         </div>
     </div>
@@ -45,156 +36,107 @@ else
     @if (UserContext.CurrentRole == UserRole.Member)
     {
         var todayLocal = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
-        var pkgs = ScheduleService.GetMemberPackages(UserContext.CurrentMemberId);
-        var activePkgs = pkgs.Where(p => !p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= todayLocal).ToList();
-        var myBookings = ScheduleService.GetBookingsForMember(UserContext.CurrentMemberId)
-            .Where(b => b.Booking.Status == BookingStatus.Confirmed && b.Session.Session.EndTime >= UserContext.SimulatedNow)
-            .OrderBy(b => b.Session.Session.StartTime)
+        var activePkgs = ScheduleService.GetMemberPackages(UserContext.CurrentMemberId)
+            .Where(p => !p.IsFrozen && p.RemainingSessions > 0 && p.ExpiryDate >= todayLocal)
+            .OrderBy(p => p.ExpiryDate)
             .ToList();
 
-        <div class="card card-accent" style="margin-bottom:14px;">
-            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
-                <div>
-                    <h3 style="margin:0;">Gói tập hiện có của bạn</h3>
-                    <div style="font-size:12px; color:var(--text-muted);">Gói Pilates và gói Yoga tách biệt — mỗi gói đặt đúng lớp thuộc bộ môn tương ứng</div>
-                </div>
-                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                    <label style="font-size:12.5px; display:flex; align-items:center; gap:6px; cursor:pointer;">
-                        <input type="checkbox" @bind="OnlyMatchingMemberPackage" />
-                        Chỉ hiện lớp đúng gói đang có
-                    </label>
-                    <a class="btn btn-outline btn-sm" href="payments/register">Mua thêm gói</a>
-                </div>
-            </div>
-
-            @if (activePkgs.Count == 0)
-            {
-                <div style="font-size:13px; color:var(--text-muted);">
-                    Bạn chưa có gói tập còn buổi và còn hạn. Hãy chọn <a href="payments/register" class="inline-link">Đăng ký gói mới</a> để bắt đầu chọn lớp.
-                </div>
-            }
-            else
-            {
-                <div class="package-pill-strip">
+        <div class="sora-compact-wallet-strip">
+            <div class="sora-wallet-pills">
+                @if (activePkgs.Count == 0)
+                {
+                    <span style="font-size:13px; color:var(--text-muted);">
+                        Chưa có gói còn buổi · <a href="payments" class="inline-link">Mua gói ngay →</a>
+                    </span>
+                }
+                else
+                {
                     @foreach (var p in activePkgs)
                     {
-                        var daysLeft = p.ExpiryDate.DayNumber - todayLocal.DayNumber;
-                        <div class="package-pill-card">
-                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                                <strong style="font-size:13px;">@p.PackageName</strong>
-                                <StatusBadge FormatOfClass="p.Format" />
-                            </div>
-                            <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-top:6px;">
-                                <span>Còn <strong style="color:var(--primary);">@p.RemainingSessions / @p.TotalSessions buổi</strong></span>
-                                <span style="color:@(daysLeft <= 7 ? "var(--danger)" : "var(--text-muted)");">
-                                    Hạn: @p.ExpiryDate.ToString("dd/MM/yyyy")
-                                </span>
-                            </div>
-                        </div>
+                        <a href="booking/my-bookings" class="sora-wallet-chip" style="text-decoration:none;">
+                            <StatusBadge FormatOfClass="p.Format" />
+                            <span>Còn <strong>@p.RemainingSessions</strong> buổi</span>
+                        </a>
                     }
-                </div>
-            }
-        </div>
-
-        @if (myBookings.Count > 0)
-        {
-            <div class="card" style="background:var(--primary-soft); border-color:#C3D6BA; margin-bottom:14px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-                    <strong style="color:var(--primary); font-size:14.5px;">Lịch đã chọn của bạn (@myBookings.Count buổi sắp tới)</strong>
-                    <a href="booking/my-bookings" class="btn btn-outline btn-sm">Lịch sử &amp; Sổ buổi tập →</a>
-                </div>
-                <div class="package-pill-strip">
-                    @foreach (var bk in myBookings.Take(6))
-                    {
-                        var isClassToday = DateOnly.FromDateTime(bk.Session.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime) == todayLocal;
-                        var canCancel = bk.Session.Session.StartTime > UserContext.SimulatedNow && !bk.Session.Session.IsCancelled;
-                        <div style="background:#fff; padding:10px 12px; border-radius:8px; border:1px solid var(--border); display:flex; flex-direction:column; gap:4px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                                <strong style="color:var(--primary); font-size:12.5px;">
-                                    @(isClassToday ? "Hôm nay" : bk.Session.Session.StartTime.ToString("dd/MM/yyyy")) · @bk.Session.Session.StartTime.ToString("HH:mm")–@bk.Session.Session.EndTime.ToString("HH:mm")
-                                </strong>
-                                <StatusBadge FormatOfClass="bk.Session.Session.Format" />
-                            </div>
-                            <div style="font-weight:700; font-size:13px;">@bk.Session.Session.TitleVi</div>
-                            <div style="font-size:12px; color:var(--text-muted);">
-                                @bk.Session.Room.Name · @bk.Session.Instructor.FullName
-                            </div>
-                            @if (canCancel)
-                            {
-                                <div style="margin-top:4px;">
-                                    <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:#E5B8B8;" @onclick="() => HandleMemberCancelAsync(bk.Booking.Id)">Hủy lịch</button>
-                                </div>
-                            }
-                        </div>
-                    }
-                </div>
+                }
             </div>
-        }
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <label style="font-size:12.5px; display:flex; align-items:center; gap:5px; cursor:pointer; margin:0;">
+                    <input type="checkbox" @bind="OnlyMatchingMemberPackage" />
+                    <span>Đúng gói của tôi</span>
+                </label>
+                <a class="btn btn-outline btn-sm" href="booking/my-bookings">Gói &amp; Lịch của tôi</a>
+            </div>
+        </div>
     }
 
-    <div class="card" style="padding:16px 18px;">
+    var activeExtraFilters = (!string.IsNullOrWhiteSpace(SearchKeyword) ? 1 : 0)
+        + (!string.IsNullOrEmpty(FilterInstructorId) ? 1 : 0)
+        + (!string.IsNullOrEmpty(FilterRoomId) ? 1 : 0);
+
+    <div class="card" style="padding:12px 14px; margin-bottom:14px;">
         <div class="schedule-toolbar">
             <div class="schedule-toolbar-row">
                 <div class="chip-group">
                     @{
                         var currentWeekMonday = GetMondayOfWeek(DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime));
                     }
-                    <button type="button" class="btn btn-outline btn-sm" @onclick="PrevWeek">← Tuần trước</button>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="PrevWeek" aria-label="Tuần trước">←</button>
                     <button type="button" class="btn @(WeekStartMonday == currentWeekMonday ? "btn-primary" : "btn-outline") btn-sm" @onclick="ResetCurrentWeek">
                         @WeekStartMonday.ToString("dd/MM") – @WeekStartMonday.AddDays(6).ToString("dd/MM")
                     </button>
-                    <button type="button" class="btn btn-outline btn-sm" @onclick="NextWeek">Tuần sau →</button>
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="NextWeek" aria-label="Tuần sau">→</button>
                 </div>
 
                 <div class="chip-group">
                     <button type="button" class="chip-btn @(string.IsNullOrEmpty(FilterFormatString) ? "active" : "")" @onclick='() => FilterFormatString = ""'>Tất cả</button>
                     <button type="button" class="chip-btn fmt-chip-14 @(FilterFormatString == nameof(ClassFormat.OneToFour) ? "active" : "")" @onclick='() => FilterFormatString = nameof(ClassFormat.OneToFour)'>
-                        <span class="chip-dot fmt-14" aria-hidden="true"></span><span>1-4 (Nâu)</span>
+                        <span class="chip-dot fmt-14" aria-hidden="true"></span><span>1-4</span>
                     </button>
                     <button type="button" class="chip-btn fmt-chip-12 @(FilterFormatString == nameof(ClassFormat.OneToTwo) ? "active" : "")" @onclick='() => FilterFormatString = nameof(ClassFormat.OneToTwo)'>
-                        <span class="chip-dot fmt-12" aria-hidden="true"></span><span>1-2 (Xanh dương)</span>
+                        <span class="chip-dot fmt-12" aria-hidden="true"></span><span>1-2</span>
                     </button>
                     <button type="button" class="chip-btn fmt-chip-11 @(FilterFormatString == nameof(ClassFormat.OneToOne) ? "active" : "")" @onclick='() => FilterFormatString = nameof(ClassFormat.OneToOne)'>
-                        <span class="chip-dot fmt-11" aria-hidden="true"></span><span>1-1 (Đỏ)</span>
+                        <span class="chip-dot fmt-11" aria-hidden="true"></span><span>1-1</span>
                     </button>
                     <button type="button" class="chip-btn fmt-chip-yoga @(FilterFormatString == nameof(ClassFormat.Yoga) ? "active" : "")" @onclick='() => FilterFormatString = nameof(ClassFormat.Yoga)'>
-                        <span class="chip-dot fmt-yoga" aria-hidden="true"></span><span>Yoga (Xanh lá)</span>
+                        <span class="chip-dot fmt-yoga" aria-hidden="true"></span><span>Yoga</span>
+                    </button>
+                    <button type="button" class="btn @(ShowExtraFilters || activeExtraFilters > 0 ? "btn-primary" : "btn-outline") btn-sm" @onclick="() => ShowExtraFilters = !ShowExtraFilters">
+                        Lọc @(activeExtraFilters > 0 ? $"({activeExtraFilters})" : "▾")
                     </button>
                 </div>
             </div>
 
-            <div class="schedule-toolbar-row">
-                <div class="schedule-filter-controls">
-                    <input class="form-control" style="width:190px;" placeholder="Tìm tên lớp..." @bind="SearchKeyword" @bind:event="oninput" />
-                    @if (UserContext.CurrentRole != UserRole.Instructor)
-                    {
-                        <select class="form-control" style="width:180px;" @bind="FilterInstructorId">
-                            <option value="">Tất cả Giảng viên</option>
-                            @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+            @if (ShowExtraFilters)
+            {
+                <div class="schedule-toolbar-row" style="padding-top:8px; border-top:1px dashed var(--border);">
+                    <div class="schedule-filter-controls">
+                        <input class="form-control" style="width:190px;" placeholder="Tìm tên lớp..." @bind="SearchKeyword" @bind:event="oninput" />
+                        @if (UserContext.CurrentRole != UserRole.Instructor)
+                        {
+                            <select class="form-control" style="width:180px;" @bind="FilterInstructorId">
+                                <option value="">Tất cả Giảng viên</option>
+                                @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+                                {
+                                    <option value="@ins.Id">@ins.FullName</option>
+                                }
+                            </select>
+                        }
+                        <select class="form-control" style="width:180px;" @bind="FilterRoomId">
+                            <option value="">Tất cả Phòng tập</option>
+                            @foreach (var rm in ScheduleService.GetRooms(UserContext.CurrentBranchId))
                             {
-                                <option value="@ins.Id">@ins.FullName</option>
+                                <option value="@rm.Id">@rm.Name</option>
                             }
                         </select>
-                    }
-                    <select class="form-control" style="width:185px;" @bind="FilterRoomId">
-                        <option value="">Tất cả Phòng tập</option>
-                        @foreach (var rm in ScheduleService.GetRooms(UserContext.CurrentBranchId))
+                        @if (!string.IsNullOrEmpty(FilterFormatString) || activeExtraFilters > 0)
                         {
-                            <option value="@rm.Id">@rm.Name</option>
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="ClearAllFilters">Xóa lọc</button>
                         }
-                    </select>
-                    @if (!string.IsNullOrEmpty(FilterFormatString) || !string.IsNullOrEmpty(FilterInstructorId) || !string.IsNullOrEmpty(FilterRoomId) || !string.IsNullOrWhiteSpace(SearchKeyword))
-                    {
-                        <button type="button" class="btn btn-outline btn-sm" @onclick="ClearAllFilters">Xóa lọc</button>
-                    }
+                    </div>
                 </div>
-                <div class="schedule-legend" aria-label="Chú thích màu Loại lớp">
-                    <span class="schedule-legend-item"><span class="chip-dot fmt-11" aria-hidden="true"></span>1-1 (Đỏ)</span>
-                    <span class="schedule-legend-item"><span class="chip-dot fmt-12" aria-hidden="true"></span>1-2 (Xanh dương)</span>
-                    <span class="schedule-legend-item"><span class="chip-dot fmt-14" aria-hidden="true"></span>1-4 (Nâu)</span>
-                    <span class="schedule-legend-item"><span class="chip-dot fmt-yoga" aria-hidden="true"></span>Yoga (Xanh lá)</span>
-                </div>
-            </div>
+            }
         </div>
     </div>
 
@@ -614,6 +556,7 @@ else
     private string? ModalBookingMessage { get; set; }
     private bool ModalBookingSuccess { get; set; }
 
+    private bool ShowExtraFilters { get; set; }
     private DateOnly SelectedMobileDate { get; set; } = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
 
     protected override void OnInitialized()

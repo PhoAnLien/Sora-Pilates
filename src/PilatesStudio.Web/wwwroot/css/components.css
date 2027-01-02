@@ -4039,3 +4039,138 @@ a.ws-schedule-row:hover {
     color: #FAF6EE;
     box-shadow: 0 4px 10px -4px rgba(52, 59, 34, 0.45);
 }
+
+
+/* ========================================================================= */
+/* UNIFIED SORA RESPONSIVE CARD-TABLE (DESKTOP TABLE -> MOBILE CARDS)        */
+/* ========================================================================= */
+.sora-compact-wallet-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    background: var(--sora-ivory);
+    border: 1px solid rgba(188, 146, 80, 0.42);
+    border-radius: 12px;
+}
+
+.sora-wallet-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.sora-wallet-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid rgba(188, 146, 80, 0.45);
+    font-size: 0.8rem;
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.sora-promo-events-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 14px;
+}
+
+@media (max-width: 768px) {
+    .hide-on-mobile {
+        display: none !important;
+    }
+
+    .table-wrap.has-card-table {
+        overflow-x: visible;
+    }
+
+    table.data-table.sora-card-table,
+    table.data-table.sora-card-table tbody,
+    table.data-table.sora-card-table tr,
+    table.data-table.sora-card-table td {
+        display: block;
+        width: 100%;
+    }
+
+    table.data-table.sora-card-table thead {
+        display: none;
+    }
+
+    table.data-table.sora-card-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    table.data-table.sora-card-table tbody tr {
+        background: var(--sora-ivory);
+        border: 1px solid rgba(188, 146, 80, 0.38);
+        border-radius: 14px;
+        padding: 12px 14px;
+        box-shadow: 0 4px 14px -10px rgba(44, 51, 29, 0.2);
+    }
+
+    table.data-table.sora-card-table td {
+        position: static !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 6px 0;
+        border-bottom: 1px dashed rgba(188, 146, 80, 0.25);
+        font-size: 0.85rem;
+        text-align: right;
+    }
+
+    table.data-table.sora-card-table td:first-child {
+        padding-top: 0;
+        text-align: left;
+        flex-direction: column;
+        gap: 2px;
+        border-bottom: 1px solid rgba(188, 146, 80, 0.35);
+        padding-bottom: 8px;
+        margin-bottom: 4px;
+    }
+
+    table.data-table.sora-card-table td:first-child::before {
+        display: none;
+    }
+
+    table.data-table.sora-card-table td:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+        padding-top: 8px;
+        justify-content: flex-end;
+    }
+
+    table.data-table.sora-card-table td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--text-muted);
+        font-size: 0.78rem;
+        text-align: left;
+        flex-shrink: 0;
+    }
+
+    table.data-table.sora-card-table td[colspan] {
+        display: block;
+        text-align: center;
+        border: none;
+    }
+
+    table.data-table.sora-card-table td[colspan]::before {
+        display: none;
+    }
+}
