@@ -186,7 +186,7 @@ else
 
             <hr style="border:0; border-top:1px solid var(--border); margin:16px 0;" />
             <details class="advanced-panel">
-                <summary>Tùy chọn nâng cao: Trợ giảng, hạn mở/đóng đăng ký, hủy miễn phí &amp; ghi chú</summary>
+                <summary>Tùy chọn thêm: Trợ giảng &amp; Ghi chú cho học viên</summary>
                 <div class="form-grid" style="margin-top:10px;">
                     <div class="form-group">
                         <label>Trợ giảng (Tùy chọn)</label>
@@ -199,37 +199,9 @@ else
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Mở đăng ký trước (ngày) *</label>
-                        <input type="number" class="form-control" min="1" max="30" @bind="Form.OpenDaysBefore" />
-                    </div>
-                    <div class="form-group">
-                        <label>Đóng đăng ký trước (phút) *</label>
-                        <input type="number" class="form-control" min="0" max="10080" @bind="Form.CloseMinutesBefore" />
-                    </div>
-                    <div class="form-group">
-                        <label>Hủy miễn phí trước (giờ) *</label>
-                        <input type="number" class="form-control" min="1" max="72" @bind="Form.FreeCancelHoursBefore" />
-                    </div>
-                </div>
-
-                <div class="form-grid" style="margin-top:12px;">
-                    <div class="form-group">
                         <label>Ghi chú cho học viên</label>
-                        <input class="form-control" @bind="Form.MemberNote" />
+                        <input class="form-control" @bind="Form.MemberNote" placeholder="VD: Mang theo tất chống trượt..." />
                     </div>
-                    <div class="form-group">
-                        <label>Lý do tạo ghi bù / thay đổi lịch</label>
-                        <input class="form-control" placeholder="Nhập lý do thay đổi..." @bind="Form.ChangeReason" />
-                    </div>
-                </div>
-
-                <div style="display:flex; gap:16px; margin-top:12px; flex-wrap:wrap;">
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                        <input type="checkbox" @bind="Form.IsDraft" /> Lưu ở trạng thái Nháp
-                    </label>
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                        <input type="checkbox" @bind="Form.ShowRemainingSlots" /> Hiển thị số chỗ còn lại
-                    </label>
                 </div>
             </details>
 

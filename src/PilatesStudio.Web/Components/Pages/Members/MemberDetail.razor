@@ -90,7 +90,7 @@ else
         @if (canViewHealthDetail)
         {
             <button class="btn @(ActiveTab == "Health" ? "btn-primary" : "btn-outline")" @onclick="OpenHealthTab">
-                Sức khỏe &amp; Cam kết điện tử
+                Hồ sơ Sức khỏe
             </button>
         }
         <button class="btn @(ActiveTab == "Packages" ? "btn-primary" : "btn-outline")" @onclick='() => ActiveTab = "Packages"'>
@@ -175,10 +175,6 @@ else
                             <input class="form-control" @bind="EditMemberForm.TagsCsv" placeholder="VD: VIP, Sau sinh" />
                         </div>
                     </div>
-                    <label style="display:flex; align-items:center; gap:6px; margin-top:10px; cursor:pointer;">
-                        <input type="checkbox" @bind="EditMemberForm.MarketingConsent" />
-                        Đồng ý nhận thông báo ưu đãi từ Studio
-                    </label>
                     <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
                         <button type="button" class="btn btn-primary btn-sm" @onclick="SaveMemberInfo">
                             💾 Lưu thông tin học viên
@@ -292,34 +288,12 @@ else
     else if (ActiveTab == "Health" && canViewHealthDetail)
     {
         <div class="card">
-            <h3 style="margin-top:0;">Hồ sơ Sức khỏe &amp; Giấy miễn trừ trách nhiệm điện tử</h3>
-            <div class="form-grid">
-                <div class="form-group">
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                        <input type="checkbox" @bind="HealthForm.HasHealthWarning" disabled="@(!canEditHealth)" />
-                        <strong>Bật cờ cảnh báo sức khỏe (Chấn thương / Thai kỳ / Bệnh nền)</strong>
-                    </label>
-                </div>
-                <div class="form-group">
-                    <label>Trạng thái Cam kết / Miễn trừ trách nhiệm (Waiver)</label>
-                    <div>
-                        @if (m.WaiverSigned)
-                        {
-                            <span class="badge badge-open">✓ Đã ký điện tử (@m.WaiverVersion) lúc @m.WaiverSignedAt?.ToString("dd/MM/yyyy HH:mm")</span>
-                        }
-                        else if (canEditHealth)
-                        {
-                            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                                <input type="checkbox" @bind="HealthForm.SignWaiverNow" />
-                                Ký xác nhận Giấy cam kết &amp; Miễn trừ trách nhiệm điện tử ngay (v2.1-2026)
-                            </label>
-                        }
-                        else
-                        {
-                            <span class="badge badge-muted">Chưa ký cam kết</span>
-                        }
-                    </div>
-                </div>
+            <h3 style="margin-top:0;">Hồ sơ Sức khỏe &amp; Lưu ý cho Giảng viên</h3>
+            <div class="form-group">
+                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" @bind="HealthForm.HasHealthWarning" disabled="@(!canEditHealth)" />
+                    <strong>Bật cờ cảnh báo sức khỏe (Chấn thương / Thai kỳ / Bệnh nền)</strong>
+                </label>
             </div>
 
             <div class="form-grid" style="margin-top:12px;">
@@ -418,18 +392,7 @@ else
                                             }
                                         </select>
                                     </div>
-                                    <div class="form-group">
-                                        <label>Chế độ kích hoạt</label>
-                                        <select class="form-control" @bind="AssignForm.ActivationMode">
-                                            <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay</option>
-                                            <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên</option>
-                                        </select>
-                                    </div>
                                 </div>
-                                <label style="display:flex; align-items:center; gap:6px; margin-top:8px; cursor:pointer;">
-                                    <input type="checkbox" @bind="AssignForm.ChainAfterCurrentPackage" />
-                                    Tự động nối tiếp hạn dùng sau gói hiện tại
-                                </label>
                                 <div class="form-group" style="margin-top:8px;">
                                     <label>Lý do cấp gói tặng 0đ *</label>
                                     <input class="form-control" placeholder="VD: Tặng gói tri ân / học bổng..." @bind="AssignForm.Reason" />

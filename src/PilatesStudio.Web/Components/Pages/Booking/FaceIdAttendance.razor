@@ -322,11 +322,6 @@ else
                         <input type="text" class="form-control" placeholder="VD: Đã lấy mẫu khuôn mặt trên máy ZKTeco quầy lễ tân" @bind="EnrollSyncNote" />
                     </div>
 
-                    <label class="faceid-consent-row" style="margin-top:8px;">
-                        <input type="checkbox" @bind="EnrollConsentSigned" />
-                        <span>Xác nhận mã định danh này khớp với khuôn mặt học viên đã đăng ký trên thiết bị.</span>
-                    </label>
-
                     <div class="btn-row" style="margin-top:14px;">
                         <button type="button" class="btn btn-primary" @onclick="HandleEnrollSave" disabled="@string.IsNullOrWhiteSpace(EnrollMemberId)">
                             Gán Face ID cho khách

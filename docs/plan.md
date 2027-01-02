@@ -265,3 +265,114 @@ flowchart LR
 - [ ] Không còn API nhạy cảm nào gọi được khi chưa đăng nhập (trừ webhook thiết bị có khóa và lịch buổi học công khai).
 - [ ] Dự án build sạch, toàn bộ test hiện có vẫn qua.
 - [ ] Cập nhật lại `docs/audit-report.md` (trạng thái từng mã) sau mỗi giai đoạn.
+
+
+---
+---
+
+# Kế hoạch Tối ưu Trải nghiệm Đa thiết bị (Web + Mobile) & Đánh giá Hiệu quả theo 4 Vai trò (2027-01-02)
+
+> **Nguồn tham khảo:** Phân tích UX thực tế từ video ứng dụng mẫu (Gymo Lite) kết hợp rà soát toàn bộ 16 chức năng hiện có trong `SoraNavigationCatalog.cs` và 4 vai trò người dùng thật của **SORA Pilates & Yoga**.  
+> **Nguyên tắc cốt lõi:**
+> 1. **Giữ trọn bản sắc SORA Atelier:** Nền kem ngà `#FAF6EE`, xanh olive `#343B22`, vàng champagne `#BC9250`, font serif thanh lịch, màu phân biệt bộ môn (**1-1 Đỏ rượu · 1-2 Xanh lam · 1-4 Nâu đồng · Yoga Xanh lá sage**).
+> 2. **Tối ưu thật cho cả Web Desktop lẫn Mobile:** Desktop giữ độ rộng quản trị (lưới lịch 7 cột, bảng dữ liệu rõ ràng); Mobile tinh gọn như ứng dụng gốc (chạm 1 tay, không cuộn ngang cưỡng ép).
+> 3. **Chống phình tính năng:** Mọi thành phần chỉ được thêm vào nếu thực sự giảm số bước thao tác hàng ngày; kiên quyết gộp hoặc loại bỏ những thứ thừa/trùng lặp.
+
+---
+
+## Phần A — Phân tích Nhu cầu Thực tế dưới góc nhìn 4 Vai trò Người dùng
+
+### 1. Học viên / Khách hàng (`Member`) — ~90% dùng Điện thoại, mở app 15–30 giây
+- **Họ cần sự thuận tiện gì nhất?**
+  1. Mở lên thấy ngay **hôm nay / tuần này có lớp nào còn chỗ (đúng gói Pilates hoặc Yoga đang có)** → bấm **1 chạm Đặt chỗ / Hủy chỗ**.
+  2. Liếc 1 giây biết ngay **còn mấy buổi, hạn ngày nào** và **có đang nợ tiền không** (nếu nợ, bấm xem QR chuyển khoản luôn).
+  3. Xem ngay **buổi sắp tập tiếp theo** (còn mấy tiếng nữa vào lớp, phòng tập số mấy, HLV nào).
+- **Điểm đang gây rối / thừa hiện tại:**
+  - Menu trên đầu có tới **6 mục** (`Trang chủ`, `Bàn làm việc`, `Lịch lớp & Điểm danh`, `Lịch tập & Gói của tôi`, `Mua gói tập`, `Đánh giá lớp`) cộng thêm nút `Tìm chức năng Ctrl K` (vô nghĩa với khách hàng trên điện thoại).
+  - Bấm `Trang chủ` lại ra trang quảng cáo giới thiệu dù họ đã là hội viên đang đăng nhập; `Bàn làm việc` trùng lặp với `Lịch tập & Gói của tôi`.
+  - Lịch tuần dạng bảng 7 cột bị hẹp trên màn hình điện thoại, phải lướt ngang mỏi tay.
+- **Trải nghiệm đích cho Học viên:**
+  - **Bottom Bar 4 nút trên Mobile:** `Lịch lớp` (mặc định khi đăng nhập) · `Gói & Nợ` · `Lịch sử` · `Cá nhân`.
+  - Màn `Lịch lớp` trên Mobile là **dải 7 ngày tròn nằm ngang (Day Strip) + danh sách dọc 1 chạm Đặt/Hủy**.
+  - Màn `Gói & Nợ` dùng **Thẻ Hội viên quẹt ngang** theo màu bộ môn + **1 dòng cảnh báo công nợ** (nếu có) + **Segmented Tabs** (`Gói của tôi | Thanh toán & Nợ | Mua gói`).
+
+### 2. Huấn luyện viên (`Instructor`) — ~85% dùng Điện thoại giữa các ca dạy (chỉ có 2–5 phút)
+- **Họ cần sự thuận tiện gì nhất?**
+  1. Mở lên thấy ngay **Lịch dạy của chính mình hôm nay** (giờ nào, phòng mấy, mấy học viên).
+  2. Bấm vào buổi dạy → **Điểm danh 1 chạm (`Có mặt` / `Vắng`)** và thấy ngay **Cờ cảnh báo sức khỏe** (bầu, thoát vị, cổ vai gáy) của từng học viên trong lớp đó.
+  3. Xem lịch dạy cả tuần để chủ động thời gian cá nhân.
+- **Điểm đang gây rối / thừa hiện tại:**
+  - HLV không cần `Trang chủ` marketing, không cần `Bàn làm việc`, không cần `Máy điểm danh Face ID` (cấu hình thiết bị), không cần `Học viên & HLV` (`/people` toàn phòng tập) và không cần `Ctrl+K`.
+  - Khi mở `Schedule.razor`, nếu không tự lọc sẵn theo tên mình sẽ nhìn lẫn lớp của các HLV khác.
+- **Trải nghiệm đích cho HLV:**
+  - Mở lên vào thẳng **Lịch dạy của tôi** (mặc định lọc theo `CurrentInstructorId`; trên Mobile là Day Strip 7 ngày).
+  - Menu/Bottom Bar tối giản còn đúng **3 mục:** `Lịch dạy` · `Đánh giá` (đọc nhận xét ẩn danh) · `Cá nhân`.
+
+### 3. Nhân viên Lễ tân (`Staff`) — ~70% Máy tính tại quầy, ~30% Điện thoại khi ra sảnh
+- **Họ cần sự thuận tiện gì nhất?**
+  1. **Lịch tuần 7 cột trên PC (Day Strip trên Mobile):** Bấm vào lớp là xếp khách hộ hoặc điểm danh ngay trong Popup, không nhảy trang.
+  2. **Thu tiền & Ghi nợ / Thu nợ trong 30 giây:** Chọn khách → chọn gói → nhập tiền thực nhận (phân biệt Tiền mặt / Chuyển khoản QR) → xong.
+  3. **Hồ sơ khách 360° tại 1 chỗ:** Khi khách hỏi *"em còn mấy buổi, bảo lưu/hoàn buổi giúp em, còn nợ bao nhiêu?"* → mở 1 màn `MemberDetail` xử lý trọn gói (không nhảy 3 trang `People` → `MemberPackages` → `Payments`).
+- **Điểm đang gây rối / thừa hiện tại:**
+  - `Bàn làm việc` (`/workspace`) trùng hầu hết nút với thanh điều hướng chính.
+  - Quản lý gói (`MemberPackages`) tách khỏi `People` khiến thao tác chăm sóc khách bị đứt quãng.
+- **Trải nghiệm đích cho Lễ tân:**
+  - Tập trung 3 cột trụ trên thanh điều hướng: **`Lịch lớp`** · **`Thu tiền & Nợ`** · **`Khách hàng`** (kèm 1 menu phụ nhỏ cho `Bảo lưu/Hoàn gói`, `Face ID`, `Tin tức`).
+
+### 4. Quản lý / Admin (`Manager`) — ~60% Máy tính (quản trị) + ~40% Điện thoại (giám sát từ xa)
+- **Họ cần sự thuận tiện gì nhất?**
+  1. **Trên PC:** Xếp lịch nhanh (`Schedule` 7 cột + `ClassForm`), kiểm soát tài chính theo tháng (`Payments` + `ReportsHub` theo từng gói), quản lý giá gói / sự kiện giảm giá / nhân sự.
+  2. **Trên Điện thoại (khi không ở tiệm):** Mở 10 giây biết ngay 4 con số sống còn: *Hôm nay mấy lớp · Thực thu tháng (TM/CK) · Công nợ đang mở · Có CK lệch cần khớp không*.
+- **Điểm đang gây rối / thừa hiện tại:**
+  - **16 mục chức năng trong `SoraNavigationCatalog.cs`** gây cảm giác nhiều nhưng bị phân mảnh: `ClassList` trùng với chế độ *Danh sách* của `Schedule`; `LongTermMembers` chỉ là 1 tab lọc của `People`; `Workspace` có quá nhiều khối ghim trùng với Navbar & `Ctrl+K`.
+- **Trải nghiệm đích cho Quản lý:**
+  - **Desktop:** Thanh Navbar 5 mục gọn (`Lịch lớp`, `Thu tiền & Nợ`, `Khách & Nhân sự`, `Thống kê`, `Cấu hình ▾` gom Bảng giá · Voucher/Sự kiện · Face ID · Tin tức · Nhật ký) + `Ctrl+K`.
+  - **Mobile:** Bottom Bar 4 mục (`Lịch tuần`, `Thu tiền`, `Thống kê`, `Quản trị`) + nút tròn giữa `+ Mở lớp`.
+
+---
+
+## Phần B — Bảng Đánh giá Mức độ Hiệu quả (Làm gì / Gộp gì / Bỏ gì)
+
+| Hạng mục / Ý tưởng | Mức hiệu quả | Quyết định | Lý do thực tế tại SORA |
+|---|---|---|---|
+| **Bottom Navigation Bar trên Mobile (tùy biến theo 4 Role)** + ẩn `top-utility-bar` khi đã đăng nhập trên màn nhỏ | **Rất cao** | **LÀM NGAY** | 85–90% Khách & HLV dùng điện thoại; giảm thao tác mở menu hamburger từ 3 chạm xuống 1 chạm bằng ngón cái. |
+| **Lịch lớp Mobile: Day Strip 7 ngày tròn + Timeline dọc 1 chạm** (Desktop vẫn giữ lưới 7 cột) | **Rất cao** | **LÀM NGAY** | Chấm dứt cảnh ép/kéo ngang 7 cột trên điện thoại; khách bấm Đặt/Hủy, HLV bấm Điểm danh cực thoáng. |
+| **Thẻ Hội viên quẹt ngang (SORA Atelier Card)** + **Banner Công nợ 1 dòng** + **Đếm ngược giờ vào lớp** | **Cao** | **LÀM NGAY** | Khách nhìn 1 giây biết ngay số buổi Pilates/Yoga còn lại, hạn gói và số nợ; giữ trọn vẻ sang trọng của SORA. |
+| **Segmented Tabs 2–3 ngăn (`Gói của tôi \| Thanh toán & Nợ \| Lịch sử`)** cho Học viên | **Cao** | **LÀM NGAY** | Gom gọn trải nghiệm Học viên về ít trang nhất, cắt giảm số mục trên menu. |
+| **Mặc định lọc "Lịch dạy của tôi"** cho HLV khi vào `Schedule.razor` | **Cao** | **LÀM NGAY** | Giảm bước chọn filter thủ công mỗi lần HLV mở máy giữa giờ dạy. |
+| **Ẩn `Ctrl+K` & `Trang chủ` marketing khỏi menu chính của Khách & HLV** | **Cao** | **GỘP / DỌN** | `Ctrl+K` chỉ hữu ích cho Quản lý/Lễ tân trên PC; với Khách/HLV chỉ gây nhiễu giao diện. |
+| **Thu gọn Menu Desktop của Quản lý bằng dropdown `Cấu hình ▾`** (gom Gói giá, Sự kiện giảm giá, Face ID, Tin tức, Nhật ký) | **Trung bình – Cao** | **GỘP / DỌN** | Giảm tải trực quan trên Header, không còn hiện quá nhiều mục dài dễ rớt dòng. |
+| ❌ **Nút "Quét mã QR điểm danh" cho khách (như trong video)** | **Thấp / Thừa** | **KHÔNG LÀM** | SORA đã có máy Face ID + điểm danh 1 chạm trên lịch; tự quét QR dễ quên/gian lận và tốn công in mã đổi mới tại quầy. |
+| ❌ **Tách riêng 2 màn "Đặt lịch PT" và "Lớp học" (như trong video)** | **Thấp / Gây rườm rà** | **KHÔNG LÀM** | SORA đã có 1 hàng chip lọc màu gọn (`1-1 / 1-2 / 1-4 / Yoga`) ngay trên cùng 1 màn Lịch; tách đôi bắt khách nhảy qua lại vô ích. |
+| ❌ **Cụm 4 nút Quick Action Dock trên Desktop cho Admin/Lễ tân** | **Thấp** | **KHÔNG LÀM (chỉ dùng cho Mobile/Khách nếu cần)** | Trên PC đã có Top Navbar + `Ctrl+K`; thêm 4 nút lặp lại ở giữa màn hình chỉ chiếm chiều cao vô nghĩa. |
+| ❌ **Màu tím đậm kiểu gym & pop-up quảng cáo trong video** | **Phản tác dụng** | **KHÔNG LÀM** | Phá vỡ bản sắc boutique Ivory – Olive – Gold của SORA Pilates & Yoga. |
+
+---
+
+## Phần C — Lộ trình Triển khai Tối ưu UX (3 Bước Gọn, Không Gián Đoạn)
+
+1. **Bước 1 — Khung điều hướng thông minh Web + Mobile (`MainLayout.razor`, `layout.css`):**
+   - Ẩn `top-utility-bar` khi đã đăng nhập trên màn Mobile (`≤ 768px`) để mở rộng vùng thao tác.
+   - Bổ sung **Mobile Bottom Navigation Bar** phong cách SORA (kem ngà + nút tròn nổi olive viền gold ở giữa), hiển thị đúng 3–5 mục thiết yếu theo từng Role (`Member`, `Instructor`, `Staff`, `Manager`).
+   - Ẩn `Ctrl+K` với `Member` và `Instructor`; rút gọn Top Navbar Desktop cho thoáng và sạch.
+2. **Bước 2 — Tối ưu Màn hình Lịch tập (`Schedule.razor`, `components.css`):**
+   - Giữ nguyên lưới tuần 7 cột trên Desktop; trên Mobile (`≤ 768px`) tự động hiển thị **Day Strip 7 ngày chọn nhanh + Timeline dọc** với đúng 1 nút thao tác chính (`Đặt chỗ` / `Hủy chỗ` / `Điểm danh`).
+   - Mặc định lọc sẵn **Lịch dạy của tôi** khi đăng nhập bằng tài khoản `Instructor`.
+3. **Bước 3 — Tối ưu trải nghiệm Học viên (`MyBookings.razor`, `components.css`):**
+   - Hiển thị **Banner công nợ 1 dòng** (chỉ xuất hiện khi `TotalDebtVnd > 0`, bấm xem chi tiết nợ ngay).
+   - Hiển thị **Thẻ Hội viên SORA Atelier** quẹt ngang theo màu bộ môn (**Pilates 1-1 / 1-2 / 1-4 / Yoga**) với tiến độ số buổi và hạn dùng rõ ràng.
+   - Áp dụng **Segmented Pill Tabs** (`Gói của tôi | Thanh toán & Nợ | Lịch sử tập`) và **đếm ngược thời gian vào lớp** (`Bắt đầu sau X giờ Y phút`) cho buổi tập sắp tới.
+
+
+---
+
+## Phần D — Đã rà soát & Loại bỏ các ô tick / tùy chọn dư thừa (2027-01-02)
+
+- [x] `ClassForm.razor`: Bỏ 2 ô tick thừa (`Lưu ở trạng thái Nháp` vì đã có nút riêng; `Hiển thị số chỗ còn lại` luôn mặc định bật).
+- [x] `PackageRegistration.razor`: Bỏ toàn bộ panel thừa (`Kích hoạt sau`, `Tự động nối tiếp hạn gói cũ`, `Xuất hóa đơn điện tử` / MST).
+- [x] `MemberDetail.razor`: Bỏ ô tick `Đồng ý nhận thông báo ưu đãi`, bỏ mục `Ký xác nhận Giấy cam kết / Miễn trừ điện tử (Waiver)` (đổi tên tab gọn thành **Hồ sơ Sức khỏe**), bỏ `Chế độ kích hoạt` & `Tự động nối tiếp hạn` trong phần tặng gói 0đ.
+- [x] `FaceIdAttendance.razor`: Bỏ ô tick xác nhận thừa khi gán mã Face ID (mặc định xác nhận khi nhân viên bấm Gán mã).
+- [x] `ClassRatings.razor`: Bỏ ô tick `Ẩn danh với Giảng viên` (luôn mặc định ẩn danh với HLV).
+- [x] `PackageCatalog.razor`: Bỏ 2 ô thừa `Phân loại gói` & `Giới hạn lớp / ngày` trong panel nâng cao.
+- [x] `PeopleManagement.razor`: Bỏ chọn `Kênh gửi mật khẩu tạm` (đã thống nhất dùng Email).
+- **Giữ lại các ô tick thực sự cần thiết:** Chọn thứ lặp trong tuần (`ClassForm`), Lớp phụ trách & Ngày nghỉ HLV (`PeopleManagement`), Cờ cảnh báo sức khỏe (`MemberDetail`), Lọc lớp đúng gói đang có (`Schedule` / `MemberSearchPicker`), Tùy chọn cộng dồn/thông báo sự kiện giảm giá (`VoucherManagement`), Xuất bản/Ghim tin tức (`NewsList`), Lọc đánh giá thấp ≤ 2★ (`ClassRatings`).

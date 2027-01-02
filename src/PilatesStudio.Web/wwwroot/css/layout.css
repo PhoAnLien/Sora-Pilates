@@ -1371,3 +1371,97 @@ details.nav-more[open]>summary {
         justify-content: space-between;
     }
 }
+
+
+/* ========================================================================= */
+/* SORA MOBILE BOTTOM NAVIGATION BAR (IVORY - OLIVE - CHAMPAGNE GOLD)        */
+/* ========================================================================= */
+.sora-mobile-bottom-nav {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .app-shell-top.is-authenticated .top-utility-bar {
+        display: none;
+    }
+
+    .app-shell-top.has-mobile-bottom-nav {
+        padding-bottom: 78px;
+    }
+
+    .sora-mobile-bottom-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1200;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-around;
+        background: rgba(250, 246, 238, 0.97);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid rgba(188, 146, 80, 0.42);
+        box-shadow: 0 -8px 24px -10px rgba(44, 51, 29, 0.16);
+        padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .sora-mobile-bottom-nav .mbn-item {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        text-decoration: none;
+        color: #6B6A5E;
+        font-size: 0.7rem;
+        font-weight: 600;
+        padding: 4px 2px;
+        transition: color 0.18s ease;
+    }
+
+    .sora-mobile-bottom-nav .mbn-item svg {
+        width: 20px;
+        height: 20px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    .sora-mobile-bottom-nav .mbn-item.active {
+        color: var(--sora-olive);
+    }
+
+    .sora-mobile-bottom-nav .mbn-center {
+        position: relative;
+        margin-top: -22px;
+    }
+
+    .sora-mobile-bottom-nav .mbn-center-bubble {
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        background: var(--sora-olive);
+        color: #FAF6EE;
+        border: 2.5px solid var(--sora-gold);
+        box-shadow: 0 8px 18px -6px rgba(52, 59, 34, 0.45);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.18s ease;
+    }
+
+    .sora-mobile-bottom-nav .mbn-center.active .mbn-center-bubble {
+        background: #232915;
+        transform: scale(1.05);
+    }
+
+    .sora-mobile-bottom-nav .mbn-center-bubble svg {
+        width: 22px;
+        height: 22px;
+        stroke: #FAF6EE;
+    }
+}

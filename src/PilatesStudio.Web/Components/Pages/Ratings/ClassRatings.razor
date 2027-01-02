@@ -136,13 +136,6 @@ else
                                   placeholder="Chia sẻ trải nghiệm của bạn về bài tập, máy Reformer, nhiệt độ phòng hoặc sự hỗ trợ của HLV..."></textarea>
                     </div>
 
-                    <div style="margin-top:10px;">
-                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px;">
-                            <input type="checkbox" @bind="RatingForm.IsAnonymousToInstructor" />
-                            <span>🔒 <strong>Ẩn danh với Giảng viên (Mặc định bật):</strong> HLV sẽ chỉ thấy nhận xét ẩn danh, không thấy tên của bạn (Quản lý vẫn xem được để hỗ trợ khi cần).</span>
-                        </label>
-                    </div>
-
                     <div style="margin-top:16px; display:flex; gap:8px; flex-wrap:wrap;">
                         <button class="btn btn-primary" @onclick="HandleSubmitRating">
                             @(IsEditExisting ? "💾 Lưu cập nhật đánh giá" : "🌟 Gửi đánh giá ngay")

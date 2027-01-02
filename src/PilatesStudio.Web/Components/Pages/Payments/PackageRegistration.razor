@@ -345,34 +345,6 @@ else
                     </div>
                 }
             </div>
-
-            <details class="advanced-panel" style="margin-top:14px;">
-                <summary>Tùy chọn thêm (Kích hoạt sau, nối tiếp gói cũ, hóa đơn điện tử)</summary>
-                <div class="form-group" style="margin-top:10px;">
-                    <label>Chế độ kích hoạt gói</label>
-                    <select class="form-control" @bind="Form.ActivationMode">
-                        <option value="@PackageActivationMode.ImmediateOnPurchase">Kích hoạt ngay sau khi lập phiếu</option>
-                        <option value="@PackageActivationMode.OnFirstBooking">Kích hoạt từ buổi tập đầu tiên</option>
-                    </select>
-                </div>
-                <div class="reg-checkbox-group" style="margin-top:10px;">
-                    <label>
-                        <input type="checkbox" @bind="Form.ChainAfterCurrentPackage" />
-                        <span>Tự động nối tiếp hạn dùng nếu khách đang còn gói cũ</span>
-                    </label>
-                    <label>
-                        <input type="checkbox" @bind="Form.RequestElectronicInvoice" />
-                        <span>Xuất hóa đơn điện tử</span>
-                    </label>
-                </div>
-                @if (Form.RequestElectronicInvoice)
-                {
-                    <div class="form-group" style="margin-top:10px;">
-                        <label>Thông tin xuất hóa đơn điện tử (Tên đơn vị, MST, Địa chỉ, Email)</label>
-                        <input class="form-control" @bind="Form.TaxBuyerInfo" placeholder="VD: Công ty TNHH ABC - MST: 0312345678..." />
-                    </div>
-                }
-            </details>
         </div>
 
         <aside class="reg-summary-sticky">

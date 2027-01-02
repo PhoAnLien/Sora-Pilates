@@ -106,21 +106,8 @@ else
                 </div>
 
                 <details class="advanced-panel" style="margin-top:12px;">
-                    <summary>Tùy chọn nâng cao (Phân loại, số lần bảo lưu, giới hạn/ngày)</summary>
+                    <summary>Tùy chọn thêm (Số lần bảo lưu, ghi chú đổi giá)</summary>
                     <div class="form-grid" style="margin-top:10px;">
-                        <div class="form-group">
-                            <label>Phân loại gói</label>
-                            <select class="form-control" @bind="EditModel.Type">
-                                <option value="@PackageType.SessionPack">Gói theo buổi</option>
-                                <option value="@PackageType.Monthly">Gói theo tháng</option>
-                                <option value="@PackageType.PrivatePack">Gói Private 1-1</option>
-                                <option value="@PackageType.Trial">Buổi tập thử</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>Giới hạn lớp / ngày</label>
-                            <input type="number" class="form-control" min="1" max="5" @bind="EditModel.MaxBookingsPerDay" />
-                        </div>
                         <div class="form-group">
                             <label>Số lần bảo lưu tối đa</label>
                             <input type="number" class="form-control" min="0" max="5" @bind="EditModel.MaxFreezeCount" />

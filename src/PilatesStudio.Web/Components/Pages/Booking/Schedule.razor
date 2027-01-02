@@ -166,13 +166,16 @@ else
             <div class="schedule-toolbar-row">
                 <div class="schedule-filter-controls">
                     <input class="form-control" style="width:190px;" placeholder="Tìm tên lớp..." @bind="SearchKeyword" @bind:event="oninput" />
-                    <select class="form-control" style="width:180px;" @bind="FilterInstructorId">
-                        <option value="">Tất cả Giảng viên</option>
-                        @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
-                        {
-                            <option value="@ins.Id">@ins.FullName</option>
-                        }
-                    </select>
+                    @if (UserContext.CurrentRole != UserRole.Instructor)
+                    {
+                        <select class="form-control" style="width:180px;" @bind="FilterInstructorId">
+                            <option value="">Tất cả Giảng viên</option>
+                            @foreach (var ins in ScheduleService.GetInstructors(UserContext.CurrentBranchId))
+                            {
+                                <option value="@ins.Id">@ins.FullName</option>
+                            }
+                        </select>
+                    }
                     <select class="form-control" style="width:185px;" @bind="FilterRoomId">
                         <option value="">Tất cả Phòng tập</option>
                         @foreach (var rm in ScheduleService.GetRooms(UserContext.CurrentBranchId))
@@ -189,6 +192,7 @@ else
                     <span class="schedule-legend-item"><span class="chip-dot fmt-11" aria-hidden="true"></span>1-1 (Đỏ)</span>
                     <span class="schedule-legend-item"><span class="chip-dot fmt-12" aria-hidden="true"></span>1-2 (Xanh dương)</span>
                     <span class="schedule-legend-item"><span class="chip-dot fmt-14" aria-hidden="true"></span>1-4 (Nâu)</span>
+                    <span class="schedule-legend-item"><span class="chip-dot fmt-yoga" aria-hidden="true"></span>Yoga (Xanh lá)</span>
                 </div>
             </div>
         </div>
@@ -204,8 +208,103 @@ else
 
     @if (ViewMode == "Week")
     {
-        <div class="week-swipe-hint">← Lướt ngang để xem lịch các ngày trong tuần →</div>
-        <div class="week-grid">
+        @* MOBILE DAY STRIP (7 Ô TRÒN) + TIMELINE DỌC 1 CHẠM (HIỂN THỊ TRÊN ≤ 768px) *@
+        var activeMobileDate = (SelectedMobileDate >= WeekStartMonday && SelectedMobileDate <= WeekStartMonday.AddDays(6))
+            ? SelectedMobileDate
+            : WeekStartMonday;
+        var mobileDaySessions = sessions
+            .Where(s => DateOnly.FromDateTime(s.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime) == activeMobileDate)
+            .OrderBy(s => s.Session.StartTime)
+            .ToList();
+
+        <div class="sora-mobile-schedule-shell">
+            <div class="mobile-day-strip" role="tablist" aria-label="Chọn ngày trong tuần">
+                @for (var i = 0; i < 7; i++)
+                {
+                    var d = WeekStartMonday.AddDays(i);
+                    var isSel = d == activeMobileDate;
+                    var isTodayCell = d == DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+                    var countForDay = sessions.Count(s => DateOnly.FromDateTime(s.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).DateTime) == d);
+                    var shortDow = d.DayOfWeek switch
+                    {
+                        DayOfWeek.Monday => "T2",
+                        DayOfWeek.Tuesday => "T3",
+                        DayOfWeek.Wednesday => "T4",
+                        DayOfWeek.Thursday => "T5",
+                        DayOfWeek.Friday => "T6",
+                        DayOfWeek.Saturday => "T7",
+                        _ => "CN"
+                    };
+                    <button type="button"
+                            class="mobile-day-pill @(isSel ? "is-selected" : "") @(isTodayCell ? "is-today" : "")"
+                            @onclick="() => SelectedMobileDate = d">
+                        <span class="mdp-dow">@shortDow</span>
+                        <span class="mdp-num">@d.Day</span>
+                        @if (countForDay > 0)
+                        {
+                            <span class="mdp-dot" aria-hidden="true"></span>
+                        }
+                    </button>
+                }
+            </div>
+
+            <div class="mobile-day-summary-head">
+                <strong>@ClassScheduleRules.FormatDayOfWeekVi(activeMobileDate.DayOfWeek), @activeMobileDate.ToString("dd/MM/yyyy")</strong>
+                <span>@mobileDaySessions.Count lớp trong ngày</span>
+            </div>
+
+            @if (mobileDaySessions.Count == 0)
+            {
+                <div class="card" style="text-align:center; padding:26px 16px; color:var(--text-muted); font-size:13.5px;">
+                    Chưa có lịch tập nào trong ngày @activeMobileDate.ToString("dd/MM/yyyy").
+                </div>
+            }
+            else
+            {
+                <div class="mobile-timeline-list">
+                    @foreach (var item in mobileDaySessions)
+                    {
+                        var fmtCssMob = item.Session.Format switch
+                        {
+                            ClassFormat.OneToFour => "fmt-14",
+                            ClassFormat.OneToTwo => "fmt-12",
+                            ClassFormat.Yoga => "fmt-yoga",
+                            _ => "fmt-11"
+                        };
+                        var isFullMob = item.RemainingPublicSlots <= 0;
+                        <div class="mobile-timeline-row" @onclick="() => OpenSessionModal(item)">
+                            <div class="mtl-time-col">
+                                <strong>@item.Session.StartTime.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm")</strong>
+                                <span>@item.Session.EndTime.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm")</span>
+                            </div>
+                            <div class="mtl-card @fmtCssMob">
+                                <div class="mtl-card-top">
+                                    <StatusBadge FormatOfClass="item.Session.Format" />
+                                    <span class="session-slot-pill @(isFullMob ? "is-full" : "")">@item.ActiveBookingCount/@item.Session.MaxCapacity HV</span>
+                                </div>
+                                <div class="mtl-card-title">@item.Session.TitleVi</div>
+                                <div class="mtl-card-meta">HLV @item.Instructor.FullName · @item.Room.Name</div>
+                                <div class="mtl-card-actions" @onclick:stopPropagation="true">
+                                    @if (UserContext.CurrentRole == UserRole.Member)
+                                    {
+                                        @RenderMemberActionButton(item, compact: false)
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenSessionModal(item)">
+                                            @(UserContext.CurrentRole == UserRole.Instructor ? "Điểm danh lớp" : "Chi tiết & Điểm danh")
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @* DESKTOP 7-COLUMN WEEKLY GRID (HIỂN THỊ TRÊN > 768px) *@
+        <div class="week-grid desktop-week-grid">
             @for (var i = 0; i < 7; i++)
             {
                 var dayDate = WeekStartMonday.AddDays(i);
@@ -239,6 +338,7 @@ else
                             {
                                 ClassFormat.OneToFour => "fmt-14",
                                 ClassFormat.OneToTwo => "fmt-12",
+                                ClassFormat.Yoga => "fmt-yoga",
                                 _ => "fmt-11"
                             };
                             var isBookedByMe = memberBookedSessionIds.Contains(item.Session.Id);
@@ -514,9 +614,13 @@ else
     private string? ModalBookingMessage { get; set; }
     private bool ModalBookingSuccess { get; set; }
 
+    private DateOnly SelectedMobileDate { get; set; } = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+
     protected override void OnInitialized()
     {
-        WeekStartMonday = GetMondayOfWeek(DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime));
+        var todayLocal = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+        WeekStartMonday = GetMondayOfWeek(todayLocal);
+        SelectedMobileDate = todayLocal;
         StaffBookingMemberId = ScheduleService.GetMembers(UserContext.CurrentBranchId).FirstOrDefault()?.Id ?? "";
         UserContext.OnContextChanged += Refresh;
         StudioStore.OnStoreChanged += HandleStoreChanged;
@@ -530,9 +634,24 @@ else
 
     private void Refresh() => InvokeAsync(StateHasChanged);
 
-    private void PrevWeek() => WeekStartMonday = WeekStartMonday.AddDays(-7);
-    private void NextWeek() => WeekStartMonday = WeekStartMonday.AddDays(7);
-    private void ResetCurrentWeek() => WeekStartMonday = GetMondayOfWeek(DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime));
+    private void PrevWeek()
+    {
+        WeekStartMonday = WeekStartMonday.AddDays(-7);
+        SelectedMobileDate = WeekStartMonday;
+    }
+
+    private void NextWeek()
+    {
+        WeekStartMonday = WeekStartMonday.AddDays(7);
+        SelectedMobileDate = WeekStartMonday;
+    }
+
+    private void ResetCurrentWeek()
+    {
+        var todayLocal = DateOnly.FromDateTime(UserContext.SimulatedNow.DateTime);
+        WeekStartMonday = GetMondayOfWeek(todayLocal);
+        SelectedMobileDate = todayLocal;
+    }
 
     private void ClearAllFilters()
     {

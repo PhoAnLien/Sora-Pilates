@@ -3763,3 +3763,279 @@ a.ws-schedule-row:hover {
         display: none;
     }
 }
+
+
+/* ========================================================================= */
+/* MOBILE 7-DAY STRIP + VERTICAL TIMELINE & SORA ATELIER MEMBERSHIP CARDS    */
+/* ========================================================================= */
+.session-card.fmt-yoga {
+    border-left: 4px solid #2E7D5B;
+    background: #F1FAF5;
+}
+
+.sora-mobile-schedule-shell {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .sora-mobile-schedule-shell {
+        display: block;
+    }
+
+    .desktop-week-grid {
+        display: none !important;
+    }
+
+    .mobile-day-strip {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 6px;
+        background: var(--sora-ivory);
+        border: 1px solid rgba(188, 146, 80, 0.35);
+        border-radius: 14px;
+        padding: 10px 8px;
+        margin-bottom: 12px;
+    }
+
+    .mobile-day-pill {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        padding: 8px 4px;
+        border-radius: 12px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+        transition: all 0.18s ease;
+    }
+
+    .mobile-day-pill .mdp-dow {
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--text-muted);
+    }
+
+    .mobile-day-pill .mdp-num {
+        font-size: 0.98rem;
+        font-weight: 700;
+    }
+
+    .mobile-day-pill .mdp-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--sora-gold);
+    }
+
+    .mobile-day-pill.is-today:not(.is-selected) {
+        border-color: rgba(188, 146, 80, 0.65);
+        background: #FBF5E8;
+    }
+
+    .mobile-day-pill.is-selected {
+        background: var(--sora-olive);
+        color: #FAF6EE;
+        box-shadow: 0 6px 14px -6px rgba(52, 59, 34, 0.45);
+    }
+
+    .mobile-day-pill.is-selected .mdp-dow {
+        color: rgba(250, 246, 238, 0.8);
+    }
+
+    .mobile-day-pill.is-selected .mdp-dot {
+        background: #E8C988;
+    }
+
+    .mobile-day-summary-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.85rem;
+        color: var(--text-muted);
+        margin-bottom: 10px;
+        padding: 0 2px;
+    }
+
+    .mobile-day-summary-head strong {
+        color: var(--primary);
+        font-size: 0.95rem;
+    }
+
+    .mobile-timeline-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .mobile-timeline-row {
+        display: grid;
+        grid-template-columns: 56px 1fr;
+        gap: 10px;
+        align-items: start;
+        cursor: pointer;
+    }
+
+    .mtl-time-col {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        padding-top: 8px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .mtl-time-col strong {
+        font-size: 0.92rem;
+        color: var(--primary);
+    }
+
+    .mtl-time-col span {
+        font-size: 0.76rem;
+        color: var(--text-muted);
+    }
+
+    .mtl-card {
+        background: var(--sora-ivory);
+        border: 1px solid var(--border);
+        border-left: 4px solid var(--sora-olive);
+        border-radius: 12px;
+        padding: 12px 14px;
+        box-shadow: 0 4px 12px -8px rgba(44, 51, 29, 0.16);
+    }
+
+    .mtl-card.fmt-11 { border-left-color: #B53D36; background: #FDF7F6; }
+    .mtl-card.fmt-12 { border-left-color: #2554A3; background: #F4F8FD; }
+    .mtl-card.fmt-14 { border-left-color: #8B5A2B; background: #FBF7F1; }
+    .mtl-card.fmt-yoga { border-left-color: #2E7D5B; background: #F1FAF5; }
+
+    .mtl-card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 4px;
+    }
+
+    .mtl-card-title {
+        font-weight: 700;
+        font-size: 0.96rem;
+        color: var(--primary);
+    }
+
+    .mtl-card-meta {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        margin-top: 2px;
+    }
+
+    .mtl-card-actions {
+        margin-top: 10px;
+        display: flex;
+        gap: 8px;
+    }
+}
+
+/* SORA Atelier Membership Cards (Horizontal Swipe on Mobile, Grid on Desktop) */
+.sora-member-cards-strip {
+    display: flex;
+    gap: 14px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    margin-bottom: 16px;
+    scroll-snap-type: x mandatory;
+}
+
+.sora-member-card {
+    flex: 0 0 min(320px, 86vw);
+    scroll-snap-align: start;
+    border-radius: 16px;
+    padding: 18px 20px;
+    color: #FAF6EE;
+    background: #343B22;
+    border: 1px solid rgba(188, 146, 80, 0.55);
+    box-shadow: 0 12px 24px -14px rgba(39, 45, 25, 0.45);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 158px;
+}
+
+.sora-member-card.tone-11 { background: #6E2723; }
+.sora-member-card.tone-12 { background: #1E3E73; }
+.sora-member-card.tone-14 { background: #5A3C1E; }
+.sora-member-card.tone-yoga { background: #215740; }
+
+.smc-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #E8C988;
+}
+
+.smc-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin: 8px 0 4px;
+    color: #FAF6EE;
+}
+
+.smc-bottom {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(232, 201, 136, 0.28);
+    font-size: 0.82rem;
+}
+
+.sora-debt-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 16px;
+    border-radius: 12px;
+    background: #FDF2F2;
+    border: 1px solid #E5B4B4;
+    color: #8B2626;
+    font-size: 0.88rem;
+    font-weight: 600;
+    margin-bottom: 14px;
+    cursor: pointer;
+}
+
+.sora-segmented-tabs {
+    display: inline-flex;
+    background: var(--sora-linen);
+    border: 1px solid rgba(188, 146, 80, 0.4);
+    border-radius: 999px;
+    padding: 4px;
+    gap: 4px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+
+.sora-seg-tab {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    padding: 7px 16px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.sora-seg-tab.is-active {
+    background: var(--sora-olive);
+    color: #FAF6EE;
+    box-shadow: 0 4px 10px -4px rgba(52, 59, 34, 0.45);
+}

@@ -611,7 +611,7 @@ else
                 </div>
 
                 <details class="advanced-panel" style="margin-top:12px;">
-                    <summary>Tùy chọn thêm: Nguồn khách, Đăng ký kèm gói tập &amp; Kênh gửi mật khẩu</summary>
+                    <summary>Tùy chọn thêm: Nguồn khách &amp; Đăng ký kèm gói tập</summary>
                     <div class="form-grid" style="margin-top:10px;">
                         <div class="form-group">
                             <label>Nguồn khách hàng</label>
@@ -630,13 +630,6 @@ else
                                 {
                                     <option value="@pkg.Id">@pkg.Name (@pkg.PriceVnd.ToString("N0") đ)</option>
                                 }
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>Kênh gửi mật khẩu tạm</label>
-                            <select class="form-control" @bind="MemberForm.SendCredentialsChannel">
-                                <option value="@NotificationChannel.Email">Email</option>
-                                <option value="@NotificationChannel.InAppPush">Thông báo trên ứng dụng</option>
                             </select>
                         </div>
                     </div>
